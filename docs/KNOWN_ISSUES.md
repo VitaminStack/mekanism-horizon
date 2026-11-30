@@ -1,6 +1,6 @@
 # Known Issues
 
-As of 10.11.2026, version 0.2.0 (content mods `mekanismtools` and `mekanismadditions` 0.1.0). Collected from the blocker notes in [TODO.md](../TODO.md), [TOOLS.md](TOOLS.md), [ADDITIONS.md](ADDITIONS.md) and [TESTLOG.md](TESTLOG.md). Details and reasons are listed there. "Horizon limit" means: Horizon's content path or native hook API (`fdc87ae`, API 411) does not offer it.
+As of 30.11.2026 (after the wave 1 acceptance of 18.11.2026), version 0.2.0 (content mods `mekanismtools` and `mekanismadditions` 0.1.0). Collected from the blocker notes in [TODO.md](../TODO.md), [TOOLS.md](TOOLS.md), [ADDITIONS.md](ADDITIONS.md), [TESTLOG.md](TESTLOG.md) and the wave 1 session notes in [sessions/](sessions/). Content coverage against upstream: [PARITY.md](PARITY.md). Details and reasons are listed there. "Horizon limit" means: Horizon's content path or native hook API (`fdc87ae`, API 411) does not offer it.
 
 ## General
 
@@ -9,17 +9,20 @@ As of 10.11.2026, version 0.2.0 (content mods `mekanismtools` and `mekanismaddit
 - **Horizon pin.** Tested only with `fdc87ae`. Newer builds can change the hook API.
 - **No configuration.** Values (tiers, energy use, material values, TNT radius) are fixed Mekanism defaults. Horizon content has no config.
 - **Multiplayer, mod interop (AE2 and others), performance** with many machines, and shader compatibility are not systematically tested.
-- **No transport.** Cables, pipes, tubes and logistics are missing (M07/M08). Energy only flows between adjacent blocks.
-- **Missing mod fluid buckets.** Horizon has no buckets for mod fluids. Only tanks store them.
+- **Transport without networks.** Universal Cables, pipes, tubes, conductors and Logistical Transporters exist, but each block has its own buffer and evens out with its neighbors per tick; there is no shared network (details below). The Logistical Sorter is missing.
+- **Mekanism energy only.** Cables and machines reach only Mekanism blocks: Horizon gives mods no energy access to foreign blocks.
+- **Missing mod fluid buckets.** Horizon has no buckets and no world blocks for mod fluids (22 bucket items and 22 fluid blocks of Mekanism and Generators are missing). Only tanks store them.
 - **Native tests do not run with `cargo test`.** The crate `native/mekanism_native/api` depends on Horizon's client and cannot be built without the launcher toolchain. CI only checks content validation and `logic/energy`.
 - **Line-ending warnings** (`LF will be replaced by CRLF`) on `git add` under Windows are harmless.
-- **Inconsistent upstream reference.** TODO and `docs/CHEMISTRY.md` name Mekanism commit `31bb4906`. `docs/TESTLOG.md` names `330b7b4d`. Unify them at the next upstream comparison.
+- **Inconsistent upstream reference.** TODO and `docs/CHEMISTRY.md` name Mekanism commit `31bb4906`. `docs/TESTLOG.md` names `330b7b4d`. `docs/PARITY.md` was regenerated on 30.11.2026 against `ae01d09` (branch `26.3`; compared with the previous parity base `d476f78` only lang keys changed). Unify them at the next upstream comparison.
 
 ## Machines and generators
 
 These apply to all of the following: Metallurgic Infuser, Enrichment Chamber, Crusher, Osmium Compressor, Combiner, Precision Sawmill, Purification/Injection Chamber, Chemical Oxidizer and Infuser, Chemical Dissolution Chamber, Washer and Crystallizer.
 
-- Missing: energy slot, upgrades, side configuration, redstone control.
+- Energy slot, upgrade slots and redstone modes (Disabled/High/Low/Pulse) exist since wave 1 ([sessions/m07-machine-framework.md](sessions/m07-machine-framework.md)). Speed x8 is accepted in game; Energy and Muffling are not tested in game. Chemical, Anchor, Filter, Stone Generator and XP upgrades are items without effect.
+- Upgrades are lost when the block is broken. Shift-click into the energy and upgrade slots is missing, hoppers do not reach them.
+- Missing: side configuration and auto-eject per side (Horizon limit: sides are static per block type). The Configurator only rotates (Wrench and Empty modes missing).
 - Infuse contents and energy do not stay on the item when the block is broken (Metallurgic Infuser).
 - Recipe changes and chunk unload are not tested for every machine.
 - Bar colors are approximated. The GUI layout is simplified (176x166 instead of Mekanism's larger interface for the Chemical Infuser).
@@ -80,11 +83,19 @@ See [ADDITIONS.md](ADDITIONS.md). In short:
 
 ## Advanced chemistry machines (M06)
 
-Pressurized Reaction Chamber, Isotopic Centrifuge and Solar Neutron Activator are **untested in-game** (test plan in [TESTLOG.md](TESTLOG.md)). In Mekanism, the Centrifuge and the Activator are two blocks high. The second bounding part is missing here (see [CHEMISTRY.md](CHEMISTRY.md)). Reaction recipes with plutonium/polonium pellets are missing until the radiation system exists.
+Pressurized Reaction Chamber, Isotopic Centrifuge and Solar Neutron Activator are accepted in game since 13.11.2026 ([TESTLOG.md](TESTLOG.md), "M06 acceptance"). Not tested: Reaction Chamber without energy, Activator in other biomes, the 2-block height. In Mekanism, the Centrifuge and the Activator are two blocks high. The second bounding part is missing here (see [CHEMISTRY.md](CHEMISTRY.md)). Reaction recipes with plutonium/polonium pellets are missing until the radiation system exists.
 
 ## Not yet ported
 
-Multiblocks (Thermal Evaporation, Turbine, Fission/Fusion Reactor, Boiler, SPS and others), cables and transporters, Digital Miner, Teleporter, QIO storage, Jetpack/armor with modules (Mekanism Core), Meka-Tool. Current status: [TODO.md](../TODO.md).
+Missing blocks and items per mod: [PARITY.md](PARITY.md). In short (Mekanism Core unless noted):
+
+- **Systems:** radiation (Hazmat, Geiger Counter, Dosimeter, Radioactive Waste Barrel), modules (MekaSuit, Meka-Tool, Modification Station), QIO (Drive Array, Drives, Dashboard, Importer, Exporter, Redstone Adapter, Portable Dashboard).
+- **Multiblocks:** Thermal Evaporation Plant (only validator rules), Thermoelectric Boiler (casing, valve, Superheating Element, Pressure Disperser), SPS (casing, port, Supercharged Coil). Industrial Turbine and Fission/Fusion Reactor (Generators) are registered, but have no forming and no logic.
+- **Machines:** Antiprotonic Nucleosynthesizer, Laser, Laser Amplifier, Laser Tractor Beam, Seismic Vibrator, Security Desk, Logistical Sorter, Industrial Alarm, Resistive Heater, Fuelwood Heater, Dimensional Stabilizer, Cardboard Box, Robit.
+- **Items:** Configuration Card, Network Reader, Seismic Reader, HDPE pellet chain (`hdpe_sheet`, `hdpe_rod`, `hdpe_stick`), Polonium/Plutonium/Antimatter pellets, Yellow Cake Uranium, Reprocessed Fissile Fragment, Dirty Netherite Scrap.
+- **Horizon limit:** Energized Smelter and the four Smelting Factories (no `minecraft:smelting` recipes for native mods), Formulaic Assemblicator behavior (no vanilla crafting recipes), Chargepad, mod fluid buckets/blocks, entities (Additions balloons, baby mobs, walkie-talkie; Robit).
+
+Current status: [TODO.md](../TODO.md).
 
 ## Reporting bugs
 
@@ -94,7 +105,9 @@ Open a GitHub issue with the Horizon build (commit/nightly), native build name, 
 
 Details and feasibility per item: [ITEM_HOOKS.md](ITEM_HOOKS.md).
 
-- **Not registered**: Electric Bow, Flamethrower, Jetpack, Free Runners, Scuba, Hazmat, MekaSuit, Meka-Tool, Geiger Counter, Dosimeter, Crafting Formula, Network Reader, Portable QIO Dashboard, HDPE Elytra. A craftable item without a function would be fake. Reasons: missing systems (radiation, modules, QIO, transmitters, Formulaic Assemblicator), missing `hdpe_sheet`, or hooks exist but are not built yet.
+- **Not registered**: Hazmat, MekaSuit, Meka-Tool, Geiger Counter, Dosimeter, Network Reader, Portable QIO Dashboard, HDPE Elytra. A craftable item without a function would be fake. Reasons: missing systems (radiation, modules, QIO), missing `hdpe_sheet`. The Crafting Formula is registered but has no function (Formulaic Assemblicator blocker).
+- **Wave 1 gear** ([sessions/m11-gear.md](sessions/m11-gear.md)): Flamethrower, Free Runners and Scuba are accepted in game. The Flamethrower is a hitscan cone instead of a flame entity, Heat mode acts like Combat. Jetpack, Armored Jetpack and Armored Free Runners are built but not accepted in game. No armor model on the body, no key binding for modes (sneak + right-click instead), the Scuba Tank is on by default.
+- **Electric Bow**: built, but blocked: Horizon draws and shoots only `minecraft:bow`, and the host API cannot spawn entities or projectiles.
 - **Atomic Disassembler**: only the modes Normal and Vein Mining (sneak plus right-click). Slow, Fast and Off are missing. The mining speed is a fixed component. Energy only charges through Horizon's cubes and tablet logic, with no charging slot in the item. Without energy it mines nothing.
 - **Canteen**: refill by right-click on a tank with Nutritional Paste (1,000 mB), because the Nutritional Liquifier (M06 group 6, untested in-game) only knows vanilla food and does not fill chemical items.
 - **Gauge Dropper**: works on block tanks and machines with a fluid tank, not on GUI gauges.
@@ -104,10 +117,26 @@ Details and feasibility per item: [ITEM_HOOKS.md](ITEM_HOOKS.md).
 - **Item changes** (energy, fill level, mode) take effect with up to one tick of delay: use hooks must not write the inventory, so the change is applied in the next `inventory_tick`. When the stack is rebuilt, other components are lost, but these items have none.
 - **Numeric values** (capacities, costs, step sizes) are Mekanism's default values to the best of our knowledge, not read from the Java source (sparse checkout without `src/main/java`).
 
-## Pipes, Tubes, Conductors (M06, untested in-game)
+## Pipes, Tubes, Conductors (M06)
+
+Basic tiers accepted in game on 13.11.2026. Not tested: Advanced to Ultimate tiers, 200+ pipes, chunk unload, sounds, tooltips, crafting recipes.
 
 - **No network**: capacity and rate of a tier apply per block, not per network. Long lines buffer more than Mekanism would. Throughput is the tier rate per block and tick.
 - **No side modes**: Pull/Push/Off and the Configurator are missing. Pipes only take what neighbors push into them (tank auto-eject downward, machine outputs, pump upward). They do not pull from tanks.
-- **Model**: Mekanism's OBJ models (custom loader) are missing in Horizon. The parts are cuboids. The selection and collision box is only the center cube (Horizon shapes depend on one property, not six).
+- **Model**: Mekanism's OBJ models (custom loader) are missing in Horizon. The parts are cuboids. Since wave 1 the selection box follows the arms (`0cd5d54`).
 - **Connections** are set by the tick (`down`..`east`) with up to one tick of delay and one check per neighbor per tick. Many pipes can make this noticeable.
 - **Heat**: only conductor to conductor and to the Heat Generator. Each conductor calculates on its own in tick order instead of in one network round.
+
+## Wave 1: cables, transport, multiblocks, teleport, special machines (accepted in part on 18.11.2026)
+
+Results: [TESTLOG.md](TESTLOG.md), "Wave 1 acceptance". Session notes: [sessions/](sessions/).
+
+- **Universal Cables** (4 tiers): each cable has its own buffer and evens out with its neighbors every tick, no shared network. Generators output only to the front and the bottom, and the cable shows no arm to generators. The Basic Solar Generator outputs only downward. Load test (100+ cables), chunk borders and redstone are open.
+- **Logistical Transporters**: accepted in game (Pull by sneak + right-click on an arm, items flow chest to chest). Not tested in game: tier speeds, Restrictive, Diversion with redstone. Dijkstra over at most 512 blocks, no colors, no stack merging, no path prediction. Two full transporters that want to swap stacks can block each other (nothing is lost).
+- **Factories** (32, without Smelting) and **Tier Installers**: built, not accepted in game. The capacity formula differs from the original.
+- **Dynamic Tank** and **Induction Matrix**: accepted in game. Higher cell/provider tiers are untested. Contents live in the master block: if it is destroyed without a neighboring member, they are gone. Forming and dissolving are polled and can take up to about 10 s. No energy/item slots, no redstone output.
+- **Teleporter, Portable Teleporter, Quantum Entangloporter**: accepted in game for teleport, items and energy. Entangloporter fluids, chemicals and members in different dimensions are not tested. Frequencies are written only when the world is saved: after a crash, changes since the last autosave are lost, and Entangloporter contents can be duplicated. Channel selection by buttons instead of a text field; GUI labels overlap.
+- **Digital Miner**: accepted in game. Static buffer 100,000 FE, simplified filter (9 item slots + one block tag), search state is not saved, no redstone, upgrades or side configuration.
+- **Oredictionificator**: accepted in game. At most 8 filters, tags only from the generated table. The GUI hint overlaps "Inventory".
+- **Formulaic Assemblicator**: block and item only, no behavior (Horizon limit, see above).
+- **Log**: warning on load for the placed feature `mekanism:salt`.
