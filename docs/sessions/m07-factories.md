@@ -34,7 +34,7 @@ Branch `claude/m07-factories-bb48a4`. Status: code and content committed, **unte
 
 ## Gaps and blockers
 
-- **Smelting factory missing**: needs `minecraft:smelting` recipes and the Energized Smelter, neither of which is reachable.
+- **Smelting factory missing**: needs `minecraft:smelting` recipes and the Energized Smelter, neither of which is reachable. *(Added later, 30.11.2026: both exist now, with the recipes copied as `mekanism:smelting` by `scripts/gen_smelting.py`.)*
 - **Native code not compiled.** The launcher build was not run on the lead's instruction. Checked only against the signatures in the Horizon source (rev `fdc87ae`) and against the existing patterns in `process.rs`/`bins.rs`. First step when testing: fix build errors.
 - **Tier Installer**: according to the Horizon source (`native_set_block`), `set_block` to a different block creates the new block entity in the same call; `change_mod_block_entity` fills it. The old entity is emptied first so nothing can fall to the ground. Not proven: whether Horizon drops container contents when replacing (nothing found in the source). Check in game.
 - Not ported: energy slot (7, 13), auto-sort and sort tab, side configuration, upgrades, recipe book, progress warnings.

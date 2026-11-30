@@ -1,0 +1,10 @@
+{
+  "type": "mekanism:smelting",
+  "input": {
+    "count": 1,
+    "ingredient": "mekanismtools:gold_paxel"
+  },
+  "output": {
+    "id": "minecraft:gold_nugget"
+  }
+}

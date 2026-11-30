@@ -59,8 +59,6 @@ STATUSES = ['done', 'partial', 'blocked', 'missing']
 BLOCKERS = [
     (r'^mekanism:(basic|advanced|elite|ultimate)_universal_cable$', {'items', 'blocks'},
      'Horizon native API has no energy helpers for mods (TODO M05)'),
-    (r'^mekanism:energized_smelter$', {'items', 'blocks'},
-     'Horizon gives native mods no minecraft:smelting recipes (TODO M07)'),
 ]
 
 

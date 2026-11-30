@@ -436,3 +436,20 @@ Open (not fixed):
 - Teleporter capacity is 1,000 FE. The code comment says this matches the original; not rechecked.
 - Frequencies are now written only when the world is saved. After a crash, the changes since the last autosave are missing. Chunks that were unloaded and written between two autosaves are newer than the registry: a crash can then also duplicate Entangloporter contents, not only lose them.
 - Entangloporter members take turns by the `game_time` of their dimension. If the times of two dimensions drift apart, a member may get its turn less often (not tested).
+
+## M05/M07 Energized Smelter and Smelting Factories: test plan (30.11.2026, not run yet)
+
+Build content after `python scripts/gen_smelting.py --vanilla <client jar>` (vanilla furnace recipes), Creative Energy Cube next to the machine.
+
+| Test | Expectation |
+|---|---|
+| Place the Energized Smelter, open the GUI | Title, input/output slot, energy, progress, energy and upgrade slots |
+| Iron dust | 1 iron ingot after 200 ticks, 5 FE/t; machine model lit while running, smelter sound loops |
+| Raw iron, sand, cobblestone (vanilla recipes) | Iron ingot, glass, stone; without `--vanilla` they stay in the input |
+| Bronze dust with Mekanism Tools installed / not installed | Bronze ingot in both cases (`mekanism` recipe); Tools' nugget recipes only with Tools |
+| Full output, empty energy | Pauses, nothing consumed |
+| Speed upgrade x8 | 20 ticks per operation |
+| Tier Installer (Basic) on the smelter | Becomes a Basic Smelting Factory with 3 processes, contents kept |
+| Smelting Factories Basic to Ultimate | 3/5/7/9 parallel processes, each 200 ticks |
+| Hopper in and out, restart, chunk unload | Items, progress and energy stay |
+

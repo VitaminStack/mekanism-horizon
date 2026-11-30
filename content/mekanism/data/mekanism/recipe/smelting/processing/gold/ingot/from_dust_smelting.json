@@ -1,0 +1,10 @@
+{
+  "type": "mekanism:smelting",
+  "input": {
+    "count": 1,
+    "ingredient": "mekanism:dust_gold"
+  },
+  "output": {
+    "id": "minecraft:gold_ingot"
+  }
+}

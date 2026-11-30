@@ -4,7 +4,13 @@ All notable changes, grouped by milestone from [TODO.md](TODO.md). Source: Git h
 
 Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon Nightly 2026-11-08 `fdc87ae`.
 
-## [Unreleased] (as of 2026-11-11)
+## [Unreleased] (as of 2026-11-30)
+
+### M05/M07 Energized Smelter and Smelting Factories
+- Energized Smelter (native, table `machine::MACHINES`, 5 FE/t, 200 ticks) and the four Smelting Factories (`factory::TYPES`), with models, textures, sound, names and recipes from upstream. Not tested in game (test plan in `docs/TESTLOG.md`).
+- Workaround for the Horizon limit: `scripts/gen_smelting.py` writes the content mods' furnace recipes once more as `mekanism:smelting`; vanilla's come from the local client jar (`--vanilla`) and are not committed. Other mods' furnace recipes are missing.
+- `docs/HORIZON_REQUESTS.md`: proposals for the Horizon API (vanilla recipes for native mods, per-block sides and positions in the container hooks).
+
 
 ### M06 Nutrition and pigments
 - Nutritional Liquifier, Pigment Extractor, Pigment Mixer and Painting Machine (native, table `machine::MACHINES`) with 40 nutrition, 275 extraction, 16 mixing and 288 painting recipes, item `dye_base`; not tested in game (test plan in `docs/TESTLOG.md`).

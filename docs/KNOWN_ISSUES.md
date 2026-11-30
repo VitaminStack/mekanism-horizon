@@ -29,9 +29,16 @@ These apply to all of the following: Metallurgic Infuser, Enrichment Chamber, Cr
 - Purification/Injection take chemicals from items for now (flint: oxygen, salt: hydrogen chloride). Water vapor recipes only work once a machine exists that produces it.
 - Chemical Oxidizer/Infuser: no chemical item slots, no auto-eject switch (always all sides), no recipe-pair check when filling, no arrow animation. Crafting recipes (`mek_data` with Dynamic Tank) are missing until Dynamic Tank/Personal Storage exist. Test with `/give`.
 - Item outputs with a chemical second output are missing in the recipe system.
-- Ore chain ([ORE_PROCESSING.md](ORE_PROCESSING.md)): Energized Smelter is blocked (vanilla furnace for dust to ingot), there is no water bucket for the Washer, and wrong slurry in the Washer input blocks it (Horizon's `accepts` hook does not know the position or the other tank).
+- Ore chain ([ORE_PROCESSING.md](ORE_PROCESSING.md)): there is no water bucket for the Washer, and wrong slurry in the Washer input blocks it (Horizon's `accepts` hook does not know the position or the other tank).
 - Fluid outputs (Electrolytic Separator, Pump) and item outputs with a chemical second output are missing in the recipe system.
 - Machine sounds, tooltips and crafting recipes are not checked in-game everywhere ([TESTLOG.md](TESTLOG.md)).
+
+## Energized Smelter and Smelting Factories (built 30.11.2026, not tested in game)
+
+- **Recipes are a copy.** Horizon gives native mods no `minecraft:smelting` recipes. `scripts/gen_smelting.py` writes the furnace recipes of the four content mods once more as `mekanism:smelting`; Mekanism Tools' ingot recipes ship in `mekanismtools` and only exist with it.
+- **Vanilla furnace recipes only with the local game.** `python scripts/gen_smelting.py --vanilla <client jar>` adds them before a build. They are Mojang's data and not in the repository: a build without that step smelts only Mekanism's own dusts (osmium, iron, gold, copper and others to ingots).
+- **Other mods' furnace recipes are missing.** Mekanism's smelter runs every furnace recipe of every mod. A real fix needs Horizon, see [HORIZON_REQUESTS.md](HORIZON_REQUESTS.md).
+- Experience from smelting is not given (as in Mekanism).
 
 ## Energy Cube
 
@@ -93,7 +100,7 @@ Missing blocks and items per mod: [PARITY.md](PARITY.md). In short (Mekanism Cor
 - **Multiblocks:** Thermal Evaporation Plant (only validator rules), Thermoelectric Boiler (casing, valve, Superheating Element, Pressure Disperser), SPS (casing, port, Supercharged Coil). Industrial Turbine and Fission/Fusion Reactor (Generators) are registered, but have no forming and no logic.
 - **Machines:** Antiprotonic Nucleosynthesizer, Laser, Laser Amplifier, Laser Tractor Beam, Seismic Vibrator, Security Desk, Logistical Sorter, Industrial Alarm, Resistive Heater, Fuelwood Heater, Dimensional Stabilizer, Cardboard Box, Robit.
 - **Items:** Configuration Card, Network Reader, Seismic Reader, HDPE pellet chain (`hdpe_sheet`, `hdpe_rod`, `hdpe_stick`), Polonium/Plutonium/Antimatter pellets, Yellow Cake Uranium, Reprocessed Fissile Fragment, Dirty Netherite Scrap.
-- **Horizon limit:** Energized Smelter and the four Smelting Factories (no `minecraft:smelting` recipes for native mods), Formulaic Assemblicator behavior (no vanilla crafting recipes), Chargepad, mod fluid buckets/blocks, entities (Additions balloons, baby mobs, walkie-talkie; Robit).
+- **Horizon limit:** Formulaic Assemblicator behavior (no vanilla crafting recipes), Chargepad, mod fluid buckets/blocks, entities (Additions balloons, baby mobs, walkie-talkie; Robit).
 
 Current status: [TODO.md](../TODO.md).
 
@@ -133,7 +140,7 @@ Results: [TESTLOG.md](TESTLOG.md), "Wave 1 acceptance". Session notes: [sessions
 
 - **Universal Cables** (4 tiers): each cable has its own buffer and evens out with its neighbors every tick, no shared network. Generators output only to the front and the bottom, and the cable shows no arm to generators. The Basic Solar Generator outputs only downward. Load test (100+ cables), chunk borders and redstone are open.
 - **Logistical Transporters**: accepted in game (Pull by sneak + right-click on an arm, items flow chest to chest). Not tested in game: tier speeds, Restrictive, Diversion with redstone. Dijkstra over at most 512 blocks, no colors, no stack merging, no path prediction. Two full transporters that want to swap stacks can block each other (nothing is lost).
-- **Factories** (32, without Smelting) and **Tier Installers**: built, not accepted in game. The capacity formula differs from the original.
+- **Factories** (36 with the 4 Smelting Factories) and **Tier Installers**: built, not accepted in game. The capacity formula differs from the original.
 - **Dynamic Tank** and **Induction Matrix**: accepted in game. Higher cell/provider tiers are untested. Contents live in the master block: if it is destroyed without a neighboring member, they are gone. Forming and dissolving are polled and can take up to about 10 s. No energy/item slots, no redstone output.
 - **Teleporter, Portable Teleporter, Quantum Entangloporter**: accepted in game for teleport, items and energy. Entangloporter fluids, chemicals and members in different dimensions are not tested. Frequencies are written only when the world is saved: after a crash, changes since the last autosave are lost, and Entangloporter contents can be duplicated. Channel selection by buttons instead of a text field; GUI labels overlap.
 - **Digital Miner**: accepted in game. Static buffer 100,000 FE, simplified filter (9 item slots + one block tag), search state is not saved, no redstone, upgrades or side configuration.
