@@ -1,0 +1,10 @@
+{
+  "type": "mekanism:smelting",
+  "input": {
+    "count": 1,
+    "ingredient": "mekanism:dust_bronze"
+  },
+  "output": {
+    "id": "mekanism:ingot_bronze"
+  }
+}

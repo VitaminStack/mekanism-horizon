@@ -1,0 +1,10 @@
+{
+  "type": "mekanism:smelting",
+  "input": {
+    "count": 1,
+    "ingredient": "mekanism:dust_netherite"
+  },
+  "output": {
+    "id": "minecraft:netherite_ingot"
+  }
+}

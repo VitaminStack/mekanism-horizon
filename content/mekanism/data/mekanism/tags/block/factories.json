@@ -8,6 +8,7 @@
     "#mekanism:factories/purifying",
     "#mekanism:factories/injecting",
     "#mekanism:factories/infusing",
-    "#mekanism:factories/sawing"
+    "#mekanism:factories/sawing",
+    "#mekanism:factories/smelting"
   ]
 }

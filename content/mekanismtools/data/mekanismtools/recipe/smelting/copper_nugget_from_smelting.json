@@ -1,0 +1,10 @@
+{
+  "type": "mekanism:smelting",
+  "input": {
+    "count": 1,
+    "ingredient": "mekanismtools:copper_paxel"
+  },
+  "output": {
+    "id": "minecraft:copper_nugget"
+  }
+}

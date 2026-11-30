@@ -71,6 +71,7 @@ BUFFER_CHEMICALS = INFUSE_TYPES | {f'{NS}:{c}' for c in ('osmium', 'oxygen', 'hy
 SOUNDS = {
     NS: ['tile.machine.metallurgic_infuser', 'tile.machine.enrichment_chamber', 'tile.machine.crusher',
          'tile.machine.compressor', 'tile.machine.combiner', 'tile.machine.precision_sawmill',
+         'tile.machine.energized_smelter',
          'tile.machine.purification_chamber', 'tile.machine.chemical_injection_chamber',
          'tile.machine.chemical_oxidizer', 'tile.machine.chemical_infuser',
          'tile.machine.electrolytic_separator', 'tile.machine.rotary_condensentrator',

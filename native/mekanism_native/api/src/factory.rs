@@ -29,9 +29,9 @@ pub const TIERS: [Tier; 4] = [
 
 pub const ULTIMATE: usize = 3;
 
-/// `FactoryType`: the name in the block id and the machine whose operation it repeats. Mekanism
-/// has a ninth, smelting, whose recipes are vanilla's (not reachable from here).
-pub const TYPES: [(&str, &str); 8] = [
+/// `FactoryType`: the name in the block id and the machine whose operation it repeats. Smelting is
+/// Mekanism's first type; it comes last here so the indices of the others stay as they were.
+pub const TYPES: [(&str, &str); 9] = [
     ("enriching", "mekanism:enrichment_chamber"),
     ("crushing", "mekanism:crusher"),
     ("compressing", "mekanism:osmium_compressor"),
@@ -40,6 +40,7 @@ pub const TYPES: [(&str, &str); 8] = [
     ("injecting", "mekanism:chemical_injection_chamber"),
     ("infusing", super::infuser::BLOCK),
     ("sawing", "mekanism:precision_sawmill"),
+    ("smelting", "mekanism:energized_smelter"),
 ];
 
 /// A factory block: a tier and a type, as indices into `TIERS` and `TYPES`.
@@ -327,7 +328,7 @@ mod tests {
             }
         }
         assert_eq!(find("mekanism:elite_combining_factory"), Some(Factory { tier: 2, kind: 3 }));
-        assert_eq!(find("mekanism:basic_smelting_factory"), None);
+        assert_eq!(find("mekanism:basic_smelting_factory"), Some(Factory { tier: 0, kind: 8 }));
         assert_eq!(find("mekanism:enrichment_chamber"), None);
         assert_eq!(find("minecraft:basic_enriching_factory"), None);
     }

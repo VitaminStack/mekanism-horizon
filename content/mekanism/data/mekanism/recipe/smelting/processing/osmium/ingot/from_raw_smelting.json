@@ -1,0 +1,10 @@
+{
+  "type": "mekanism:smelting",
+  "input": {
+    "count": 1,
+    "ingredient": "mekanism:raw_osmium"
+  },
+  "output": {
+    "id": "mekanism:ingot_osmium"
+  }
+}

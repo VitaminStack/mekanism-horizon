@@ -1,0 +1,10 @@
+{
+  "type": "mekanism:smelting",
+  "input": {
+    "count": 1,
+    "ingredient": "mekanism:uranium_ore"
+  },
+  "output": {
+    "id": "mekanism:ingot_uranium"
+  }
+}

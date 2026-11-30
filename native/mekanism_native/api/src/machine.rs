@@ -1,5 +1,5 @@
 //! Electric machines: the table every processing machine is one entry of
-//! (Enrichment Chamber, Crusher, Metallurgic Infuser, Osmium Compressor,
+//! (Enrichment Chamber, Crusher, Energized Smelter, Metallurgic Infuser, Osmium Compressor,
 //! Combiner, Precision Sawmill, Purification Chamber, Chemical Injection
 //! Chamber, Chemical Oxidizer, Chemical Infuser, Electrolytic Separator, Rotary
 //! Condensentrator, Chemical Dissolution Chamber, Chemical Washer, Chemical
@@ -15,7 +15,7 @@
 //! Values from Mekanism 26.3: `TileEntityElectricMachine`,
 //! `TileEntityAdvancedElectricMachine` (`MAX_GAS` 210), `TileEntityCombiner`,
 //! `TileEntityPrecisionSawmill` (`BASE_TICKS_REQUIRED` 10 s each, slot
-//! positions), `UsageConfig` (enrichmentChamber 5, crusher 8,
+//! positions), `UsageConfig` (enrichmentChamber 5, crusher 8, energizedSmelter 5,
 //! metallurgicInfuser 5, osmiumCompressor 15, combiner 5, precisionSawmill 5,
 //! purificationChamber 10, chemicalInjectionChamber 15, chemicalOxidizer 15,
 //! chemicalInfuser 15 per tick), `TileEntityChemicalOxidizer` (`BASE_TICKS_REQUIRED`
@@ -40,8 +40,8 @@
 //! at peak, scaled by the biome and the sun) and `AttributeEnergy.STORAGE_MULTIPLIER`
 //! (storage 4 x usage; the Reaction Chamber's follows its longest recipe, see `PRC_STORAGE`).
 //!
-//! Not ported: the energy slot (charging from items), upgrades, side config
-//! and redstone control.
+//! Energy slot, upgrades and redstone control are in `upgrade.rs` and `process.rs`
+//! (M07 machine framework). Not ported: side config (Horizon's sides are static per block type).
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -748,7 +748,7 @@ pub const CHEMICAL_TANKS: FluidTanks = FluidTanks {
     outputs: &[1],
 };
 
-pub const MACHINES: [Machine; 22] = [
+pub const MACHINES: [Machine; 23] = [
     electric(
         "mekanism:enrichment_chamber",
         "mekanism:enriching",
@@ -758,6 +758,16 @@ pub const MACHINES: [Machine; 22] = [
         82,
     ),
     electric("mekanism:crusher", "mekanism:crushing", "Crusher", 8, "mekanism:tile.machine.crusher", 37),
+    // Mekanism's `mekanism:smelting` wraps the furnace recipes; Horizon gives native mods none of type
+    // `minecraft:smelting`, so scripts/gen_smelting.py writes them once more under this type.
+    electric(
+        "mekanism:energized_smelter",
+        SMELTING,
+        "Energized Smelter",
+        5,
+        "mekanism:tile.machine.energized_smelter",
+        48,
+    ),
     Machine {
         block: infuser::BLOCK,
         menu: infuser::MENU,
@@ -1111,6 +1121,9 @@ pub fn find(block: &str) -> Option<&'static Machine> {
 }
 
 pub const TICKS: i32 = 200;
+
+/// The Energized Smelter's recipe type: the furnace recipes, made by scripts/gen_smelting.py.
+pub const SMELTING: &str = "mekanism:smelting";
 
 /// One tick of an operation that can run: spend `usage` and advance, or stall
 /// without energy. Returns true when the operation completes this tick, and
