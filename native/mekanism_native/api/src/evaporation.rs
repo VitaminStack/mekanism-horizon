@@ -61,8 +61,11 @@ pub const FLUID_PER_TANK: i64 = 64_000;
 pub const OUTPUT_CAPACITY: i64 = 10_000;
 /// mB of input per operation; each operation makes 1 mB.
 pub const INPUT_PER_OPERATION: i64 = 10;
-/// A valve's two Horizon tanks (input, output): what pipes move between ticks.
+/// A valve's input-side Horizon tank: what pipes put in between ticks.
 pub const BUFFER: i32 = crate::dynamic_tank::BUFFER;
+/// A valve's output-side Horizon tank, kept small so the 10 B output tank (and its
+/// gauge) keeps the product instead of moving it all into the valves.
+pub const OUTPUT_BUFFER: i32 = 1_000;
 /// Inverse conduction of the plant's heat capacitor (`VariableHeatCapacitor` default).
 pub const INVERSE_CONDUCTION: f64 = 1.0;
 

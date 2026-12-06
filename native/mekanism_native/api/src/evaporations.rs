@@ -6,8 +6,8 @@
 //!
 //! The controller is always the master (`Structure::master` prefers it). It
 //! keeps the input and output tanks as i64 amounts, the temperature in Kelvin
-//! and the recipe progress. Every valve has two Horizon tanks: tank 0 takes
-//! input from pipes, tank 1 is refilled from the output tank for pipes to drain.
+//! and the recipe progress. Every valve has two Horizon tanks: tank 0 (32 B) takes
+//! input from pipes, tank 1 (1 B) is refilled from the output tank for pipes to drain.
 //! Upstream keeps nothing in the casing either (`persists` is false for fluid
 //! and heat), so there is no cache to merge or hand over when blocks break:
 //! contents survive only in the controller.
@@ -190,7 +190,7 @@ pub(super) fn member_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent,
         if buffer_in.fluid.as_deref().and_then(ev::recipe).is_some() {
             dt::exchange(&mut buffer_in, &mut input, input_capacity, ev::BUFFER, Mode::Fill);
         }
-        dt::exchange(&mut buffer_out, &mut output, ev::OUTPUT_CAPACITY, ev::BUFFER, Mode::Empty);
+        dt::exchange(&mut buffer_out, &mut output, ev::OUTPUT_CAPACITY, ev::OUTPUT_BUFFER, Mode::Empty);
         if buffer_in != in0 || buffer_out != out0 {
             let fluid = |s: &Stored| Fluid { id: s.fluid.clone(), amount: s.amount.clamp(0, i32::MAX as i64) as i32 };
             process::write_fluids(&mut event.entity.nbt, &[fluid(&buffer_in), fluid(&buffer_out)]);
@@ -210,7 +210,7 @@ pub(super) fn member_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent,
 /// A valve's two tanks, reached from every side: 0 takes input, 1 gives output.
 pub(super) fn fluids() -> ModFluidTanks {
     ModFluidTanks {
-        tanks: vec![ev::BUFFER, ev::BUFFER],
+        tanks: vec![ev::BUFFER, ev::OUTPUT_BUFFER],
         faces: std::array::from_fn(|_| vec![0, 1]),
         inputs: vec![0],
         outputs: vec![1],
