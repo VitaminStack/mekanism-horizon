@@ -313,9 +313,9 @@ pub fn menu_data(m: &Menu) -> [i32; DATA_LEN] {
     d
 }
 
-/// The valve's mode button.
+/// The valve's mode button: below the five text lines, above the inventory (`tank::INVENTORY_Y` 84).
 pub const BUTTON_MODE: i32 = 220;
-pub const MODE_BUTTON: [f32; 4] = [8.0, 92.0, 160.0, 16.0];
+pub const MODE_BUTTON: [f32; 4] = [8.0, 67.0, 160.0, 14.0];
 
 pub fn mode_name(output: bool) -> &'static str {
     if output { "Output Steam" } else { "Input" }
@@ -329,10 +329,9 @@ pub fn lines(data: &[i32]) -> Vec<String> {
     vec![
         format!("Water: {} / {}", amount(l(DATA_WATER)), amount(l(DATA_WATER_CAPACITY))),
         format!("Steam: {} / {}", amount(l(DATA_STEAM)), amount(l(DATA_STEAM_CAPACITY))),
-        format!("Temperature: {} K", l(DATA_TEMPERATURE)),
-        format!("Boil Rate: {} mB/t", l(DATA_BOIL)),
-        format!("Max Boil: {} mB/t", l(DATA_MAX_BOIL)),
-        format!("Superheaters: {elements}   Capacity: {} mB/t", boil_capacity(elements)),
+        format!("Temp: {} K  Heaters: {elements}", l(DATA_TEMPERATURE)),
+        format!("Boil: {} mB/t  Max: {}", l(DATA_BOIL), l(DATA_MAX_BOIL)),
+        format!("Boil Capacity: {} mB/t", crate::cube::si(boil_capacity(elements))),
     ]
 }
 
@@ -559,7 +558,7 @@ mod tests {
         assert_eq!((l(DATA_WATER), l(DATA_STEAM), l(DATA_TEMPERATURE)), (123_456, 9_999_999_999, 400));
         assert_eq!((l(DATA_BOIL), l(DATA_MAX_BOIL)), (639, 640));
         assert_eq!((d[DATA_ELEMENTS], d[DATA_MODE], d[DATA_FORMED]), (1, 1, 1));
-        assert!(lines(&d)[5].ends_with("320000 mB/t"));
+        assert_eq!(lines(&d)[4], "Boil Capacity: 320.00 k mB/t");
     }
 
     #[test]

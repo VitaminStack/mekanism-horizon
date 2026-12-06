@@ -335,7 +335,7 @@ fn master_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, def: &'sta
     }
     if def.ty == Type::Boiler {
         let entity = &mut **event.entity;
-        boilers::master_tick(&*host, pos, &mut entity.nbt, &mut entity.data, &*entity.id == boiler::VALVE);
+        boilers::master_tick(host, pos, &mut entity.nbt, &mut entity.data, &*entity.id == boiler::VALVE);
         return;
     }
     let entity = &mut **event.entity; // one DerefMut to the fields, so nbt and data borrow apart

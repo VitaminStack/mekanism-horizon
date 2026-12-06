@@ -190,7 +190,7 @@ pub(super) fn menu_data(nbt: &Compound, formed: bool, valve: Option<&Compound>) 
 
 /// The master's tick: environment loss and boiling (`BoilerMultiblockData.tick`),
 /// then its own screen data.
-pub(super) fn master_tick(host: &dyn Host, pos: [i32; 3], nbt: &mut Compound, data: &mut Vec<i32>, is_valve: bool) {
+pub(super) fn master_tick(host: &mut dyn Host, pos: [i32; 3], nbt: &mut Compound, data: &mut Vec<i32>, is_valve: bool) {
     let amb = generator::ambient_temp(generator::climate(host.biome(pos).as_deref()).0 as f64);
     if read_f64(nbt, AMBIENT) != Some(amb) {
         write_f64(nbt, AMBIENT, amb);
@@ -259,7 +259,7 @@ pub(super) fn accepts(block: &str, tank: u32, fluid: &str) -> bool {
 }
 
 /// The formed boiler a neighbour at `pos` belongs to: its master's position.
-pub(super) fn heat_master(host: &dyn Host, pos: [i32; 3]) -> Option<[i32; 3]> {
+pub(super) fn heat_master(host: &mut dyn Host, pos: [i32; 3]) -> Option<[i32; 3]> {
     if !b::DEF.is_member(&host.block(pos)) {
         return None;
     }
@@ -293,14 +293,16 @@ pub(super) fn draw(host: &dyn Host, event: &mut ScreenDrawEvent) {
         return;
     }
     for (i, line) in b::lines(data).iter().enumerate() {
-        host.text(event.batch, line, [x + 8.0, y + 20.0 + 11.0 * i as f32], 0x333333, false);
+        host.text(event.batch, line, [x + 8.0, y + 17.0 + 10.0 * i as f32], 0x333333, false);
     }
     if event.block == b::VALVE {
         let [bx, by, bw, bh] = b::MODE_BUTTON;
         let out = data.get(b::DATA_MODE).copied().unwrap_or(0) != 0;
         host.fill(event.batch, [x + bx, y + by, bw, bh], 0xFF262A2F);
         host.fill(event.batch, [x + bx + 1.0, y + by + 1.0, bw - 2.0, bh - 2.0], if out { 0xFFAF4141 } else { 0xFF3E7BB6 });
-        host.text(event.batch, &format!("Valve: {}", b::mode_name(out)), [x + bx + 5.0, y + by + 4.0], 0xFFFFFF, true);
+        host.text(event.batch, &format!("Valve: {}", b::mode_name(out)), [x + bx + 5.0, y + by + 3.0], 0xFFFFFF, true);
+        // The button takes the "Inventory" label's place.
+        return;
     }
     host.text(event.batch, "Inventory", inventory, 0x404040, false);
 }
