@@ -76,6 +76,9 @@ pub mod dynamic_tank;
 /// Induction Matrix (M09).
 #[path = "../../../native/mekanism_native/api/src/induction.rs"]
 pub mod induction;
+/// Thermoelectric Boiler (M09).
+#[path = "../../../native/mekanism_native/api/src/boiler.rs"]
+pub mod boiler;
 /// Frequency registry and shared buffers (M08).
 #[path = "../../../native/mekanism_native/api/src/frequency.rs"]
 pub mod frequency;
