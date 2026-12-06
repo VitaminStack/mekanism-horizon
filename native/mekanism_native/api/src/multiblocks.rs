@@ -24,13 +24,13 @@ use horizon_client::mod_api::{
 
 use super::multiblock::{self, Cell, Def, Outcome, Pos, Structure, Type};
 use super::induction::{self, Totals};
-use super::{dynamic_tank, dynamic_tanks, inductions, key, offset};
+use super::{dynamic_tank, dynamic_tanks, evaporation, evaporations, inductions, key, offset};
 
 const MASTER: &str = "mekanism_mb_master";
-const MIN: &str = "mekanism_mb_min";
-const MAX: &str = "mekanism_mb_max";
+pub(super) const MIN: &str = "mekanism_mb_min";
+pub(super) const MAX: &str = "mekanism_mb_max";
 
-const DEFS: &[&Def] = &[&dynamic_tank::DEF, &induction::DEF];
+const DEFS: &[&Def] = &[&dynamic_tank::DEF, &induction::DEF, &evaporation::DEF];
 
 /// The structure type `block` is a member (with a block entity) of.
 pub(super) fn find(block: &str) -> Option<&'static Def> {
@@ -69,6 +69,10 @@ fn set_formed(host: &mut dyn Host, pos: Pos, on: bool) {
     let want = if on { "true" } else { "false" };
     if host.block_property(pos, "formed").as_deref() != Some(want) {
         host.set_block_property(pos, "formed", want);
+    }
+    // The evaporation controller shows `active` while formed (`setActive(isFormed())`).
+    if host.block(pos) == evaporation::CONTROLLER && host.block_property(pos, "active").as_deref() != Some(want) {
+        host.set_block_property(pos, "active", want);
     }
 }
 
@@ -110,7 +114,7 @@ fn validated(nbt: &mut Compound, def: &Def, s: &Structure, totals: &Totals) {
     match def.ty {
         Type::Tank => dynamic_tanks::validated(nbt, s),
         Type::Matrix => inductions::validated(nbt, s, totals),
-        Type::Evaporation => {}
+        Type::Evaporation => evaporations::validated(nbt, s),
     }
 }
 
@@ -254,7 +258,7 @@ pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, def: &
             match def.ty {
                 Type::Tank => dynamic_tanks::member_tick(host, event, master),
                 Type::Matrix => inductions::member_tick(host, event, master),
-                Type::Evaporation => {}
+                Type::Evaporation => evaporations::member_tick(host, event, master),
             }
         }
     }
@@ -275,7 +279,8 @@ fn member_check(host: &mut dyn Host, event: &mut BlockEntityTickEvent, def: &Def
                     let port = (&*event.entity.id == induction::PORT).then_some(&event.entity.nbt);
                     Some(inductions::menu_data(&e.nbt, true, port).to_vec())
                 }
-                Type::Evaporation => None,
+                // The controller's own data (it is the master), mirrored.
+                Type::Evaporation => Some(e.data.clone()),
             };
             if let Some(data) = data.filter(|d| event.entity.data != *d) {
                 event.entity.data = data;
@@ -313,6 +318,10 @@ fn master_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, def: &'sta
             Outcome::Unloaded => {}
         }
     }
+    if def.ty == Type::Evaporation {
+        evaporations::master_tick(host, event);
+        return;
+    }
     let entity = &mut **event.entity; // one DerefMut to the fields, so nbt and data borrow apart
     match def.ty {
         Type::Tank => dynamic_tanks::master_tick(&entity.nbt, &mut entity.data),
@@ -331,9 +340,13 @@ pub(super) fn screen() -> NativeScreen {
     dynamic_tanks::screen()
 }
 
-/// A valve's buffer tank (the Dynamic Valve).
+/// A valve's buffer tanks (the Dynamic Valve, the Thermal Evaporation Valve).
 pub(super) fn fluids(block: &str) -> Option<ModFluidTanks> {
-    (block == dynamic_tank::VALVE).then(dynamic_tanks::fluids)
+    match block {
+        dynamic_tank::VALVE => Some(dynamic_tanks::fluids()),
+        evaporation::VALVE => Some(evaporations::fluids()),
+        _ => None,
+    }
 }
 
 /// A port's energy buffer (the Induction Port).
@@ -344,6 +357,7 @@ pub(super) fn energy(block: &str) -> Option<ModEnergyBuffer> {
 pub(super) fn draw(host: &dyn Host, event: &mut ScreenDrawEvent) {
     match find(event.block).map(|d| d.ty) {
         Some(Type::Matrix) => inductions::draw(host, event),
+        Some(Type::Evaporation) => evaporations::draw(host, event),
         _ => dynamic_tanks::draw(host, event),
     }
 }
@@ -359,6 +373,7 @@ pub(super) fn click(block: &str, at: [f32; 2], right: bool) -> Option<i32> {
 pub(super) fn tooltip(block: &str, data: &[i32], at: [f32; 2]) -> Vec<String> {
     match find(block).map(|d| d.ty) {
         Some(Type::Tank) => dynamic_tank::tooltip(data, at),
+        Some(Type::Evaporation) => evaporation::tooltip(data, at),
         _ => Vec::new(),
     }
 }
