@@ -46,7 +46,8 @@ TRANSMITTERS = {f'{NS}:{t}_{k}' for k in ('mechanical_pipe', 'pressurized_tube',
 # Assets written elsewhere: the energy cubes by scripts/import_energy_cube.py (custom model loader
 # turned into plain models), the debug blocks and transmitters by gen_resources.py.
 ASSET_SKIP = {f'{NS}:{t}_energy_cube' for t in ('basic', 'advanced', 'elite', 'ultimate', 'creative')} | {
-    f'{NS}:debug_energy_source', f'{NS}:debug_energy_sink', f'{NS}:debug_chemical_source'} | TRANSMITTERS
+    f'{NS}:debug_energy_source', f'{NS}:debug_energy_sink', f'{NS}:debug_chemical_source'} | TRANSMITTERS | {
+    f'{NS}:debug_radioactive_source'}
 # Item definitions written by gen_resources.py (upstream's use a custom item model type).
 ITEM_SKIP = {f'{NS}:{t}_fluid_tank' for t in ('basic', 'advanced', 'elite', 'ultimate', 'creative')} | TRANSMITTERS
 REF = re.compile(r'"(#?)(mekanism|mekanismgenerators):([a-z0-9_/.]+)"')
@@ -82,6 +83,11 @@ SOUNDS = {
     'mekanismgenerators': ['tile.generator.heat', 'tile.generator.solar', 'tile.generator.bio',
                            'tile.generator.wind', 'tile.generator.gas'],
 }
+
+# M10: lang keys of the radiation damage type and the radiation readouts (`radiations.rs` writes English).
+RADIATION_LANG = ['death.attack.mekanism.radiation', 'death.attack.mekanism.radiation.player',
+                  'gui.mekanism.radiation_exposure', 'gui.mekanism.radiation_decay_time',
+                  'tooltip.mekanism.decay_immune']
 
 
 def flat_or(ingredient):
@@ -428,6 +434,24 @@ def main(up):
             variant.pop('holidays', None)
         f.write_text(json.dumps(state, indent=2) + '\n', encoding='utf-8')
     # --- end M08 ---
+    # --- M10 radiation (session m10-radiation): the Hazmat Suit's worn look (an `equipment` asset and its
+    # layer textures), and the lines the radiation damage type and the Dosimeter/Geiger Counter use.
+    copy_asset(NS, 'equipment/hazmat.json')
+    for layer in ('humanoid', 'humanoid_baby', 'humanoid_leggings'):
+        copy_asset(NS, f'textures/entity/equipment/{layer}/hazmat.png')
+    for lang in ('en_us', 'de_de'):
+        src = find(NS, f'lang/{lang}.json')
+        dst = ns_dir / f'assets/{NS}/lang/{lang}.json'
+        if not src or not dst.exists():
+            continue
+        up_lang = json.loads(src.read_text(encoding='utf-8'))
+        ours = json.loads(dst.read_text(encoding='utf-8'))
+        for key in RADIATION_LANG:
+            if key in up_lang:
+                ours[key] = up_lang[key]
+        dst.write_text(json.dumps(dict(sorted(ours.items())), indent=2, ensure_ascii=False) + '\n',
+                       encoding='utf-8')
+    # --- end M10 ---
     print('imported:', stats)
 
 
