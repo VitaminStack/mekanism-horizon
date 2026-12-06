@@ -125,14 +125,14 @@ fn write_tanks(nbt: &mut Compound, tanks: &[Tank; 2]) {
 }
 
 /// The item id of a stack that carries nothing but its id and count.
-fn plain_kind(host: &dyn Host, stack: &ItemStack) -> Option<String> {
+pub(super) fn plain_kind(host: &dyn Host, stack: &ItemStack) -> Option<String> {
     let id: &str = &stack.item;
     let plain = host.item_from_snbt(&format!("{{id:{id:?},count:1}}"))?;
     (plain.extra == stack.extra).then(|| id.to_owned())
 }
 
 /// `count` of the item `id`, made from `template` (a stack of that item) or from the host.
-fn stack_of(host: &dyn Host, id: &str, count: i64, templates: &[&ItemStack]) -> Option<ItemStack> {
+pub(super) fn stack_of(host: &dyn Host, id: &str, count: i64, templates: &[&ItemStack]) -> Option<ItemStack> {
     let count = u32::try_from(count).ok()?;
     match templates.iter().find(|t| &*t.item == id) {
         Some(t) => Some(ItemStack { count, ..(*t).clone() }),

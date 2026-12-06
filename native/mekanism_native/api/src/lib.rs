@@ -13,6 +13,8 @@
 //!   Fluid and Chemical Tanks (M06).
 //! - `frequency`, `teleporter` (Horizon-free), `teleporters` and `entangloporter`: frequencies, the
 //!   Teleporter, the Portable Teleporter and the Quantum Entangloporter (M08).
+//! - `qio` (Horizon-free) and `qios`: the QIO Drive Array, Dashboard, Importer, Exporter and
+//!   Redstone Adapter (M08), dispatched through `special`.
 //! - `gear` (Horizon-free) and `items`: Dictionary, Canteen, Gauge Dropper and Atomic
 //!   Disassembler (M11; hooks in docs/ITEM_HOOKS.md).
 //!
@@ -67,6 +69,8 @@ mod machine;
 mod multiblock;
 mod multiblocks;
 mod process;
+mod qio;
+mod qios;
 mod pump;
 mod pumps;
 mod miner;
@@ -107,6 +111,7 @@ use horizon_client::mod_api::{
     ArrowLooseEvent, ClientTickPostEvent, EntityShootBowEvent, LivingBreatheEvent, LivingFallEvent,
     NetFromClientEvent, NetFromServerEvent, OnUseTickEvent,
     PlayerTickEvent,
+    BlockSignalEvent, IsSignalSourceEvent,
 };
 use machine::Machine;
 
@@ -732,6 +737,8 @@ impl Hooks for MekanismNative {
     fn state_for_placement(&self, level: &dyn LevelHost, event: &mut StateForPlacementEvent) -> Option<Option<horizon_client::mod_api::BlockStateId>> {
         let pitch = match kind(&event.context.item)? {
             Kind::Cube { .. } => event.context.pitch,
+            // QIO parts but the Drive Array face any of the six ways (`FacePlacementType.SELECTED_FACE`).
+            Kind::Special(special::Block::Qio(p)) if p != qios::Part::DriveArray => event.context.pitch,
             Kind::Machine(_) | Kind::Factory(_) | Kind::Generator(_) | Kind::Pump { .. } | Kind::Special(_) => 0.0,
             Kind::Tank(t) if t.family == tank::Family::Chemical => 0.0,
             Kind::Bin(_) => 0.0,
@@ -1117,6 +1124,20 @@ impl Hooks for MekanismNative {
     /// Frequencies are saved with the chunks, never between saves (see `teleporters`).
     fn world_saved(&self, host: &mut dyn Host, _event: &mut WorldSavedEvent) {
         teleporters::save(host);
+    }
+
+    /// An emitting QIO Redstone Adapter gives a weak signal of 15 on every side (API 38).
+    fn block_signal(&self, level: &dyn LevelHost, event: &mut BlockSignalEvent) {
+        if !event.direct && qios::emitting(level, event.state) {
+            event.signal = 15;
+        }
+    }
+
+    /// Redstone wire connects to a QIO Redstone Adapter (API 38).
+    fn is_signal_source(&self, level: &dyn LevelHost, event: &mut IsSignalSourceEvent) {
+        if qios::is_adapter(level, event.state) {
+            event.source = true;
+        }
     }
 
     fn player_tick(&self, host: &mut dyn Host, _event: &mut PlayerTickEvent) {

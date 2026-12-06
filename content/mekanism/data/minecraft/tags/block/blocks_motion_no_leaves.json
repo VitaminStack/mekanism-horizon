@@ -48,6 +48,11 @@
     "mekanism:digital_miner",
     "mekanism:quantum_entangloporter",
     "mekanism:oredictionificator",
-    "mekanism:formulaic_assemblicator"
+    "mekanism:formulaic_assemblicator",
+    "mekanism:qio_drive_array",
+    "mekanism:qio_dashboard",
+    "mekanism:qio_importer",
+    "mekanism:qio_exporter",
+    "mekanism:qio_redstone_adapter"
   ]
 }

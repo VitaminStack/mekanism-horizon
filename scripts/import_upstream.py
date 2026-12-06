@@ -427,6 +427,21 @@ def main(up):
             variant.pop('type', None)
             variant.pop('holidays', None)
         f.write_text(json.dumps(state, indent=2) + '\n', encoding='utf-8')
+    # QIO (M08): the drive array's `mekanism:qio_drive` and the redstone adapter's
+    # `mekanism:special/qio_redstone_adapter` blockstate types are Mekanism's own; keep the plain model
+    # (the adapter's unlit one; its lit model is built at runtime upstream). Rotations to 0..270.
+    for f in (content('mekanism') / 'assets/mekanism/blockstates').glob('qio_*.json'):
+        state = json.loads(f.read_text(encoding='utf-8'))
+        for variant in state.get('variants', {}).values():
+            variant.pop('type', None)
+            variant.pop('lit', None)
+            unlit = variant.pop('unlit', None)
+            if unlit and 'model' not in variant:
+                variant['model'] = unlit
+            for axis in ('x', 'y'):
+                if axis in variant:
+                    variant[axis] %= 360
+        f.write_text(json.dumps(state, indent=2) + '\n', encoding='utf-8')
     # --- end M08 ---
     print('imported:', stats)
 
