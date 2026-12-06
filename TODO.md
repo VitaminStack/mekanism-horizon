@@ -158,7 +158,7 @@
 
 - [x] General multiblock structure system with forming, breaking, chunk borders and validation. *(Wave 1 (`docs/sessions/m09-multiblocks.md`), accepted in game 18.11.2026: forming, invalid structure without a provider, dissolving and re-forming keep the content, chunk unload keeps the structure. Not tested: a structure across a chunk border. Polling: forming can take up to about 10 s.)*
 - [x] Dynamic Tank and Dynamic Valve. *(Accepted in game 18.11.2026: 432,000 mB capacity, valve in Both mode takes inflow (fixed during acceptance).)*
-- [ ] Thermal Evaporation Plant (controller, valves, blocks). *(Only validator rules prepared, no host logic.)*
+- [ ] Thermal Evaporation Plant (controller, valves, blocks). *(Built, not tested in game: see `docs/sessions/m09-thermal-evaporation.md`.)*
 - [x] Induction Matrix incl. cells/providers/ports for all tiers. *(Accepted in game 18.11.2026: 3×4×3 with a basic cell and provider forms (8 G capacity, 256 k transfer); higher cell/provider tiers untested; port input from a Creative Cube charges the matrix, port output charges a Basic Cube.)*
 - [ ] Thermoelectric Boiler incl. heat/steam processing.
 - [ ] Industrial Turbine: rotor, coil, vent, Saturating Condenser, logic.
