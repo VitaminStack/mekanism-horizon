@@ -48,6 +48,8 @@
     "mekanism:digital_miner",
     "mekanism:quantum_entangloporter",
     "mekanism:oredictionificator",
-    "mekanism:formulaic_assemblicator"
+    "mekanism:formulaic_assemblicator",
+    "mekanism:security_desk",
+    "mekanism:seismic_vibrator"
   ]
 }

@@ -62,6 +62,12 @@ pub mod oredict;
 /// Digital Miner rules (M08).
 #[path = "../../../native/mekanism_native/api/src/miner.rs"]
 pub mod miner;
+/// Seismic Vibrator and Seismic Reader (M08).
+#[path = "../../../native/mekanism_native/api/src/seismic.rs"]
+pub mod seismic;
+/// Security: owners, modes, trusted lists, Security Desk (M08).
+#[path = "../../../native/mekanism_native/api/src/security.rs"]
+pub mod security;
 
 /// Personal Chest and Personal Barrel (M08).
 #[path = "../../../native/mekanism_native/api/src/storage.rs"]

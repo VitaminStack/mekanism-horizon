@@ -6,9 +6,10 @@
 //! them; their `SecurityMode` defaults to private, so only the owner (and
 //! operators) can open or break them and automation (hoppers) is shut out.
 //!
-//! Not ported: the Security Desk (public/trusted modes, trusted lists) and the
-//! storage kept on the item (a broken block drops what Horizon drops from a
-//! mod container). Without a Security Desk the blocks are always private.
+//! Access (owner, operators, the owner's Security Desk mode) is checked by
+//! `security.rs` / `securities.rs`; without a desk record these blocks are private.
+//! Not ported: the storage kept on the item (a broken block drops what Horizon
+//! drops from a mod container).
 
 pub const CHEST: &str = "mekanism:personal_chest";
 pub const BARREL: &str = "mekanism:personal_barrel";
@@ -32,13 +33,6 @@ pub fn horizontal_only(block: &str) -> bool {
     block == CHEST
 }
 
-/// Whether `player` may open or break a block owned by `owner` (none: nobody
-/// owns it, e.g. placed by a command, so everyone may). Operators (permission
-/// level 2 and up) may always, as Mekanism's admins can.
-pub fn may_use(owner: Option<u128>, player: u128, permission: u8) -> bool {
-    owner.is_none_or(|o| o == player) || permission >= 2
-}
-
 /// `0123abcd...` as a string in NBT: a 128-bit UUID in 32 hex digits.
 pub fn uuid_to_hex(id: u128) -> String {
     format!("{id:032x}")
@@ -51,15 +45,6 @@ pub fn uuid_from_hex(s: &str) -> Option<u128> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn owner_and_operators_may_use() {
-        assert!(may_use(None, 7, 0), "unowned: everyone");
-        assert!(may_use(Some(7), 7, 0), "the owner");
-        assert!(!may_use(Some(7), 8, 0), "someone else");
-        assert!(!may_use(Some(7), 8, 1), "a level 1 player is no operator here");
-        assert!(may_use(Some(7), 8, 2), "an operator");
-    }
 
     #[test]
     fn uuid_round_trips() {

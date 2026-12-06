@@ -15,6 +15,9 @@
 //!   Teleporter, the Portable Teleporter and the Quantum Entangloporter (M08).
 //! - `gear` (Horizon-free) and `items`: Dictionary, Canteen, Gauge Dropper and Atomic
 //!   Disassembler (M11; hooks in docs/ITEM_HOOKS.md).
+//! - `seismic` (Horizon-free) and `seismics`: Seismic Vibrator and Seismic Reader (M08).
+//! - `security` (Horizon-free) and `securities`: owners, security modes, trusted lists,
+//!   the Security Desk and `/mekanism_security` (M08; `register_commands`/`perform_command`, API 8).
 //!
 //! Hooks used (native hooks API; see Horizon docs/native-mods.md):
 //! - `block_entity` (API 15): a saved block entity for each block.
@@ -75,6 +78,10 @@ mod oredict;
 mod oredict_tags;
 mod oredicts;
 mod recipe;
+mod securities;
+mod security;
+mod seismic;
+mod seismics;
 mod special;
 mod storage;
 mod storages;
@@ -108,6 +115,7 @@ use horizon_client::mod_api::{
     NetFromClientEvent, NetFromServerEvent, OnUseTickEvent,
     PlayerTickEvent,
 };
+use horizon_client::mod_api::{PerformCommandEvent, RegisterCommandsEvent};
 use machine::Machine;
 
 /// Debug blocks for testing the cubes (TODO N08): the source pushes energy into
@@ -232,6 +240,17 @@ fn kind(block: &str) -> Option<Kind> {
         return Some(Kind::Special(b));
     }
     generators::find(block).map(Kind::Generator)
+}
+
+/// Blocks that remember their owner and check security (Mekanism's `Attributes.SECURITY`):
+/// machines, factories, generators, pumps, the frequency blocks, the M08 special blocks and
+/// the personal storage. Cubes, tanks, bins, transmitters and multiblock shells have none.
+fn secured(block: &str) -> bool {
+    matches!(
+        kind(block),
+        Some(Kind::Machine(_) | Kind::Factory(_) | Kind::Generator(_) | Kind::Pump { .. } | Kind::Teleporter
+            | Kind::Entangloporter | Kind::Special(_) | Kind::Storage(_))
+    )
 }
 
 /// A key in the compound's own key type (Horizon's NBT string).
@@ -658,6 +677,10 @@ impl Hooks for MekanismNative {
         if matches!(self.gear.right_click_block(host, event.pos, event.face), Flow::Cancel) {
             return Flow::Cancel;
         }
+        // A block with an owner lets in only whom its security allows (`securities.rs`).
+        if !securities::allowed(host, event.pos) {
+            return Flow::Cancel;
+        }
         // A Tier Installer turns a machine or a factory into the next factory (`factories::install`).
         if let Some((item, _, _)) = host.held() {
             if factories::installer_tier(&item).is_some() && factories::install(host, event.pos, &item) {
@@ -675,6 +698,7 @@ impl Hooks for MekanismNative {
                 Flow::Cancel
             }
             Some(Kind::Storage(_)) if !storages::allowed(host, event.pos) => Flow::Cancel,
+            Some(Kind::Special(b)) if !special::may_open(host, event.pos, b) => Flow::Cancel,
             // An empty hand sets a transporter's sides (diversion control, connection).
             Some(Kind::Transporter(t)) => {
                 if transporters::right_click(host, event.pos, event.face, t) { Flow::Cancel } else { Flow::Continue }
@@ -911,6 +935,10 @@ impl Hooks for MekanismNative {
         if matches!(self.gear.destroy_block(host, event), Flow::Cancel) {
             return Flow::Cancel;
         }
+        // Only those its security lets in may break an owned block (`BlockMekanism.getDestroyProgress`).
+        if !securities::allowed(host, event.pos) {
+            return Flow::Cancel;
+        }
         self.hums.lock().unwrap().remove(&(host.dimension().to_owned(), event.pos));
         // Private storage cannot be broken by anyone else; a bin remembers its contents.
         match kind(&host.block(event.pos)) {
@@ -991,6 +1019,9 @@ impl Hooks for MekanismNative {
 
     /// Placing a cube or tank item restores what it carries.
     fn place_block(&self, host: &mut dyn Host, event: &mut PlaceBlockEvent) {
+        if secured(&event.stack.item) {
+            securities::stamp(host, event.pos);
+        }
         multiblocks::placed(host, event.pos, &event.stack.item);
         if special::place_block(host, &event.stack.item, event.pos) {
             return;
@@ -1092,6 +1123,9 @@ impl Hooks for MekanismNative {
         if &*event.stack.item == teleporters::PORTABLE {
             return teleporters::use_portable(host, event.stack);
         }
+        if &*event.stack.item == seismic::READER {
+            return seismics::use_reader(host);
+        }
         if matches!(self.gear.use_item(host, event.stack), Flow::Cancel) {
             return Flow::Cancel;
         }
@@ -1189,5 +1223,14 @@ impl Hooks for MekanismNative {
 
     fn net_from_server(&self, _host: &mut dyn Host, event: &mut NetFromServerEvent<'_>) {
         self.worn.net_from_server(event);
+    }
+
+    /// `/mekanism_security trust|untrust|list`: the Security Desk's trusted list (`securities.rs`).
+    fn register_commands(&self, _host: &mut dyn Host, event: &mut RegisterCommandsEvent<'_>) {
+        securities::register_commands(&mut *event.commands);
+    }
+
+    fn perform_command(&self, host: &mut dyn Host, event: &mut PerformCommandEvent<'_>) -> Flow {
+        securities::perform_command(host, event.player.uuid, event.command)
     }
 }

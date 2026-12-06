@@ -62,7 +62,7 @@ These apply to all of the following: Metallurgic Infuser, Enrichment Chamber, Cr
 - **Creative Bin:** capacity `i32::MAX` instead of `Long.MAX_VALUE` (Horizon's item counters are 32 bit).
 - **Missing compared to Mekanism:** side configuration and redstone control of the Bin. The lock only works with sneak-right-click on the front.
 - **Hopper on the Bin:** a hopper sees two slots (input and a window of up to one stack). Whether a hopper below empties it fast enough is not measured.
-- **Personal Chest/Barrel without Security Desk.** Horizon has no player security. The owner is the placer's UUID in the block entity NBT. It is checked on right-click and on break. Explosions, pistons and mods that read block entities directly bypass it. Operators are always allowed.
+- **Personal Chest/Barrel security.** The owner is the placer's UUID in the block entity NBT. It is checked on right-click and on break; private unless the owner's Security Desk sets another mode (see the Seismic Vibrator and Security Desk section). Explosions, pistons and mods that read block entities directly bypass it. Operators are always allowed.
 - **No custom look in the menu:** it uses `minecraft:generic_9x6`, without a Mekanism texture.
 - **Chargepad not ported** (Horizon limit): the block must charge the items of all players on it every tick. `player_tick` and `set_inventory_slot` exist, but there is no helper that writes energy into other players' items. Item energy is stored as `horizon_energy` in the data. Doable as follow-up work.
 - For the in-game test, see [TESTLOG.md](TESTLOG.md), section M08.
@@ -98,8 +98,8 @@ Missing blocks and items per mod: [PARITY.md](PARITY.md). In short (Mekanism Cor
 
 - **Systems:** radiation (Hazmat, Geiger Counter, Dosimeter, Radioactive Waste Barrel), modules (MekaSuit, Meka-Tool, Modification Station), QIO (Drive Array, Drives, Dashboard, Importer, Exporter, Redstone Adapter, Portable Dashboard).
 - **Multiblocks:** Thermal Evaporation Plant (only validator rules), Thermoelectric Boiler (casing, valve, Superheating Element, Pressure Disperser), SPS (casing, port, Supercharged Coil). Industrial Turbine and Fission/Fusion Reactor (Generators) are registered, but have no forming and no logic.
-- **Machines:** Antiprotonic Nucleosynthesizer, Laser, Laser Amplifier, Laser Tractor Beam, Seismic Vibrator, Security Desk, Logistical Sorter, Industrial Alarm, Resistive Heater, Fuelwood Heater, Dimensional Stabilizer, Cardboard Box, Robit.
-- **Items:** Configuration Card, Network Reader, Seismic Reader, HDPE pellet chain (`hdpe_sheet`, `hdpe_rod`, `hdpe_stick`), Polonium/Plutonium/Antimatter pellets, Yellow Cake Uranium, Reprocessed Fissile Fragment, Dirty Netherite Scrap.
+- **Machines:** Antiprotonic Nucleosynthesizer, Laser, Laser Amplifier, Laser Tractor Beam, Logistical Sorter, Industrial Alarm, Resistive Heater, Fuelwood Heater, Dimensional Stabilizer, Cardboard Box, Robit.
+- **Items:** Configuration Card, Network Reader, HDPE pellet chain (`hdpe_sheet`, `hdpe_rod`, `hdpe_stick`), Polonium/Plutonium/Antimatter pellets, Yellow Cake Uranium, Reprocessed Fissile Fragment, Dirty Netherite Scrap.
 - **Horizon limit:** Formulaic Assemblicator behavior (no vanilla crafting recipes), Chargepad, mod fluid buckets/blocks, entities (Additions balloons, baby mobs, walkie-talkie; Robit).
 
 Current status: [TODO.md](../TODO.md).
@@ -147,3 +147,12 @@ Results: [TESTLOG.md](TESTLOG.md), "Wave 1 acceptance". Session notes: [sessions
 - **Oredictionificator**: accepted in game. At most 8 filters, tags only from the generated table. The GUI hint overlaps "Inventory".
 - **Formulaic Assemblicator**: block and item only, no behavior (Horizon limit, see above).
 - **Log**: warning on load for the placed feature `mekanism:salt`.
+
+## Seismic Vibrator and Security Desk (Wave 2, built 06.12.2026, not tested in game)
+
+Details: `docs/sessions/m08-seismic-security.md`.
+
+- **Seismic Vibrator:** takes energy on every side (upstream: back only; Horizon's energy faces are per block type). No energy slot, no piston animation, no vibration game event (sculk sensors), no computer methods. Clicking the top half opens nothing (Horizon has no call to open another block's menu).
+- **Seismic Reader:** the column is printed in chat (runs of equal blocks from the feet down, then the counts), not in a screen: Horizon has no item screens. At most 48 runs are listed.
+- **Security Desk:** one mode per owner, set at the desk, for all blocks that owner placed; without a desk the block's own default applies (Personal Chest/Barrel private, everything else public). No per-block security tab, no override toggle, no item security (lock/unlock slots), players who lose access keep an open menu until they close it. Trusted players are added with `/mekanism_security trust <player>` (online players only; Horizon's mod screens have no text entry). Operators (level 2+) always have access (upstream's `opsBypassRestrictions` defaults to false). No crafting recipe: it needs the Network Reader, which is not ported; get it with `/give`.
+- **Owners:** only blocks placed after this change have an owner (machines, factories, generators, pumps, Teleporter, Quantum Entangloporter, M08 special blocks, personal storage). Cubes, tanks, bins, transmitters and multiblock shells have no security, as upstream.
