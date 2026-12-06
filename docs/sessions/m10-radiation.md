@@ -47,15 +47,15 @@ TODO.md is not ticked: M10 "Radiation system, Radioactive Waste Barrel, Dosimete
 
 1. **Mobs have no dose** and the Dosimeter only reads yourself (Mekanism also reads a clicked mob). Horizon keeps no mod data per mob; [HORIZON_REQUESTS.md](../HORIZON_REQUESTS.md) #7.
 2. **Only player breaks let radiation out**: `destroy_block` is a player's break. Explosions, pistons, `/setblock` remove a barrel or tank silently. Also #7.
-3. **Pipe and tube networks** dump nothing when their contents are lost (`ChemicalNetwork` dump). Breaking a tube that holds waste in its own NBT does dump (any mod block entity's `fluids` list counts), but a network's share in other tubes stays.
-4. **No HUD overlay, Geiger clicking sound, radiation particles or Geiger item model by level.** All feasible later (sounds `item.geiger_*` via `play_sound`, model states via `item_model_property`), not built.
+3. **Pipe and tube networks** dump nothing when their contents are lost (`ChemicalNetwork` dump). A broken block dumps what its own NBT `fluids` list holds; whether a tube keeps its share there is unverified.
+4. **No HUD overlay, Geiger clicking sound, radiation particles or Geiger item model by level.** All feasible later (sounds `item.geiger_*` via `play_sound`, model states via `item_model_property`; the models `geiger_counter_0` to `_5` are imported), not built. Upstream's Geiger item definition selects by `mekanism:client_radiation`, unknown to Horizon, so `gen_resources.py` writes a plain one.
 5. **Reach is a square** of 80 blocks in x and z, all heights; upstream indexes sources by chunk cuboids. Same result within the reach, small difference at its corners.
 6. **Waste barrel**: no stacking overflow into the barrel above (`StackedWasteBarrel`), no comparator output, no custom shape, no anti tick-accelerator guard; the `active` light state is not shown. Its drop is the empty barrel (radioactive contents are let out when it breaks, as upstream).
 7. **No `/mekanism radiation` command, no advancements, no MekaSuit units** (Geiger, Dosimeter, radiation shielding), no Curios slots, no radiation config.
 8. **Hazmat Suit**: equippable with upstream's `mekanism:hazmat` equipment asset; whether Horizon draws content equipment assets on the player is untested. No enchantability.
 9. **Damage**: hurt with `mekanism:radiation` (content damage type with upstream's tags); if Horizon refuses that type, `minecraft:magic` is tried instead. Untested which one lands.
 10. **Isotopic Centrifuge / Reaction Chamber pellet recipes** (plutonium, polonium pellets) are still missing; they need the pellet items, not part of this session.
-11. **Sound and the Geiger click** use none of the imported sound events.
+11. **Rarity** is common, not uncommon (`gen_resources.item` writes common for every item). The 0.5 s use cooldown is set (`minecraft:use_cooldown`).
 12. `dictionary_tags.rs` was not regenerated (to avoid conflicts with parallel sessions); after merging, run `python scripts/gen_dictionary_tags.py` so the Dictionary lists the new `head_armor`/`chest_armor`/`leg_armor`/`foot_armor` tags.
 
 ## Compile check
@@ -64,7 +64,10 @@ TODO.md is not ticked: M10 "Radiation system, Radioactive Waste Barrel, Dosimete
 
 ## In-game checklist
 
-1. Recipes at the crafting table: Dosimeter, Geiger Counter, four Hazmat pieces, Radioactive Waste Barrel. Names and textures.
+**Warning:** a broken tank with 1000 mB nuclear waste is a 10 Sv/h source. It halves about every 23 minutes and takes hours to fall below 10 uSv/h, and it reaches 80 blocks. Test steps 3 and 9 in a separate world or far from other test rigs. There is no clear command: to reset, close the game and delete `<world>/mekanism_horizon/radiation.txt`.
+
+
+1. Recipes at the crafting table (official `cargo horizon-mod build` and `check` of `content/mekanism` pass; load in game untested): Dosimeter, Geiger Counter, four Hazmat pieces, Radioactive Waste Barrel. Names and textures.
 2. Place a Basic Chemical Tank next to the Debug Radioactive Source: it fills with Nuclear Waste.
 3. Break that tank (survival): Geiger Counter right click next to it shows a high level (red); the dropped tank is empty.
 4. Stand near it without Hazmat: Dosimeter shows the dose rising; after a while damage ("killed by radiation poisoning" on death) and hunger. Die: the Dosimeter shows 100.000 nSv again.

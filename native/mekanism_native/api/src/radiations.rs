@@ -317,14 +317,19 @@ fn barrel_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent) {
 }
 
 /// Sneak + right click on a barrel: with a Configurator its output turns on or off
-/// (`onSneakRightClick`), with anything else it tells what it holds (`BlockRadioactiveWasteBarrel`).
-/// Returns whether the click was the barrel's.
+/// (`onSneakRightClick`), with an empty hand it tells what it holds (`BlockRadioactiveWasteBarrel`).
+/// Anything else held is the item's (placing a block against the barrel). Returns whether the
+/// click was the barrel's.
 pub fn right_click(host: &mut dyn Host, pos: [i32; 3], b: Block) -> bool {
     if b != Block::WasteBarrel || !host.sneaking() {
         return false;
     }
+    let held = host.held().map(|(item, _, _)| item);
+    let holds_configurator = held.as_deref() == Some(CONFIGURATOR);
+    if held.is_some() && !holds_configurator {
+        return false;
+    }
     let Some(p) = host.acting_player() else { return true };
-    let holds_configurator = host.held().is_some_and(|(item, _, _)| item == CONFIGURATOR);
     let Some(entity) = host.mod_block_entity(pos) else { return true };
     if holds_configurator {
         let on = read_int(&entity.nbt, BARREL_ACTIVE) == 0;

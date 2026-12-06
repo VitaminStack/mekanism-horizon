@@ -745,8 +745,12 @@ for tier in ('basic', 'advanced', 'elite', 'ultimate'):
 # --- radiation (M10): doses, sources and the barrel's decay live in native/.../radiation.rs and radiations.rs ---
 # Dosimeter and Geiger Counter (`ItemDosimeter`, `ItemGeigerCounter`: stack 1, uncommon); a right click reads
 # the dose or the level here, written by the native mod.
-item('dosimeter', 'minecraft:stick', stack=1)
-item('geiger_counter', 'minecraft:stick', stack=1)
+# `useCooldown(0.5F)` as upstream. Upstream's Geiger Counter item definition selects its model by the client's
+# radiation (`mekanism:client_radiation`), which Horizon does not know: the plain model here (import ITEM_SKIP).
+item('dosimeter', 'minecraft:stick', stack=1, components={'minecraft:use_cooldown': {'seconds': 0.5}})
+item('geiger_counter', 'minecraft:stick', stack=1, components={'minecraft:use_cooldown': {'seconds': 0.5}})
+put(f'assets/{NS}/items/geiger_counter.json',
+    {'model': {'type': 'minecraft:model', 'model': f'{NS}:item/geiger_counter'}})
 # Hazmat Suit (`ItemHazmatSuitArmor`): no armour points or durability, only radiation shielding (native);
 # worn with upstream's `mekanism:hazmat` equipment asset (copied by import_upstream.py).
 for hid, slot in (('hazmat_mask', 'head'), ('hazmat_gown', 'chest'), ('hazmat_pants', 'legs'), ('hazmat_boots', 'feet')):

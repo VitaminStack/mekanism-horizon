@@ -1,5 +1,10 @@
 {
   "template": "minecraft:stick",
   "rarity": "common",
-  "max_stack_size": 1
+  "max_stack_size": 1,
+  "components": {
+    "minecraft:use_cooldown": {
+      "seconds": 0.5
+    }
+  }
 }
