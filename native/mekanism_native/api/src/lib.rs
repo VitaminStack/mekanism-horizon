@@ -45,6 +45,8 @@
 //! only Mekanism blocks (docs/upstream/horizon-energy-host.md).
 
 mod bin;
+mod boiler;
+mod boilers;
 mod bins;
 mod chemicals;
 mod cube;
@@ -643,6 +645,8 @@ impl Hooks for MekanismNative {
             Some(Kind::Tank(t)) if !tank::accepts(t.family, event.fluid) => Flow::Cancel,
             Some(Kind::Generator(generator::GAS)) if generator::gas_fuel(event.fluid).is_none() => Flow::Cancel,
             Some(Kind::Entangloporter) if !entangloporter::accepts(event.tank as usize, event.fluid) => Flow::Cancel,
+            // A Boiler Valve takes water into its water tank only.
+            Some(Kind::Multiblock(_)) if !boilers::accepts(event.block, event.tank as u32, event.fluid) => Flow::Cancel,
             // The plenisher places only what a world holds.
             Some(Kind::Pump { plenisher: true }) if pump::Liquid::from_id(event.fluid).is_none() => Flow::Cancel,
             // Pipes take fluids, tubes chemicals.
