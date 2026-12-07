@@ -766,6 +766,40 @@ block('pressure_disperser', 'minecraft:iron_block', 3.5, 16.0, sounds=STONE)
 block('superheating_element', 'minecraft:iron_block', 3.5, 16.0, sounds=STONE, extra={
     'state_properties': {'active': {'type': 'boolean'}}, 'default_state': {'active': 'false'}})
 
+# --- radiation (M10): doses, sources and the barrel's decay live in native/.../radiation.rs and radiations.rs ---
+# Dosimeter and Geiger Counter (`ItemDosimeter`, `ItemGeigerCounter`: stack 1, uncommon); a right click reads
+# the dose or the level here, written by the native mod.
+# `useCooldown(0.5F)` as upstream. Upstream's Geiger Counter item definition selects its model by the client's
+# radiation (`mekanism:client_radiation`), which Horizon does not know: the plain model here (import ITEM_SKIP).
+item('dosimeter', 'minecraft:stick', stack=1, components={'minecraft:use_cooldown': {'seconds': 0.5}})
+item('geiger_counter', 'minecraft:stick', stack=1, components={'minecraft:use_cooldown': {'seconds': 0.5}})
+put(f'assets/{NS}/items/geiger_counter.json',
+    {'model': {'type': 'minecraft:model', 'model': f'{NS}:item/geiger_counter'}})
+# Hazmat Suit (`ItemHazmatSuitArmor`): no armour points or durability, only radiation shielding (native);
+# worn with upstream's `mekanism:hazmat` equipment asset (copied by import_upstream.py).
+for hid, slot in (('hazmat_mask', 'head'), ('hazmat_gown', 'chest'), ('hazmat_pants', 'legs'), ('hazmat_boots', 'feet')):
+    item(hid, 'minecraft:stick', stack=1,
+         components={'minecraft:equippable': {'slot': slot, 'asset_id': f'{NS}:hazmat'}})
+# Radioactive Waste Barrel (`BlockRadioactiveWasteBarrel`): BlockTile strength 3.5 / 16, `facing` toward the placer
+# (horizontal), no menu. Its chemical tank is a Horizon block-entity tank kept by the native mod.
+block('radioactive_waste_barrel', 'minecraft:iron_block', 3.5, 16.0, occludes=False, extra={
+    'state_properties': {'facing': {'type': 'enum', 'values': ['north', 'south', 'east', 'west']}},
+    'default_state': {'facing': 'north'}})
+# The radiation damage type (`MekanismDamageTypes.RADIATION`) and its vanilla tags, as upstream's datagen has them.
+put(f'data/{NS}/damage_type/radiation.json',
+    {'exhaustion': 0.0, 'message_id': 'mekanism.radiation', 'scaling': 'when_caused_by_living_non_player'})
+for tag in ('bypasses_armor', 'bypasses_effects', 'bypasses_enchantments', 'always_hurts_ender_dragons'):
+    put(f'data/minecraft/tags/damage_type/{tag}.json', {'values': [f'{NS}:radiation']})
+# Pushes nuclear waste into neighbouring tanks (native `radiation::DEBUG_SOURCE`), for testing radiation until a
+# machine here makes a radioactive chemical (not in Mekanism).
+block('debug_radioactive_source', 'minecraft:iron_block', 1.0, 1.0, requires_tool=False)
+put(f'assets/{NS}/models/block/debug_radioactive_source.json',
+    {'parent': 'minecraft:block/cube_all', 'textures': {'all': 'minecraft:block/emerald_block'}})
+put(f'assets/{NS}/blockstates/debug_radioactive_source.json',
+    {'variants': {'': {'model': f'{NS}:block/debug_radioactive_source'}}})
+put(f'assets/{NS}/items/debug_radioactive_source.json',
+    {'model': {'type': 'minecraft:model', 'model': f'{NS}:block/debug_radioactive_source'}})
+
 # Hand-written content stays declared too, so the importer covers it.
 for ns, reg in registry.items():
     for kind in ('item', 'block'):

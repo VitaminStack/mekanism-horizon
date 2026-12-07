@@ -12,6 +12,7 @@ Order: by how much of Mekanism one change unlocks.
 | 4 | Projectiles from mod items | Electric Bow | none (a hitscan shot would not be a bow) |
 | 5 | Native entities | Robit, Balloons, baby mobs, spawn eggs, walkie-talkie network | none |
 | 6 | Explosion strength | Obsidian TNT radius 12 and fuse time | vanilla TNT behavior |
+| 7 | Saved data per entity, block breaks without a player | Radiation doses of mobs, radiation from blocks broken by explosions or pistons | only players carry a dose; only player breaks let radiation out |
 
 ## 1. Vanilla recipes for native mods
 
@@ -76,6 +77,14 @@ A helper that matches a crafting grid (`match_crafting(grid) -> Option<ItemStack
 **Proposal.** Fields `explosion_power` and `fuse_ticks` on the `tnt` template, or a host call `explode(pos, power, fire)`.
 
 **Unlocks.** Obsidian TNT as in Mekanism (radius 12).
+
+## 7. Saved data per entity, and block breaks without a player
+
+**Problem.** Mekanism keeps a radiation dose on every living entity (`MekanismAttachmentTypes.RADIATION`) and lets a block's radioactive chemicals out whenever the block is removed (`TileEntityMekanism.preRemoveSideEffects`). The port keeps doses per player uuid in its own world file ([sessions/m10-radiation.md](sessions/m10-radiation.md)); a mob has no place for mod data that is saved with it. `destroy_block` is a player's break (`BlockEvent.BreakEvent`), so explosions, pistons and `/setblock` remove a waste barrel without its radiation getting out. Whether a block-entity removal hook exists after `fdc87ae` was not checked.
+
+**Proposal.** A saved, mod-owned compound per entity (read and write by entity id, like the block-entity NBT), and a server hook when a mod block entity is removed for any reason, with its last NBT.
+
+**Unlocks.** Radiation sickness for mobs (and the Dosimeter on a mob), radiation from waste barrels and tanks lost to explosions.
 
 ## Not a Horizon limit
 

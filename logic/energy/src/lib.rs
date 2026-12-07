@@ -223,3 +223,7 @@ mod tests {
     }
 
 }
+
+/// Radiation: sources, doses, Hazmat shielding, Radioactive Waste Barrel (M10).
+#[path = "../../../native/mekanism_native/api/src/radiation.rs"]
+pub mod radiation;

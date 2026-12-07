@@ -73,6 +73,8 @@ mod multiblocks;
 mod process;
 mod pump;
 mod pumps;
+mod radiation;
+mod radiations;
 mod miner;
 mod miners;
 mod oredict;
@@ -184,6 +186,8 @@ enum Kind {
     Entangloporter,
     /// A block of M08 (`special.rs`).
     Special(special::Block),
+    /// The Radioactive Waste Barrel or the debug radioactive source (M10, `radiations.rs`).
+    Radiation(radiations::Block),
 }
 
 fn kind(block: &str) -> Option<Kind> {
@@ -234,6 +238,9 @@ fn kind(block: &str) -> Option<Kind> {
     }
     if let Some(b) = special::find(block) {
         return Some(Kind::Special(b));
+    }
+    if let Some(b) = radiations::find(block) {
+        return Some(Kind::Radiation(b));
     }
     generators::find(block).map(Kind::Generator)
 }
@@ -577,6 +584,8 @@ impl Hooks for MekanismNative {
             }),
             Kind::Transporter(_) => Some(transporters::container()),
             Kind::Debug { .. } | Kind::DebugChemical | Kind::Transmitter(_) => None,
+            // The barrel has no menu (sneak + right click tells what it holds).
+            Kind::Radiation(_) => None,
         }
     }
 
@@ -624,6 +633,7 @@ impl Hooks for MekanismNative {
             Kind::Transmitter(t) => transmitters::energy_buffer(t),
             Kind::Debug { .. } | Kind::Bounding | Kind::Tank(_) | Kind::DebugChemical | Kind::Bin(_) | Kind::Storage(_) | Kind::Transporter(_) => None,
             Kind::Special(b) => special::energy_buffer(b),
+            Kind::Radiation(_) => None,
         }
     }
 
@@ -637,6 +647,7 @@ impl Hooks for MekanismNative {
             Kind::Multiblock(_) => multiblocks::fluids(event.block),
             Kind::Transmitter(t) if t.family().is_some() => Some(transmitters::fluids(t)),
             Kind::Entangloporter => Some(entangloporter::fluids()),
+            Kind::Radiation(b) => radiations::fluids(b),
             _ => None,
         }
     }
@@ -649,6 +660,8 @@ impl Hooks for MekanismNative {
             Some(Kind::Entangloporter) if !entangloporter::accepts(event.tank as usize, event.fluid) => Flow::Cancel,
             // A Boiler Valve takes water into its water tank only.
             Some(Kind::Multiblock(_)) if !boilers::accepts(event.block, event.tank as u32, event.fluid) => Flow::Cancel,
+            // The waste barrel takes only radioactive chemicals.
+            Some(Kind::Radiation(b)) if !radiations::accepts(b, event.fluid) => Flow::Cancel,
             // The plenisher places only what a world holds.
             Some(Kind::Pump { plenisher: true }) if pump::Liquid::from_id(event.fluid).is_none() => Flow::Cancel,
             // Pipes take fluids, tubes chemicals.
@@ -687,6 +700,9 @@ impl Hooks for MekanismNative {
             }
             // A miner's bounding blocks open no screen (the generators' mirror their main block's).
             Some(Kind::Bounding) if special::is_miner_bounding(host, event.pos) => Flow::Cancel,
+            Some(Kind::Radiation(b)) => {
+                if radiations::right_click(host, event.pos, b) { Flow::Cancel } else { Flow::Continue }
+            }
             Some(Kind::Tank(t)) => {
                 let Some((item, _, _)) = host.held() else { return Flow::Continue };
                 if tanks::use_bucket(host, event.pos, event.face, &item, t) { Flow::Cancel } else { Flow::Continue }
@@ -728,6 +744,7 @@ impl Hooks for MekanismNative {
             Some(Kind::Teleporter) => teleporters::tick(host, event),
             Some(Kind::Entangloporter) => entangloporter::tick(host, event),
             Some(Kind::Special(b)) => special::tick(host, event, b),
+            Some(Kind::Radiation(b)) => radiations::tick(host, event, b),
             None => {}
         }
     }
@@ -745,6 +762,7 @@ impl Hooks for MekanismNative {
             Kind::Storage(_) => event.context.pitch,
             Kind::Debug { .. } | Kind::Bounding | Kind::Tank(_) | Kind::DebugChemical | Kind::Transmitter(_) | Kind::Transporter(_) | Kind::Multiblock(_) | Kind::Teleporter => return None,
             Kind::Entangloporter => event.context.pitch,
+            Kind::Radiation(_) => 0.0,
         };
         let facing = cube::facing_from_look(event.context.yaw, pitch);
         level
@@ -778,6 +796,7 @@ impl Hooks for MekanismNative {
                 own_background: false,
             }),
             Kind::Debug { .. } | Kind::DebugChemical | Kind::Bin(_) | Kind::Storage(_) | Kind::Transmitter(_) | Kind::Transporter(_) => None,
+            Kind::Radiation(_) => None,
         }
     }
 
@@ -957,6 +976,18 @@ impl Hooks for MekanismNative {
                 _ => {}
             }
         }
+        // Radioactive chemicals of a broken block become a radiation source there, and its drop
+        // loses them (M10, `radiations::broken`).
+        if let Some(entity) = host.mod_block_entity(event.pos) {
+            let shared = matches!(kind(&entity.id), Some(Kind::Entangloporter | Kind::Multiblock(_)));
+            if radiations::broken(host, event.pos, &entity.id, &entity.nbt, shared) {
+                let place = (host.dimension().to_owned(), event.pos);
+                if let Some(contents) = self.broken_tanks.lock().unwrap().get_mut(&place) {
+                    contents.0 = None;
+                    contents.1 = 0;
+                }
+            }
+        }
         Flow::Continue
     }
 
@@ -1095,6 +1126,10 @@ impl Hooks for MekanismNative {
     }
     // Hand-held gear (M11), `items.rs`.
     fn use_item(&self, host: &mut dyn Host, event: &mut UseItemEvent<'_>) -> Flow {
+        // Dosimeter and Geiger Counter (M10, `radiations.rs`).
+        if matches!(radiations::use_item(host, event.stack), Flow::Cancel) {
+            return Flow::Cancel;
+        }
         if &*event.stack.item == teleporters::PORTABLE {
             return teleporters::use_portable(host, event.stack);
         }
@@ -1123,11 +1158,25 @@ impl Hooks for MekanismNative {
     /// Frequencies are saved with the chunks, never between saves (see `teleporters`).
     fn world_saved(&self, host: &mut dyn Host, _event: &mut WorldSavedEvent) {
         teleporters::save(host);
+        radiations::save(host);
     }
 
     fn player_tick(&self, host: &mut dyn Host, _event: &mut PlayerTickEvent) {
         teleporters::player_tick(host);
         self.worn.player_tick(host);
+        radiations::player_tick(host);
+    }
+
+    // Radiation (M10), `radiations.rs`: sources decay at the start of a running server tick; a
+    // death resets the dose.
+    fn server_tick(&self, host: &mut dyn Host, event: &mut horizon_client::mod_api::ServerTickEvent<'_>) {
+        if matches!(event.phase, horizon_client::mod_api::ServerTickPhase::ServerTickStart { world_running: true }) {
+            radiations::server_tick(host);
+        }
+    }
+
+    fn player_died(&self, host: &mut dyn Host, event: &mut horizon_client::mod_api::PlayerDiedEvent<'_>) {
+        radiations::player_died(host, event.player);
     }
 
     fn living_incoming_damage_v2(&self, host: &mut dyn Host, event: &mut LivingIncomingDamageV2Event<'_>) -> Flow {

@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "mekanism:block/debug_radioactive_source"
+    }
+  }
+}
