@@ -739,3 +739,10 @@ pub fn translate_with_fallback(key: &str, fallback: &str, arguments: &[Text]) ->
         arguments: arguments.to_vec(),
     })
 }
+
+/// The id of the item a stack holds, where no host is at hand (`BlockEntityPart::can_place_item`
+/// gets none). Reads the mod-side registry table Horizon fills at load through its hidden export.
+/// TODO(pin-move): ask Horizon for a public, host-free `ItemKey` -> id, or a host in `can_place_item`.
+pub fn item_id_hostless(stack: &ItemStack) -> Option<&'static str> {
+    mod_api::__private::item_key_id(stack.item())
+}
