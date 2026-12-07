@@ -15,8 +15,9 @@ Branch `claude/w3-test-matrix-038574`, based on `main` at `82d7108`. Docs only, 
 
 - Cells only from `docs/TESTLOG.md` and `TODO.md` notes. A `[x]` TODO item does not confirm every aspect: a cell is `ok` only if TESTLOG or the TODO note names that block and that aspect (for example GUI only where a GUI row or screenshot is logged).
 - Expected results in the checklist from the session docs' in-game lists and the TESTLOG test plans. Steps already accepted on 13.11 and 18.11.2026 are left out.
-- Block and item IDs checked against `content/*/assets/*/{items,blockstates}`. The Energy Cube blockstate has no `facing` property, so the checklist places cube and machine by hand (or rotates with the Configurator).
-- Counted with a script over the tables: matrix 1 ok 126, built 40, blocked 41, n.a. 78; matrix 2 ok 34, built 178.
+- Block and item IDs checked against `content/*/assets/*/{items,blockstates}`. The Energy Cube has a `facing` state from its barrel template (`gen_resources.py` `CUBE_STATE`; its multipart blockstate file does not list it), and its front points to `facing` (`cube.rs` `absolute`). The checklist rig uses `/setblock ...creative_energy_cube[facing=west]`; whether this gives the cube its default output side without the place hook is unverified, so hand placing and the Configurator are given as fallback.
+- Slot numbers in the checklist come from `machine.rs` (test `slots_keep_their_saved_order`, `electric()`) and `factory.rs` (`Factory::slots`).
+- Counted with a script over the tables: matrix 1 ok 123, built 43, blocked 41, n.a. 78; matrix 2 ok 34, built 178. Checklist: 117 steps (31 [ctl], 9 [ctl+shot], 77 [hand]).
 
 ## Gaps
 

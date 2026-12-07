@@ -13,6 +13,8 @@ Every cell comes from [TESTLOG.md](TESTLOG.md) or a note in [TODO.md](../TODO.md
 | `blocked (X)` | Cannot be built or tested now; reason X below. |
 | `n.a.` | The aspect does not apply to this block, or upstream has no such feature here. |
 
+"Energy ok" means the machine ran on a supplied Creative Energy Cube (or another logged source) in that test, or the TODO note names its FE/t as tested. It does not cover the no-energy stop unless the cell says so.
+
 Blocker codes:
 
 - **S**: Horizon sides are static per block type at the pin `fdc87ae` (no side configuration, auto-eject or per-side I/O per block entity). Solved at Horizon `8a268c6`; needs the pin move (TODO M00).
@@ -30,7 +32,7 @@ Source keys (TESTLOG sections): **M04** = "M04 Heat and Solar Generator", **P0**
 |---|---|---|---|---|---|---|---|
 | Heat Generator | ok 09.11 (coal to lava) | ok 09.11 (front into cube) | ok 09.11 (lava tank, lava neighbors) | n.a. | ok 09.11 | blocked (S) | M04 |
 | Solar Generator | ok 09.11 (day/night/rain/Nether) | ok 09.11 (down only) | n.a. | n.a. | ok 09.11 | blocked (S) | M04 |
-| Advanced Solar Generator | ok 09.11 | ok 09.11 | n.a. | n.a. | ok 09.11 (through bounding blocks) | blocked (S) | M04, P0 |
+| Advanced Solar Generator | ok 09.11 | ok 09.11 | n.a. | n.a. | built (P0 logs the bounding-block GUI only generically) | blocked (S) | M04, P0 |
 | Wind Generator | ok 09.11 (height, weather) | ok 09.11 | n.a. | n.a. | ok 09.11 (through bounding blocks) | blocked (S) | M04, P0, TODO M04 |
 | Bio Generator | ok 09.11 (Bio Fuel) | ok 09.11 | ok 09.11 (200 mB tank) | n.a. | built | blocked (S) | M04, TODO M04 |
 | Gas-Burning Generator | ok 11.11 (hydrogen) | ok 11.11 (front into cube) | n.a. | ok 11.11 | ok 11.11 | blocked (S) | Gas, TODO M04 |
@@ -89,8 +91,8 @@ Source keys (TESTLOG sections): **M04** = "M04 Heat and Solar Generator", **P0**
 | Formulaic Assemblicator | blocked (R) | blocked (R) | n.a. | n.a. | blocked (R) | blocked (S) | W1, TODO M05 |
 | Digital Miner | ok 18.11 (inverted filter, Silk Touch, eject) | ok 18.11 | n.a. | n.a. | built | blocked (S) | W1 |
 | Seismic Vibrator | built | built | n.a. | n.a. | built | blocked (S) (energy on every side) | TODO M08 |
-| Teleporter | ok 18.11 (teleport A to B, too little energy) | ok 18.11 | n.a. | n.a. | ok 18.11 (labels overlap) | n.a. | W1 |
-| Quantum Entangloporter | ok 18.11 (items) | ok 18.11 | built | built | ok 18.11 (labels overlap) | blocked (S) | W1 |
+| Teleporter | ok 18.11 (teleport A to B, too little energy) | ok 18.11 | n.a. | n.a. | ok 18.11 (only the label-overlap defect is logged) | n.a. | W1 |
+| Quantum Entangloporter | ok 18.11 (items) | ok 18.11 | built | built | ok 18.11 (only the label-overlap defect is logged) | blocked (S) | W1 |
 | QIO Drive Array, Dashboard, Importer, Exporter, Redstone Adapter | built | n.a. (no energy) | n.a. | n.a. | built | n.a. | TODO M08 |
 | Security Desk | built | n.a. | n.a. | n.a. | built | n.a. | TODO M08 |
 | Radioactive Waste Barrel | built (decay) | n.a. | n.a. | built | n.a. (no menu) | built (output on/off with Configurator) | TODO M10 |
@@ -99,8 +101,8 @@ Source keys (TESTLOG sections): **M04** = "M04 Heat and Solar Generator", **P0**
 
 | Structure | Recipes / function | Energy | Fluids | Chemicals | GUI | Side settings | Source |
 |---|---|---|---|---|---|---|---|
-| Dynamic Tank | ok 18.11 (forms, 432,000 mB) | n.a. | ok 18.11 (valve inflow in Both mode) | n.a. (port stores fluids) | ok 18.11 (capacity shown) | n.a. | W1 |
-| Induction Matrix | ok 18.11 (3x4x3, basic cell + provider) | ok 18.11 (port in from Creative Cube, out to Basic Cube) | n.a. | n.a. | ok 18.11 (8 G, 256 k shown) | n.a. | W1 |
+| Dynamic Tank | ok 18.11 (forms, 432,000 mB) | n.a. | ok 18.11 (valve inflow in Both mode) | n.a. (port stores fluids) | built (capacity logged, screen not) | n.a. | W1 |
+| Induction Matrix | ok 18.11 (3x4x3, basic cell + provider) | ok 18.11 (port in from Creative Cube, out to Basic Cube) | n.a. | n.a. | built (values logged, screen not) | n.a. | W1 |
 | Thermal Evaporation Plant | built (water to brine, brine to lithium) | n.a. | built | n.a. | built | n.a. | TODO M09 |
 | Thermoelectric Boiler | built (water + heat to steam) | n.a. | built | n.a. | built | n.a. | TODO M09 |
 
@@ -182,7 +184,7 @@ Cells per status (both matrices, framework table included; source columns not co
 
 | Status | Matrix 1 | Matrix 2 | Total |
 |---|---|---|---|
-| ok | 126 | 34 | 160 |
-| built | 40 | 178 | 218 |
+| ok | 123 | 34 | 157 |
+| built | 43 | 178 | 221 |
 | blocked | 41 | 0 | 41 |
 | n.a. | 78 | 0 | 78 |
