@@ -7,7 +7,7 @@
 
 - **Original:** [mekanism/Mekanism, branch `26.3`](https://github.com/mekanism/Mekanism/tree/26.3), compared with commit [`31bb4906`](https://github.com/mekanism/Mekanism/commit/31bb4906bc6c2ea4a2422d93cd1214df3ea7de4e).
 - **Original version from `gradle.properties`:** Mekanism **10.8.0**, Minecraft **26.3**, NeoForge **26.3.0.101**, `release_type=alpha`. This is a development base, not automatically a stable release.
-- **Horizon base:** [`horizon-rust/horizon` @ `fdc87ae`](https://github.com/horizon-rust/horizon/commit/fdc87aecdbd116bf1e08adcd062fcbaea8c2e2ca) (nightly 2026-11-08, installed in the launcher), native hooks API 411; the native mod is built against this commit and tested in game. The pin is in `native/mekanism_native/horizon-mixin.toml` and `api/Cargo.toml`.
+- **Horizon base:** [`horizon-rust/horizon` @ `8a268c6`](https://gitlab.com/horizon-rust/horizon/-/commit/8a268c679fad8e56e22221e895bdf254aba19bc3) (2026-12-07, mod API `horizon-mod-api`); the native code compiles against it but is **not yet tested in game** (needs a Nightly of that commit in the launcher). The pin is `[native] horizon` in `content/mekanism/horizon-mod.toml`. Until 0.3.0: `fdc87ae` (nightly 2026-11-08, native hooks API 411), tested in game.
 - **Planned scope:** Mekanism Core, then the original subprojects **Generators, Tools, Additions**.
 - **Status:** `[x]` means **confirmed**. `[ ]` means open, even if code/files already exist. Do not check an item only because a build succeeded.
 - **Every change:** check original behavior and registry IDs; keep content (`.hmod`) and native logic (`.hnmod`) apart; test save/reload; document tests and in-game proof in the PR.
@@ -37,7 +37,7 @@
 - [x] Document the test and build guide for Windows. *(`README-WINDOWS.md`.)*
 - [x] CI: content validation, Rust tests, JSON checks; native build when reproducible. *(`.github/workflows/ci.yml`; native build not in CI, it needs the launcher.)*
 - [x] Check and include the license and copyright of the original assets/code taken over. *(MIT, `content/mekanism/LICENSE-MEKANISM`.)*
-- [ ] Move the Horizon pin from `fdc87ae` to a current nightly and port `native/mekanism_native` to the reorganised mod API (`horizon-mod-api`, `horizon-mod-vocab`, host areas, capabilities). *(Horizon moved to [GitLab](https://gitlab.com/horizon-rust/horizon); `api/Cargo.toml` points to GitLab since 07.12.2026, same revision. At HEAD `8a268c6` vanilla recipes, sides per block entity, mod fluids with buckets and block entity removal exist, see `docs/HORIZON_REQUESTS.md`. Unblocks the Formulaic Assemblicator, sided I/O and auto-eject, Configurator modes, Mekanism fluid buckets/blocks.)*
+- [ ] Move the Horizon pin from `fdc87ae` to a current nightly and port `native/mekanism_native` to the reorganised mod API (`horizon-mod-api`, `horizon-mod-vocab`, host areas, capabilities). *(Horizon moved to [GitLab](https://gitlab.com/horizon-rust/horizon); `api/Cargo.toml` points to GitLab since 07.12.2026, same revision. At HEAD `8a268c6` vanilla recipes, sides per block entity, mod fluids with buckets and block entity removal exist, see `docs/HORIZON_REQUESTS.md`. Unblocks the Formulaic Assemblicator, sided I/O and auto-eject, Configurator modes, Mekanism fluid buckets/blocks.)* *(07.12.2026: ported, compiles at 8a268c6, not tested in game; needs the new nightly in the launcher. `mekanism` (+ namespace `mekanismgenerators`) is now one native package; see `docs/sessions/w3-pin-move.md`.)*
 
 ## M01 - Basic Energy Cube: first fully working block [P0]
 

@@ -2,9 +2,15 @@
 
 All notable changes, grouped by milestone from [TODO.md](TODO.md). Source: Git history and merged pull requests (#1 to #16). Known gaps: [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md). The format loosely follows [Keep a Changelog](https://keepachangelog.com/). There is no tagged release yet; the content mods `mekanism` and `mekanismgenerators` are at 0.2.0, `mekanismtools` and `mekanismadditions` at 0.1.0.
 
-Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon Nightly 2026-11-08 `fdc87ae`.
+Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon `8a268c6` (2026-12-07; until 0.3.0 Nightly 2026-11-08 `fdc87ae`).
 
 ## [Unreleased] (as of 2026-12-07)
+
+### Horizon pin 8a268c6 (M00)
+Ported, compiles at `8a268c6`, not tested in game (needs the new Nightly in the launcher); details, API mapping, risks and in-game checklist in `docs/sessions/w3-pin-move.md`.
+- Horizon pin moved from `fdc87ae` to `8a268c6`; the native code uses the new mod API (`horizon-mod-api`: parts, typed hosts, capabilities). Behaviour unchanged by intent; game ids, NBT keys and the save format are unchanged.
+- `mekanism` 0.3.0 is one native + content package: the native crate and the namespaces `mekanism` and `mekanismgenerators`, assembled by `scripts/assemble_mekanism.py` into `target/package/mekanism` and built by `scripts/Build-Native.ps1` into `horizon-native-mods/`. `mekanismgenerators` is no separate mod any more; `Build-Content.ps1` removes the old `mekanism.hmod`/`mekanismgenerators.hmod`.
+- The crate moved from `native/mekanism_native/api/src` to `native/mekanism_native/src`; paths live in `scripts/package_layout.py`. New `scripts/gen_native_ids.py` (block/item table for registration, checked by `validate_content.py`).
 
 ### Wave 3: HDPE chain, plastic and Glow Panels
 Content only, not tested in game; details and in-game checklist in `docs/sessions/w3-hdpe-plastic.md`.

@@ -1,6 +1,6 @@
 # Requests for the Horizon API
 
-Drafts for issues or pull requests in Horizon, for the parts of Mekanism that the native hook API cannot express. Base: Horizon `fdc87ae` (nightly 2026-11-08, native hooks API 411), the version this port is pinned to. The findings first came from this repository's notes (paths in each section); the checks of 2026-12-07 (below) compared them with the Horizon source itself, at the pinned commit and at HEAD.
+Drafts for issues or pull requests in Horizon, for the parts of Mekanism that the native hook API cannot express. Base: Horizon `fdc87ae` (nightly 2026-11-08, native hooks API 411), the version this port was pinned to until 0.3.0; since then the pin is `8a268c6` ([sessions/w3-pin-move.md](sessions/w3-pin-move.md)). The findings first came from this repository's notes (paths in each section); the checks of 2026-12-07 (below) compared them with the Horizon source itself, at the pinned commit and at HEAD.
 
 Order: by how much of Mekanism one change unlocks.
 
