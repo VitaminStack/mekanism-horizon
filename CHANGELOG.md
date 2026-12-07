@@ -6,6 +6,10 @@ Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon Nightly 2026-11-08 `fdc87ae
 
 ## [Unreleased] (as of 2026-12-07)
 
+### M13 test matrices (2026-12-07)
+- `docs/TEST_MATRIX.md`: matrix 1 (machines and generators: recipes, energy, fluids, chemicals, GUI, side settings) and matrix 2 (block entities: break, chunk unload, restart, multiplayer), each cell confirmed with date, built, blocked with reason or n.a., taken only from `docs/TESTLOG.md` and `TODO.md`. Lists doc conflicts (e.g. `docs/KNOWN_ISSUES.md` still calls Wave 2 systems not ported).
+- `docs/INGAME_CHECKLIST_WAVE3.md`: one bundled in-game checklist for everything built but not tested (Energized Smelter, factories, framework leftovers, transport, QIO, Seismic, Evaporation, Boiler, radiation, gear, LAN security), grouped by test world, with `/give`/`/setblock` commands, expected results and `horizon-ctl` tags.
+
 ### Horizon requests checked against the source (2026-12-07)
 - `docs/HORIZON_REQUESTS.md`: each request checked against Horizon `fdc87ae`/`99bd965` and the generated native trait. Still missing: 1 (vanilla recipes), 2 (sides per block entity), 3 (mod fluids). Not needed: 4 (Electric Bow: `release_using` + `Host::summon`), 6 (Obsidian TNT: `summon` of primed TNT with `explosion_power`). 5 (entities) mostly not needed, 7 narrowed to the block entity's last NBT on removal.
 - Horizon moved from GitHub to [GitLab](https://gitlab.com/horizon-rust/horizon). Checked again at HEAD `8a268c6` (2026-12-07): requests 1, 2, 3 and 7 are solved there (`recipes_of_type` for vanilla types, capabilities per `BlockSide`, content fluids with world block and bucket, hook `pre_remove_side_effects`). Nothing needs to be sent; the blocker is now the pin to `fdc87ae` and the reorganised mod API (new TODO item in M00).

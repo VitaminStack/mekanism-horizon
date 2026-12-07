@@ -226,8 +226,8 @@ Comparison with upstream 26.3 (`31bb4906`) in `docs/GENERATORS.md`.
 
 - [x] Maintain a machine-readable list `original ID -> Horizon ID -> status`. *(`python scripts/parity.py --upstream <Mekanism checkout>` writes `docs/parity.json` (items, blocks, recipes, tags, models, textures, lang keys, loot; status done/partial/blocked/missing) and `docs/PARITY.md` (counts per mod/category, largest gaps). Regenerate and commit after each port step; `blocked` comes from the TODO blockers in `BLOCKERS` in the script.)*
 - [x] Automate the original recipe/tag/asset comparison and find regressions. *(`python scripts/parity.py --check` evaluates the checked-in `docs/parity.json` against `content/` without an upstream checkout and exits with 1 if an entry marked `done` earlier disappears; runs as the CI step "Parity regression check".)*
-- [ ] Test matrix for every machine: recipes, energy, fluids, chemicals, GUI, side settings.
-- [ ] Test matrix for every block entity: break, chunk unload, restart, new version, multiplayer.
+- [ ] Test matrix for every machine: recipes, energy, fluids, chemicals, GUI, side settings. *(Matrix written 07.12.2026: [docs/TEST_MATRIX.md](docs/TEST_MATRIX.md), part 1, status per cell from TESTLOG/TODO; open cells bundled in [docs/INGAME_CHECKLIST_WAVE3.md](docs/INGAME_CHECKLIST_WAVE3.md). Not done until the `built` cells are tested in game.)*
+- [ ] Test matrix for every block entity: break, chunk unload, restart, new version, multiplayer. *(Matrix written 07.12.2026: [docs/TEST_MATRIX.md](docs/TEST_MATRIX.md), part 2; multiplayer and "new version" have no confirmed cell yet. Checklist: [docs/INGAME_CHECKLIST_WAVE3.md](docs/INGAME_CHECKLIST_WAVE3.md), worlds A to F.)*
 - [ ] Performance: 1, 100, 1,000 active machines; energy and transport networks.
 - [ ] Play a full survival playthrough from osmium to the endgame.
 - [ ] Test AE2-Horizon and other tech mod interoperability with clear APIs.
