@@ -12,10 +12,10 @@ tested in game, and the native code was not compiled (see "Not compile-verified"
 | `special.rs` | New variant `Block::Qio(Part)`; every hook forwards to `qios`. `button` now takes `&mut dyn Host` (the frequency panel needs it). |
 | `frequency.rs` | New frequency kind `Kind::Qio` (save tag `qio`). |
 | `entangloporter.rs` | `plain_kind` and `stack_of` are now `pub(super)` (reused). |
-| `lib.rs` (additive) | `mod qio; mod qios;`, doc line, placement arm (QIO parts except the Drive Array face all six ways), hooks `block_signal` and `is_signal_source`. |
+| `lib.rs` (additive) | `mod qio; mod qios;`, doc line, placement arm (QIO parts except the Drive Array face all six ways), hook `block_signal`. |
 | `logic/energy/src/lib.rs` (additive) | `#[path]` include of `qio.rs`. |
 | `scripts/gen_resources.py` (additive) | Block "M08 QIO": four drive items (stack 1), five blocks (barrel template, `facing` + `active`), five menus. |
-| `scripts/import_upstream.py` (additive) | Post-processing of `blockstates/qio_*.json`: removes Mekanism's own blockstate types (`mekanism:qio_drive`, `mekanism:special/qio_redstone_adapter`), the adapter's `lit`/`unlit` become `model` (unlit), rotations to 0..270. |
+| `scripts/import_upstream.py` (additive) | Post-processing of `blockstates/qio_*.json`: removes Mekanism's own blockstate types (`mekanism:qio_drive`, `mekanism:special/qio_redstone_adapter`), the adapter's `lit`/`unlit` become `model` (unlit), rotations to 0..270; `items/qio_*.json` lose `mekanism:qio_drive_item` and the `mekanism:color_component` tint (plain model). |
 | Content | Generated + imported: blockstates, models, textures, item definitions, recipes, lang (en/de), loot, tags `mineable/pickaxe` and `blocks_motion_no_leaves`. Only QIO files were kept from the importer run. |
 
 ## Values (source)
@@ -59,9 +59,12 @@ tested in game, and the native code was not compiled (see "Not compile-verified"
   buffer slot (shown in the GUI, players cannot put in) for what could neither go into the network nor back into the
   inventory; it is emptied first on the next transfer. Filters: 9 slots, an item placed there names its type (the
   item stays there, it is not a ghost slot).
-- **Redstone Adapter.** `block_signal` is a level hook that may not read the world: the tick sets the block's
-  `active` property to the output and calls `update_signal_neighbors`; `lib.rs` answers the signal from the state
-  (`state_block` + `state_with_property(state, "active", "true") == state`). Weak signal 15 on every side.
+- **Redstone Adapter.** `block_signal` is a level hook that may not read the world, and `LevelHost` cannot name a
+  state's block (it has only `block_state`, `is_client_side`, `state_with_property`). So the tick sets the block's
+  `active` property to the output, records emitting adapters' positions in a static set (`EMITTING`, refilled by the
+  ticks after loading) and calls `update_signal_neighbors`; `lib.rs` gives 15 when the position is in the set and
+  `state_with_property(state, "active", "true") == state`. Weak signal 15 on every side. Horizon reads a conductor's
+  own signal too (`Level::signal` = own signal max direct signal into it), so the full barrel-template block works.
   Threshold buttons -64/-1/+1/+64, Invert. Target = the item in its one slot.
 - **`active` property** on the other four blocks = bound to an existing frequency (upstream's online/offline model).
 
@@ -84,7 +87,12 @@ tested in game, and the native code was not compiled (see "Not compile-verified"
 - **Network reach**: same dimension and loaded chunks only (`mod_block_entity` takes no dimension); a Drive Array is
   seen up to ~3 s after it is broken or unloaded (it is checked before use, so nothing is duplicated).
 - **Redstone Adapter** emits on every side (upstream: one side), weak signal only; its model shows the unlit model
-  when on (the lit model is built at runtime upstream).
+  when on (the lit model is built at runtime upstream). No `is_signal_source` (its level host gets only a state, which
+  cannot be told apart from other blocks): redstone dust is powered by it but does not bend toward it.
+- Dashboard and Redstone Adapter re-read every drive of the network each tick (cost grows with drives x types).
+- After world load or a pause over 3 s, a block that ticks before its arrays sees an empty network for a tick; an
+  inverted adapter may pulse once.
+- Item models: the Drive Array item shows no drives, no frequency colour tint.
 - **Placement**: Dashboard/Importer/Exporter/Adapter face the player's look (as the cubes), not the clicked face
   (`FacePlacementType.SELECTED_FACE`). Placing an Importer against a chest while looking at it puts its back on the chest.
 - No hopper/transporter access into QIO blocks (the container exposes no faces).
@@ -99,14 +107,16 @@ tested in game, and the native code was not compiled (see "Not compile-verified"
 
 `cargo check --offline` of the native crate fails inside Horizon itself
 (`horizon-client-render/src/gfx.rs:1870: cannot find disk_cache in dx12`, needs the launcher's build), so
-`qios.rs`, the `special.rs`/`lib.rs` changes and the hook signatures were never compiled. Least certain:
+`qios.rs`, the `special.rs`/`lib.rs` changes and the hook signatures were never compiled. The failed check still generated the mod API
+(`api/target/debug/build/horizon-client-*/out/mod_api_generated*.rs`); checked against it:
+`block_signal(&self, level: &dyn LevelHost, event: &mut BlockSignalEvent)` (fields `pos: BlockPos` with `x/y/z`,
+`state`, `direct`, `signal: i32`), `update_signal_neighbors(&mut self, &str, [i32; 3]) -> bool`,
+`extract_item(dim, pos, Direction, usize, u32)`, `insert_item`, `mod_block_entity` (owned), `change_mod_block_entity`
+(`&mut dyn FnMut(&mut ModBlockEntity)`), `block_property`/`set_block_property`, `item_from_snbt`, `max_stack_size`,
+`LevelHost::state_with_property`. Type/borrow errors elsewhere in `qios.rs` remain possible.
 
-- `block_signal(&self, level: &dyn LevelHost, event: &mut BlockSignalEvent)` with fields `state`, `direct`, `signal`,
-  and `is_signal_source(&self, level: &dyn LevelHost, event: &mut IsSignalSourceEvent)` with `state`, `source`
-  (derived from `native-hooks.json` + the generator's `host_for`: GameLevel `&self` hooks get `&dyn LevelHost`);
-  `LevelHost::state_block` (API 164) is assumed to exist on the trait.
-- `Host::update_signal_neighbors` (API 38) has no other call site in this crate.
-- `Tag::Long`, `ItemStack::custom_data`, `change_mod_block_entity` closures follow existing call sites.
+Risk to watch: if `item_from_snbt` refuses a drive's SNBT, `store` skips that drive while the moved stacks already
+left or entered the window (items vanish or duplicate). Checklist step 9 covers it.
 
 Checked instead: `cargo test --manifest-path logic/energy/Cargo.toml` (277 tests, 11 new for QIO),
 `python scripts/validate_content.py` (OK), `python scripts/parity.py --check` (0 regressions, 66 newly done;
@@ -129,3 +139,4 @@ Checked instead: `cargo test --manifest-path logic/energy/Cargo.toml` (277 tests
 7. Redstone Adapter on channel 1, cobblestone in its slot, threshold 64: a lamp next to it lights at >= 64 stored,
    goes off below; Invert flips it. Redstone dust connects to it.
 8. Save and reload: drives, filters, threshold, bindings stay. A second player does not see private channels.
+9. Put a few hundred different item types on one drive (creative), take the drive out and back in: counts unchanged.

@@ -111,7 +111,7 @@ use horizon_client::mod_api::{
     ArrowLooseEvent, ClientTickPostEvent, EntityShootBowEvent, LivingBreatheEvent, LivingFallEvent,
     NetFromClientEvent, NetFromServerEvent, OnUseTickEvent,
     PlayerTickEvent,
-    BlockSignalEvent, IsSignalSourceEvent,
+    BlockSignalEvent,
 };
 use machine::Machine;
 
@@ -1128,15 +1128,9 @@ impl Hooks for MekanismNative {
 
     /// An emitting QIO Redstone Adapter gives a weak signal of 15 on every side (API 38).
     fn block_signal(&self, level: &dyn LevelHost, event: &mut BlockSignalEvent) {
-        if !event.direct && qios::emitting(level, event.state) {
+        let pos = [event.pos.x, event.pos.y, event.pos.z];
+        if !event.direct && qios::emitting(level, pos, event.state) {
             event.signal = 15;
-        }
-    }
-
-    /// Redstone wire connects to a QIO Redstone Adapter (API 38).
-    fn is_signal_source(&self, level: &dyn LevelHost, event: &mut IsSignalSourceEvent) {
-        if qios::is_adapter(level, event.state) {
-            event.source = true;
         }
     }
 

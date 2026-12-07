@@ -442,6 +442,13 @@ def main(up):
                 if axis in variant:
                     variant[axis] %= 360
         f.write_text(json.dumps(state, indent=2) + '\n', encoding='utf-8')
+    # QIO item definitions: `mekanism:qio_drive_item` and the `mekanism:color_component` tint are
+    # Mekanism's own; keep the plain model.
+    for f in (content('mekanism') / 'assets/mekanism/items').glob('qio_*.json'):
+        model = json.loads(f.read_text(encoding='utf-8')).get('model', {})
+        if model.get('type') != 'minecraft:model' or 'tints' in model:
+            plain = {'type': 'minecraft:model', 'model': model.get('model')}
+            f.write_text(json.dumps({'model': plain}, indent=2) + '\n', encoding='utf-8')
     # --- end M08 ---
     print('imported:', stats)
 

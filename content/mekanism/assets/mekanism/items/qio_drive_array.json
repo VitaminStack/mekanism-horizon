@@ -1,15 +1,6 @@
 {
   "model": {
-    "type": "mekanism:qio_drive_item",
-    "model": "mekanism:block/qio_drive_array",
-    "tints": [
-      {
-        "type": "minecraft:constant",
-        "value": -1
-      },
-      {
-        "type": "mekanism:color_component"
-      }
-    ]
+    "type": "minecraft:model",
+    "model": "mekanism:block/qio_drive_array"
   }
 }

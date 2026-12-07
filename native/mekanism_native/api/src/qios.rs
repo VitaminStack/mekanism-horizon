@@ -16,8 +16,12 @@
 //!   a stack in stores it.
 //! - Importer/Exporter: Horizon has no simulated extract, so each has a hidden buffer slot for
 //!   what could not go back where it came from; nothing is dropped.
-//! - Redstone Adapter: `block_signal` may not read the world, so the tick sets the block's
-//!   `active` property and `lib.rs` answers the signal from the state.
+//! - Redstone Adapter: `block_signal` may not read the world and its level host cannot name a
+//!   state's block, so the tick sets the block's `active` property and records the emitting
+//!   adapters' positions (`EMITTING`); `lib.rs` answers from both.
+
+use std::collections::BTreeSet;
+use std::sync::Mutex;
 
 use horizon_client::mod_api::{
     BlockEntityTickEvent, Compound, ContainerAcceptsEvent, Direction, Flow, Host, ItemStack, LevelHost,
@@ -458,6 +462,9 @@ fn adapter(host: &mut dyn Host, event: &mut BlockEntityTickEvent, data: &mut Vec
         _ => 0,
     };
     let emit = qio::emits(stored, threshold, inverted);
+    let mut emitting = EMITTING.lock().unwrap_or_else(|e| e.into_inner());
+    if emit { emitting.insert(event.pos) } else { emitting.remove(&event.pos) };
+    drop(emitting);
     if set_active(host, event.pos, emit) {
         let dimension = host.dimension().to_owned();
         host.update_signal_neighbors(&dimension, event.pos);
@@ -468,14 +475,15 @@ fn adapter(host: &mut dyn Host, event: &mut BlockEntityTickEvent, data: &mut Vec
     data.push(i32::from(emit));
 }
 
-/// Whether `state` is a Redstone Adapter's (`is_signal_source`).
-pub fn is_adapter(level: &dyn LevelHost, state: horizon_client::mod_api::BlockStateId) -> bool {
-    level.state_block(state).is_some_and(|b| b == REDSTONE_ADAPTER)
-}
+/// Positions of the emitting Redstone Adapters, in any dimension (not saved: each adapter's tick
+/// fills it again after loading).
+static EMITTING: Mutex<BTreeSet<[i32; 3]>> = Mutex::new(BTreeSet::new());
 
-/// Whether `state` is an emitting Redstone Adapter's: its `active` property is already true.
-pub fn emitting(level: &dyn LevelHost, state: horizon_client::mod_api::BlockStateId) -> bool {
-    is_adapter(level, state) && level.state_with_property(state, "active", "true") == Some(state)
+/// Whether the block `state` at `pos` is an emitting Redstone Adapter: an adapter emits there and
+/// the state's `active` is true (which also rules out another block in another dimension).
+pub fn emitting(level: &dyn LevelHost, pos: [i32; 3], state: horizon_client::mod_api::BlockStateId) -> bool {
+    level.state_with_property(state, "active", "true") == Some(state)
+        && EMITTING.lock().unwrap_or_else(|e| e.into_inner()).contains(&pos)
 }
 
 // --- buttons, clicks, drawing ---
@@ -597,6 +605,9 @@ pub fn destroy(host: &mut dyn Host, pos: [i32; 3]) {
     let Some(entity) = host.mod_block_entity(pos) else { return };
     match find(&entity.id) {
         Some(Part::DriveArray) => tp::forget(host, pos),
+        Some(Part::RedstoneAdapter) => {
+            EMITTING.lock().unwrap_or_else(|e| e.into_inner()).remove(&pos);
+        }
         Some(Part::Dashboard) => {
             let Some(mut n) = open(host, &entity.nbt) else { return };
             let left: Vec<Option<ItemStack>> =
