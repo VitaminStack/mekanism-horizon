@@ -96,7 +96,8 @@ pub(super) fn use_reader(host: &mut dyn Host) -> Flow {
     let feet = seismic::block_pos(player.position);
     let chunk = (seismic::chunk(feet[0]), seismic::chunk(feet[2]));
     let now = teleporters::now_ms();
-    if !with(|v| v.vibrated(&player.dimension, chunk, now)) {
+    let dimension = host.dimension().to_owned();
+    if !with(|v| v.vibrated(&dimension, chunk, now)) {
         host.tell(player.uuid, Text::literal("No vibrations detected"));
         return Flow::Cancel;
     }

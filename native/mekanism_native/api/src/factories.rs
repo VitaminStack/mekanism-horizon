@@ -309,6 +309,13 @@ fn upgraded(old: &ModBlockEntity, from_machine: Option<&'static machine::Machine
         write_int(&mut nbt, BUFFER, read_energy(&old.nbt, BUFFER).clamp(0, max));
         write_int(&mut nbt, BUFFER_TYPE, read_energy(&old.nbt, BUFFER_TYPE));
     }
+    // The owner stays the owner (`securities.rs`).
+    for name in [super::securities::OWNER, super::securities::OWNER_NAME] {
+        if let Some(v) = old.nbt.get(&key(&old.nbt, name)) {
+            let k = key(&nbt, name);
+            nbt.insert(k, v.clone());
+        }
+    }
     (items, nbt)
 }
 

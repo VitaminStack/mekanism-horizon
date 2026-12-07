@@ -243,13 +243,14 @@ fn kind(block: &str) -> Option<Kind> {
 }
 
 /// Blocks that remember their owner and check security (Mekanism's `Attributes.SECURITY`):
-/// machines, factories, generators, pumps, the frequency blocks, the M08 special blocks and
-/// the personal storage. Cubes, tanks, bins, transmitters and multiblock shells have none.
+/// machines, factories, generators, pumps, energy cubes, fluid and chemical tanks, the frequency
+/// blocks, the M08 special blocks and the personal storage (`Machine`/`Generator` add it; bins drop it
+/// with `.without(AttributeSecurity)`). Bins, transmitters and multiblock shells have none here.
 fn secured(block: &str) -> bool {
     matches!(
         kind(block),
         Some(Kind::Machine(_) | Kind::Factory(_) | Kind::Generator(_) | Kind::Pump { .. } | Kind::Teleporter
-            | Kind::Entangloporter | Kind::Special(_) | Kind::Storage(_))
+            | Kind::Entangloporter | Kind::Special(_) | Kind::Storage(_) | Kind::Cube { .. } | Kind::Tank(_))
     )
 }
 
@@ -674,11 +675,12 @@ impl Hooks for MekanismNative {
 
     /// Buckets on a fluid tank fill or empty it instead of opening its screen.
     fn right_click_block(&self, host: &mut dyn Host, event: &mut RightClickBlockEvent) -> Flow {
-        if matches!(self.gear.right_click_block(host, event.pos, event.face), Flow::Cancel) {
+        // A block with an owner lets in only whom its security allows (`securities.rs`); first, so
+        // held gear (Gauge Dropper, Dictionary) cannot reach a protected block either.
+        if !securities::allowed(host, event.pos) {
             return Flow::Cancel;
         }
-        // A block with an owner lets in only whom its security allows (`securities.rs`).
-        if !securities::allowed(host, event.pos) {
+        if matches!(self.gear.right_click_block(host, event.pos, event.face), Flow::Cancel) {
             return Flow::Cancel;
         }
         // A Tier Installer turns a machine or a factory into the next factory (`factories::install`).

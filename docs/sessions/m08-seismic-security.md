@@ -21,6 +21,7 @@ Robit: not started (needs entity AI).
 | `native/.../api/src/special.rs` | Two new `Block` variants; two-high bounding block (place/break/main lookup) |
 | `native/.../api/src/lib.rs` | Additive: modules, `secured()`, generic access check in `right_click_block`/`destroy_block`, owner stamp in `place_block`, reader in `use_item`, command hooks |
 | `native/.../api/src/energy.rs` | Vibrator in `acceptor` (cubes and cables feed it) |
+| `native/.../api/src/factories.rs` | Tier Installer keeps `mekanism_owner` / `mekanism_owner_name` |
 | `native/.../api/src/storage.rs`, `storages.rs` | Personal storage check now goes through `securities::allowed` (`may_use` replaced by `security::may_access`) |
 | `logic/energy/src/lib.rs` | `#[path]` for `seismic`, `security` |
 | `scripts/gen_resources.py` | Blocks `seismic_vibrator`, `security_desk`, item `seismic_reader`, menus, vibrator item definition |
@@ -41,7 +42,8 @@ Robit: not started (needs entity AI).
 | No access: no use, no break | `BlockMekanism.getDestroyProgress` |
 | New security frequency: public, nobody trusted; owner cannot trust themself, no duplicates | `SecurityFrequency` |
 | Default per-block mode public; personal storage private | `TileComponentSecurity`, `TileEntityPersonalStorage` |
-| Blocks with security: machines, factories, generators, pumps, teleporter, entangloporter, special blocks, personal storage | `Machine` / `MekanismBlockTypes` (`Attributes.SECURITY`) |
+| Blocks with security: machines, factories, generators, pumps, energy cubes, fluid/chemical tanks, teleporter, entangloporter, special blocks, personal storage; bins without | `Machine.java:26`, `Generator.java:15`, `MekanismBlockTypes.createBin` (`.without(AttributeSecurity)`) |
+| Transmitters, multiblock shells without security | not checked against upstream |
 | Hardness 3.5 / resistance 16 | `BlockTile.defaultProperties` (desk's `AttributeCustomResistance(-1)` not ported) |
 
 ## Differences and gaps (Horizon)
@@ -60,6 +62,10 @@ Robit: not started (needs entity AI).
 - **Not ported:** item security (lock/unlock slots), kicking players out of open menus when access is lost,
   automation checks, Security Desk recipe (needs `network_reader`, not ported: use `/give`).
 - **Owners only on blocks placed after this change.** Old blocks have no owner and stay open to everyone.
+  The owner is not kept on the item: a broken and re-placed block belongs to the new placer. A Tier Installer
+  keeps the owner (`factories::upgraded`).
+- **Hook signatures not verified at `fdc87ae`:** `register_commands` / `perform_command` come from a generated
+  file of an older local build. If the merged native build fails, check these two first.
 - Records file: `<world_dir>/mekanism_horizon/security.txt`, written on every change.
 
 ## Checks run
