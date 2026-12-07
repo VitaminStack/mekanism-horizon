@@ -95,14 +95,33 @@ are not committed; this section is their summary.
 
 ## 3. Behaviour risks (check in game)
 
-Forced by the new API; each place is marked `// pin-move:` in the code.
+Forced by the new API. Per-file differences are marked `// pin-move:` in the glue files (section 5); the
+shared ones below live in `compat.rs` and `lib.rs` and are listed here only.
 
 - **Block entity writes** (`compat::ServerExt::change_mod_block_entity`).
   - A changed `nbt` goes through `replace_data`, which reloads the entity and **always syncs to
     clients**. The old call did not sync.
   - Menu data slots are restored afterwards with `set_data_slots`.
   - Item-only changes use `set_item_slot` in a transaction, then `set_changed`.
+- **Sync and cost of block entity writes.** Every changed `nbt` (an energy push, a progress step) now
+  reloads the entity and sends it to clients through `replace_data`. Watch for client lag and for screens
+  that flicker near busy machines.
 - **Fluid inserts.** `fluid_insert` now returns what went in. compat turns it back into the remainder.
+- **Nested `FLUIDS` lookup.** `fluid_filter` asks the game's own `FLUIDS` provider again from inside its
+  own provider, guarded by a thread-local flag. If Horizon caches or reorders providers, filtering may be
+  skipped (a tank would take any fluid) or the lookup may return nothing (pipes stop).
+- **Tank capacity seen by pipes and items.** `compat::fluid_tanks` asks capacity per resource; an empty
+  tank is probed with water. A tank that is not an input reports 0. Readers: `transmitters` (a neighbour
+  with only output tanks is no longer offered fluid; the old plan offered it and the insert was refused),
+  `items` (Gauge Dropper: room 0 instead of a refused insert; same result), `tanks` (first tank only).
+- **Unverified `acting_player`.** `on_equip`, `use_item_finish`, `on_use_tick` and the teleporter
+  `panel_button` still find the player through `acting_player()`. If Horizon does not set it in those
+  hooks, they do nothing.
+- **Unverified `source.causing`.** The Atomic Disassembler's energy drain is keyed by
+  `LivingIncomingDamageEvent.source.causing`, assumed to be the attacker's entity id.
+- **Player and id sources changed (not marked in code).** `securities::button` takes the clicking player
+  from the event and `radiations::player_tick` the ticked player, where both used `acting_player()`.
+  `oredicts::button` reads item ids through `item_id_hostless`. Section 5.
 - **Item energy.** The capability is ours (`CustomDataEnergy`). Charging by other mods or game paths goes
   through it. The old game handler was the same logic; untested.
 - **Right click.** It runs on the server only (as before). The client may now predict the block's own
@@ -117,7 +136,9 @@ Forced by the new API; each place is marked `// pin-move:` in the code.
 
 ## 4. Follow-ups now unblocked (`TODO(pin-move)`)
 
-Not done here (API migration only). Each is marked `// TODO(pin-move):` where the workaround lives.
+Not done here (API migration only). Where a workaround exists in the code it is marked
+`// TODO(pin-move):` (bins, compat, items, recipe, teleporters). The first four items have no workaround
+in the code yet; they are features the old API lacked.
 
 - Sided I/O and auto-eject per block entity (capabilities per `BlockSide`), replacing the per-type energy
   faces.
@@ -169,6 +190,7 @@ Groups as ported (glue files; `pin-move:` and `TODO(pin-move)` are marked in the
 - TODO(pin-move): teleporters PENDING edit queue unneeded (ItemPlace::PlayerHand / PlayerRef::set_inventory_slot).
 - panel_button and edit_held still use acting_player() (menu_button runs as guest: likely set; unverified).
 - teleporters with/save take &dyn ServerHost (world_dir server-only).
+- securities::button: the clicking player comes from MenuButtonEvent.player (old: acting_player).
 
 ### Shared (lib.rs, compat.rs)
 - **Fluids and chemicals.** `Hooks::register` declares every Mekanism fluid and chemical id

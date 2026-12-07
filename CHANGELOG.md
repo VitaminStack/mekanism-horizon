@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes, grouped by milestone from [TODO.md](TODO.md). Source: Git history and merged pull requests (#1 to #16). Known gaps: [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md). The format loosely follows [Keep a Changelog](https://keepachangelog.com/). There is no tagged release yet; the content mods `mekanism` and `mekanismgenerators` are at 0.2.0, `mekanismtools` and `mekanismadditions` at 0.1.0.
+All notable changes, grouped by milestone from [TODO.md](TODO.md). Source: Git history and merged pull requests (#1 to #16). Known gaps: [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md). The format loosely follows [Keep a Changelog](https://keepachangelog.com/). There is no tagged release yet; the native + content package `mekanism` (with the `mekanismgenerators` namespace) is at 0.3.0, the content mods `mekanismtools` and `mekanismadditions` at 0.1.0.
 
 Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon `8a268c6` (2026-12-07; until 0.3.0 Nightly 2026-11-08 `fdc87ae`).
 

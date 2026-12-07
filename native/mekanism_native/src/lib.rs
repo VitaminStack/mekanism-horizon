@@ -106,7 +106,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{LazyLock, Mutex};
 
 use compat::{
-    BlockEntityTickEvent, ClientExt, ContainerAcceptsEvent, HostExt, MenuButtonEvent, ModBlockEntity, NativeScreen,
+    BlockEntityTickEvent, ContainerAcceptsEvent, HostExt, MenuButtonEvent, ModBlockEntity, NativeScreen,
     ScreenDrawEvent, ServerExt,
 };
 use cube::{Mode, Sides};
@@ -1337,8 +1337,13 @@ impl Hooks for MekanismMod {
                 });
             }
         }
+        // One part per menu id: Horizon refuses a second part of the same type on one id. The first
+        // machine with a menu wins, as the old menu hooks' `MACHINES.iter().find` did.
+        let mut menus = std::collections::HashSet::new();
         for m in machine::MACHINES.iter() {
-            r.menu_part(m.menu, MachineMenu(m));
+            if menus.insert(m.menu) {
+                r.menu_part(m.menu, MachineMenu(m));
+            }
         }
         worn::register(r);
     }
