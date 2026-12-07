@@ -25,9 +25,8 @@ Colors: Upstream tints the gray textures at runtime (block/item color providers)
 
 ## Recipes
 
-Taken over: Slabs, Stairs, Fences, Gates, Roads, Reinforced, Glow, Transparent (shaped/shapeless) and the Slick recipes of the Enrichment Chamber, as far as all Mekanism ingredients are registered. Not included:
+Taken over: Plastic base blocks and Glow Panels (with `mekanism:hdpe_sheet`, Wave 3), Slabs, Stairs, Fences, Gates, Roads, Reinforced, Glow, Transparent (shaped/shapeless) and the Slick recipes of the Enrichment Chamber, as far as all Mekanism ingredients are registered. Not included:
 
-- Plastic base recipe and Glow Panels: need `mekanism:hdpe_sheet` (HDPE, M06 chemistry). The generator adds them automatically once the item is in `scripts/registry.json`.
 - Recoloring (`neoforge:difference` ingredient) and Painting Machine recipes (`mekanism:painting`, M06).
 - Pigment extraction, Balloons, Walkie-Talkie.
 

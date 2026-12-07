@@ -6,6 +6,12 @@ Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon Nightly 2026-11-08 `fdc87ae
 
 ## [Unreleased] (as of 2026-12-07)
 
+### Wave 3: HDPE chain, plastic and Glow Panels
+Content only, not tested in game; details and in-game checklist in `docs/sessions/w3-hdpe-plastic.md`.
+- New items `hdpe_sheet`, `hdpe_rod`, `hdpe_stick` (uncommon, as `hdpe_pellet` now too) with upstream's recipes (Enrichment Chamber: 3 pellets to a sheet; rod and stick at the crafting table) and the tag `c:rods/plastic`.
+- HDPE-Reinforced Elytra: plain item on the elytra template (vanilla gliding), durability 648, repaired with HDPE sheets, wings from upstream's equipment asset; upstream recipe.
+- Now craftable: Pigment Mixer, Solar Neutron Activator, Additions plastic, transparent plastic and Glow Panels (48 recipes).
+
 ### Horizon requests checked against the source (2026-12-07)
 - `docs/HORIZON_REQUESTS.md`: each request checked against Horizon `fdc87ae`/`99bd965` and the generated native trait. Still missing: 1 (vanilla recipes), 2 (sides per block entity), 3 (mod fluids). Not needed: 4 (Electric Bow: `release_using` + `Host::summon`), 6 (Obsidian TNT: `summon` of primed TNT with `explosion_power`). 5 (entities) mostly not needed, 7 narrowed to the block entity's last NBT on removal.
 - Horizon moved from GitHub to [GitLab](https://gitlab.com/horizon-rust/horizon). Checked again at HEAD `8a268c6` (2026-12-07): requests 1, 2, 3 and 7 are solved there (`recipes_of_type` for vanilla types, capabilities per `BlockSide`, content fluids with world block and bucket, hook `pre_remove_side_effects`). Nothing needs to be sent; the blocker is now the pin to `fdc87ae` and the reorganised mod API (new TODO item in M00).

@@ -92,7 +92,7 @@ No new operation: the Liquifier and the Extractor are `Op::Item` like the Oxidiz
 
 Values (`machine.rs`, Mekanism 26.3): Liquifier 8 FE/t, 100 ticks, tank 10,000 mB; Extractor 5 FE/t, 100 ticks, 20,000 mB; Mixer 5 FE/t, one pass per tick, inputs 1,000 mB each, output 2,000 mB; Painting 5 FE/t, 200 ticks, 15,000 mB.
 
-Limits: the Liquifier only knows the vanilla foods from `gen_resources.py` (`FOODS`). Horizon's native API does not read an item's food values, so Mekanism's dynamic recipe (`createDynamicRecipe`, food x 50 mB) cannot be rebuilt. The return items (bowl, bottle) and the container slot are missing. Pigment items (chemical item slots of the originals), energy slot, upgrades, side config and redstone are not ported. The Pigment Mixer is not craftable until `hdpe_rod` (HDPE, Pressurized Reaction Chamber) exists.
+Limits: the Liquifier only knows the vanilla foods from `gen_resources.py` (`FOODS`). Horizon's native API does not read an item's food values, so Mekanism's dynamic recipe (`createDynamicRecipe`, food x 50 mB) cannot be rebuilt. The return items (bowl, bottle) and the container slot are missing. Pigment items (chemical item slots of the originals), energy slot, upgrades, side config and redstone are not ported. The Pigment Mixer's crafting recipe (with `hdpe_rod`) is imported since Wave 3 ([sessions/w3-hdpe-plastic.md](sessions/w3-hdpe-plastic.md)).
 
 ## Mechanical Pipes, Pressurized Tubes, Thermodynamic Conductors (group 2)
 
