@@ -54,6 +54,7 @@ mod boiler;
 mod boilers;
 mod bins;
 mod chemicals;
+mod compat;
 mod cube;
 mod dictionary_tags;
 mod dynamic_tank;
