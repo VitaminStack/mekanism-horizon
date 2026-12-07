@@ -162,13 +162,13 @@
 - [ ] Thermal Evaporation Plant (controller, valves, blocks). *(Built, not tested in game: see `docs/sessions/m09-thermal-evaporation.md`.)*
 - [x] Induction Matrix incl. cells/providers/ports for all tiers. *(Accepted in game 18.11.2026: 3×4×3 with a basic cell and provider forms (8 G capacity, 256 k transfer); higher cell/provider tiers untested; port input from a Creative Cube charges the matrix, port output charges a Basic Cube.)*
 - [ ] Thermoelectric Boiler incl. heat/steam processing. *(Wave 2 (`docs/sessions/m09-boiler.md`): built, not tested in game. Casing, valve, disperser, element, boiling and conductor heat; heated coolant not ported.)*
-- [ ] Industrial Turbine: rotor, coil, vent, Saturating Condenser, logic.
+- [ ] Industrial Turbine: rotor, coil, vent, Saturating Condenser, logic. *(Wave 3 (`docs/sessions/w3-turbine-fission-logic.md`): logic built and unit-tested, not wired to Horizon; wiring after the pin move. `turbine.rs`: postcheck (odd footprint, complex, rotors and blades, disperser plane, coils, condensers, vents), steam flow, energy, condensed water, dumping.)*
 - [ ] Test multiblock GUI, status display, save/load and rebuild.
 
 ## M10 - Reactors, radiation and endgame [P3]
 
 - [ ] Nuclear fuel and uranium/fissile recipe chains.
-- [ ] Fission Reactor: casings, ports, logic, assemblies, rods, cooling.
+- [ ] Fission Reactor: casings, ports, logic, assemblies, rods, cooling. *(Wave 3 (`docs/sessions/w3-turbine-fission-logic.md`): logic built and unit-tested, not wired to Horizon; wiring after the pin move. `fission.rs`: postcheck (fuel columns, control rods, surface area), fuel burn, waste, water/sodium coolant, environment loss, damage, meltdown, burn rate limits, logic adapter modes.)*
 - [ ] Radiation system, Radioactive Waste Barrel, Dosimeter, Hazmat. *(Wave 2, built, not tested in game (`docs/sessions/m10-radiation.md`): sources and player doses per world with upstream decay and effects, waste barrel (512,000 mB, decay), Dosimeter, Geiger Counter, Hazmat shielding, radioactive chemicals become a source when their block breaks; debug radioactive source, since nothing makes nuclear waste yet.)*
 - [ ] Plutonium, polonium, pellets and their processing.
 - [ ] Fusion Reactor, Hohlraum, fuel, laser ignition.

@@ -6,6 +6,10 @@ Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon Nightly 2026-11-08 `fdc87ae
 
 ## [Unreleased] (as of 2026-12-07)
 
+### Wave 3: Industrial Turbine and Fission Reactor logic (M09, M10)
+- `turbine.rs` and `fission.rs`: host-free simulation logic from upstream 26.3 with source paths and lines: structure postchecks on top of `multiblock::validate`, turbine steam flow, blades/coils/vents/dispersers/condensers, energy output and dumping; fission fuel burn, waste, water and sodium coolant, environment loss, damage and meltdown, burn rate limits, logic adapter modes. 25 unit tests in `logic/energy`.
+- Logic built and unit-tested, not wired to Horizon (no host glue, no hooks, no content); wiring after the Horizon pin move. Details: `docs/sessions/w3-turbine-fission-logic.md`.
+
 ### Horizon requests checked against the source (2026-12-07)
 - `docs/HORIZON_REQUESTS.md`: each request checked against Horizon `fdc87ae`/`99bd965` and the generated native trait. Still missing: 1 (vanilla recipes), 2 (sides per block entity), 3 (mod fluids). Not needed: 4 (Electric Bow: `release_using` + `Host::summon`), 6 (Obsidian TNT: `summon` of primed TNT with `explosion_power`). 5 (entities) mostly not needed, 7 narrowed to the block entity's last NBT on removal.
 - Horizon moved from GitHub to [GitLab](https://gitlab.com/horizon-rust/horizon). Checked again at HEAD `8a268c6` (2026-12-07): requests 1, 2, 3 and 7 are solved there (`recipes_of_type` for vanilla types, capabilities per `BlockSide`, content fluids with world block and bucket, hook `pre_remove_side_effects`). Nothing needs to be sent; the blocker is now the pin to `fdc87ae` and the reorganised mod API (new TODO item in M00).
