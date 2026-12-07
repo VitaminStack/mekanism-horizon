@@ -62,6 +62,12 @@ pub mod oredict;
 /// Digital Miner rules (M08).
 #[path = "../../../native/mekanism_native/api/src/miner.rs"]
 pub mod miner;
+/// Seismic Vibrator and Seismic Reader (M08).
+#[path = "../../../native/mekanism_native/api/src/seismic.rs"]
+pub mod seismic;
+/// Security: owners, modes, trusted lists, Security Desk (M08).
+#[path = "../../../native/mekanism_native/api/src/security.rs"]
+pub mod security;
 
 /// Personal Chest and Personal Barrel (M08).
 #[path = "../../../native/mekanism_native/api/src/storage.rs"]
@@ -76,6 +82,12 @@ pub mod dynamic_tank;
 /// Induction Matrix (M09).
 #[path = "../../../native/mekanism_native/api/src/induction.rs"]
 pub mod induction;
+/// Thermal Evaporation Plant (M09).
+#[path = "../../../native/mekanism_native/api/src/evaporation.rs"]
+pub mod evaporation;
+/// Thermoelectric Boiler (M09).
+#[path = "../../../native/mekanism_native/api/src/boiler.rs"]
+pub mod boiler;
 /// Frequency registry and shared buffers (M08).
 #[path = "../../../native/mekanism_native/api/src/frequency.rs"]
 pub mod frequency;
@@ -217,3 +229,10 @@ mod tests {
     }
 
 }
+
+/// Radiation: sources, doses, Hazmat shielding, Radioactive Waste Barrel (M10).
+#[path = "../../../native/mekanism_native/api/src/radiation.rs"]
+pub mod radiation;
+/// QIO drives, network and rules (M08).
+#[path = "../../../native/mekanism_native/api/src/qio.rs"]
+pub mod qio;

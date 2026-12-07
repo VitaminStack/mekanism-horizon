@@ -24,13 +24,14 @@ use horizon_client::mod_api::{
 
 use super::multiblock::{self, Cell, Def, Outcome, Pos, Structure, Type};
 use super::induction::{self, Totals};
-use super::{dynamic_tank, dynamic_tanks, inductions, key, offset};
+use super::{dynamic_tank, dynamic_tanks, evaporation, evaporations, inductions, key, offset};
+use super::{boiler, boilers};
 
 const MASTER: &str = "mekanism_mb_master";
-const MIN: &str = "mekanism_mb_min";
-const MAX: &str = "mekanism_mb_max";
+pub(super) const MIN: &str = "mekanism_mb_min";
+pub(super) const MAX: &str = "mekanism_mb_max";
 
-const DEFS: &[&Def] = &[&dynamic_tank::DEF, &induction::DEF];
+const DEFS: &[&Def] = &[&dynamic_tank::DEF, &induction::DEF, &evaporation::DEF, &boiler::DEF];
 
 /// The structure type `block` is a member (with a block entity) of.
 pub(super) fn find(block: &str) -> Option<&'static Def> {
@@ -70,6 +71,10 @@ fn set_formed(host: &mut dyn Host, pos: Pos, on: bool) {
     if host.block_property(pos, "formed").as_deref() != Some(want) {
         host.set_block_property(pos, "formed", want);
     }
+    // The evaporation controller shows `active` while formed (`setActive(isFormed())`).
+    if host.block(pos) == evaporation::CONTROLLER && host.block_property(pos, "active").as_deref() != Some(want) {
+        host.set_block_property(pos, "active", want);
+    }
 }
 
 fn is_loaded(host: &mut dyn Host, pos: Pos) -> bool {
@@ -92,6 +97,11 @@ fn validate(host: &mut dyn Host, def: &Def, seed: Pos) -> Outcome {
     });
     // `MatrixValidator.postcheck`: a matrix needs a cell and a provider.
     match outcome {
+        // `BoilerValidator.postcheck`: the disperser plane, the elements, the water space.
+        Outcome::Formed(s) if def.ty == Type::Boiler => match boilers::layout(host, &s) {
+            Ok(_) => Outcome::Formed(s),
+            Err(why) => Outcome::Invalid(why),
+        },
         Outcome::Formed(s) if def.ty == Type::Matrix => match induction::check(&matrix_totals(host, &s)) {
             Ok(()) => Outcome::Formed(s),
             Err(why) => Outcome::Invalid(why),
@@ -108,9 +118,11 @@ fn matrix_totals(host: &dyn Host, s: &Structure) -> Totals {
 /// The master's derived values after (re-)validation.
 fn validated(nbt: &mut Compound, def: &Def, s: &Structure, totals: &Totals) {
     match def.ty {
+        // The layout was put into `nbt` by `form`/`master_tick` (it needs the host).
+        Type::Boiler => boilers::validated(nbt, s),
         Type::Tank => dynamic_tanks::validated(nbt, s),
         Type::Matrix => inductions::validated(nbt, s, totals),
-        Type::Evaporation => {}
+        Type::Evaporation => evaporations::validated(nbt, s),
     }
 }
 
@@ -130,6 +142,7 @@ fn link(nbt: &mut Compound, def: &Def, s: &Structure, master: Pos, here: Pos, me
         remove(nbt, MIN);
         remove(nbt, MAX);
         match def.ty {
+            Type::Boiler => boilers::clear(nbt),
             Type::Tank => dynamic_tanks::clear(nbt),
             Type::Matrix => inductions::clear(nbt),
             Type::Evaporation => {}
@@ -150,6 +163,7 @@ fn form(host: &mut dyn Host, def: &Def, s: &Structure, mut own: Option<(Pos, &mu
         })
         .collect();
     let merged = match def.ty {
+        Type::Boiler => boilers::merge_with_layout(&parts, &boilers::layout(&*host, s).unwrap_or_default()),
         Type::Tank => dynamic_tanks::merge(&parts),
         Type::Matrix => inductions::merge(&parts),
         Type::Evaporation => Compound::new(),
@@ -198,6 +212,7 @@ pub(super) fn broken(host: &mut dyn Host, pos: Pos, block: &str) {
     let Some(def) = find(block) else { return };
     let Some(entity) = host.mod_block_entity(pos) else { return };
     let (stored, nbt) = match def.ty {
+        Type::Boiler => (boilers::has_contents(&entity.nbt), entity.nbt.clone()),
         Type::Tank => (dynamic_tanks::has_contents(&entity.nbt), entity.nbt.clone()),
         Type::Matrix => (inductions::has_contents(&entity.nbt), entity.nbt.clone()),
         Type::Evaporation => return,
@@ -213,6 +228,7 @@ pub(super) fn broken(host: &mut dyn Host, pos: Pos, block: &str) {
         host.change_mod_block_entity(at, &mut |m| {
             if def.is_member(&m.id) {
                 match def.ty {
+                    Type::Boiler => boilers::inherit(&mut m.nbt, &nbt),
                     Type::Tank => dynamic_tanks::inherit(&mut m.nbt, &nbt),
                     Type::Matrix => inductions::inherit(&mut m.nbt, &nbt),
                     Type::Evaporation => {}
@@ -252,9 +268,10 @@ pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, def: &
                 member_check(host, event, def, master);
             }
             match def.ty {
+                Type::Boiler => boilers::member_tick(host, event, master),
                 Type::Tank => dynamic_tanks::member_tick(host, event, master),
                 Type::Matrix => inductions::member_tick(host, event, master),
-                Type::Evaporation => {}
+                Type::Evaporation => evaporations::member_tick(host, event, master),
             }
         }
     }
@@ -270,12 +287,17 @@ fn member_check(host: &mut dyn Host, event: &mut BlockEntityTickEvent, def: &Def
     if ok {
         if let Some(e) = host.mod_block_entity(master) {
             let data = match def.ty {
+                Type::Boiler => {
+                    let valve = (&*event.entity.id == boiler::VALVE).then_some(&event.entity.nbt);
+                    Some(boilers::menu_data(&e.nbt, true, valve).to_vec())
+                }
                 Type::Tank => Some(dynamic_tanks::menu_data(&e.nbt, true).to_vec()),
                 Type::Matrix => {
                     let port = (&*event.entity.id == induction::PORT).then_some(&event.entity.nbt);
                     Some(inductions::menu_data(&e.nbt, true, port).to_vec())
                 }
-                Type::Evaporation => None,
+                // The controller's own data (it is the master), mirrored.
+                Type::Evaporation => Some(e.data.clone()),
             };
             if let Some(data) = data.filter(|d| event.entity.data != *d) {
                 event.entity.data = data;
@@ -295,6 +317,9 @@ fn master_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, def: &'sta
             Outcome::Formed(s) if s.min == read_pos(&event.entity.nbt, MIN).unwrap_or(s.min) && s.max == read_pos(&event.entity.nbt, MAX).unwrap_or(s.max)
                 && s.master(|p| def.is_member(&host.block(p))) == Some(pos) =>
             {
+                if def.ty == Type::Boiler {
+                    boilers::revalidated(host, &mut event.entity.nbt, &s);
+                }
                 let totals = if def.ty == Type::Matrix { matrix_totals(&*host, &s) } else { Totals::default() };
                 validated(&mut event.entity.nbt, def, &s, &totals);
             }
@@ -313,11 +338,20 @@ fn master_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, def: &'sta
             Outcome::Unloaded => {}
         }
     }
+    if def.ty == Type::Evaporation {
+        evaporations::master_tick(host, event);
+        return;
+    }
+    if def.ty == Type::Boiler {
+        let entity = &mut **event.entity;
+        boilers::master_tick(host, pos, &mut entity.nbt, &mut entity.data, &*entity.id == boiler::VALVE);
+        return;
+    }
     let entity = &mut **event.entity; // one DerefMut to the fields, so nbt and data borrow apart
     match def.ty {
         Type::Tank => dynamic_tanks::master_tick(&entity.nbt, &mut entity.data),
         Type::Matrix => inductions::master_tick(&entity.nbt, &mut entity.data, &*entity.id == induction::PORT),
-        Type::Evaporation => {}
+        Type::Evaporation | Type::Boiler => {} // returned above
     }
 }
 
@@ -331,9 +365,14 @@ pub(super) fn screen() -> NativeScreen {
     dynamic_tanks::screen()
 }
 
-/// A valve's buffer tank (the Dynamic Valve).
+/// A valve's buffer tanks (the Dynamic Valve, the Thermal Evaporation Valve).
 pub(super) fn fluids(block: &str) -> Option<ModFluidTanks> {
-    (block == dynamic_tank::VALVE).then(dynamic_tanks::fluids)
+    match block {
+        dynamic_tank::VALVE => Some(dynamic_tanks::fluids()),
+        evaporation::VALVE => Some(evaporations::fluids()),
+        boiler::VALVE => Some(boilers::fluids()),
+        _ => None,
+    }
 }
 
 /// A port's energy buffer (the Induction Port).
@@ -343,13 +382,16 @@ pub(super) fn energy(block: &str) -> Option<ModEnergyBuffer> {
 
 pub(super) fn draw(host: &dyn Host, event: &mut ScreenDrawEvent) {
     match find(event.block).map(|d| d.ty) {
+        Some(Type::Boiler) => boilers::draw(host, event),
         Some(Type::Matrix) => inductions::draw(host, event),
+        Some(Type::Evaporation) => evaporations::draw(host, event),
         _ => dynamic_tanks::draw(host, event),
     }
 }
 
 pub(super) fn click(block: &str, at: [f32; 2], right: bool) -> Option<i32> {
     match find(block)?.ty {
+        Type::Boiler => boilers::button_at(block, at),
         Type::Tank => dynamic_tank::button_at(at, right),
         Type::Matrix => inductions::button_at(block, at),
         Type::Evaporation => None,
@@ -359,12 +401,14 @@ pub(super) fn click(block: &str, at: [f32; 2], right: bool) -> Option<i32> {
 pub(super) fn tooltip(block: &str, data: &[i32], at: [f32; 2]) -> Vec<String> {
     match find(block).map(|d| d.ty) {
         Some(Type::Tank) => dynamic_tank::tooltip(data, at),
+        Some(Type::Evaporation) => evaporation::tooltip(data, at),
         _ => Vec::new(),
     }
 }
 
 pub(super) fn button(host: &mut dyn Host, pos: Pos, nbt: &mut Compound, data: &mut Vec<i32>, id: i32) {
     match find(&host.block(pos)).map(|d| d.ty) {
+        Some(Type::Boiler) => boilers::button(host, pos, nbt, data, id),
         Some(Type::Tank) => dynamic_tanks::button(host, pos, nbt, id),
         Some(Type::Matrix) => inductions::button(nbt, data, id),
         _ => {}

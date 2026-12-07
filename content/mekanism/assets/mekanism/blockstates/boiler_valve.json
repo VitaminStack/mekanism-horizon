@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "active=false": {
+      "model": "mekanism:block/boiler_valve_input"
+    },
+    "active=true": {
+      "model": "mekanism:block/boiler_valve_output_steam"
+    }
+  }
+}

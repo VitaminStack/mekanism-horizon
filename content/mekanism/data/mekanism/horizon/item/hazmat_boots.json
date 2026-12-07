@@ -1,0 +1,11 @@
+{
+  "template": "minecraft:stick",
+  "rarity": "common",
+  "max_stack_size": 1,
+  "components": {
+    "minecraft:equippable": {
+      "slot": "feet",
+      "asset_id": "mekanism:hazmat"
+    }
+  }
+}

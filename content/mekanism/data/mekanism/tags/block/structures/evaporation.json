@@ -1,6 +1,9 @@
 {
   "replace": false,
   "values": [
-    "#mekanism:structures/common"
+    "#mekanism:structures/common",
+    "mekanism:thermal_evaporation_controller",
+    "mekanism:thermal_evaporation_valve",
+    "mekanism:thermal_evaporation_block"
   ]
 }

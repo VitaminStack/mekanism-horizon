@@ -43,6 +43,7 @@ impl Cell {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Type {
+    Boiler,
     Tank,
     Matrix,
     Evaporation,
@@ -106,6 +107,9 @@ pub const MAX_SIZE: i32 = 18;
 pub const TANK: Rules =
     Rules { min: 3, max: MAX_SIZE, footprint: None, open_top: false, one_controller: false, interior_blocks: false };
 pub const MATRIX: Rules =
+    Rules { min: 3, max: MAX_SIZE, footprint: None, open_top: false, one_controller: false, interior_blocks: true };
+/// Thermoelectric Boiler: dispersers and elements inside (`BoilerValidator.validateInner`).
+pub const BOILER: Rules =
     Rules { min: 3, max: MAX_SIZE, footprint: None, open_top: false, one_controller: false, interior_blocks: true };
 pub const EVAPORATION: Rules =
     Rules { min: 3, max: MAX_SIZE, footprint: Some(4), open_top: true, one_controller: true, interior_blocks: false };

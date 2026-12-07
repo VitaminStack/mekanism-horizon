@@ -42,6 +42,8 @@ pub const CHEMICAL_WINDOW: i64 = 512_000;
 pub enum Kind {
     Teleporter,
     Inventory,
+    /// A QIO network (`qio.rs`): its storage is the bound Drive Arrays' drives.
+    Qio,
 }
 
 impl Kind {
@@ -49,12 +51,14 @@ impl Kind {
         match self {
             Kind::Teleporter => "teleporter",
             Kind::Inventory => "inventory",
+            Kind::Qio => "qio",
         }
     }
     fn from_tag(s: &str) -> Option<Kind> {
         match s {
             "teleporter" => Some(Kind::Teleporter),
             "inventory" => Some(Kind::Inventory),
+            "qio" => Some(Kind::Qio),
             _ => None,
         }
     }

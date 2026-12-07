@@ -13,8 +13,13 @@
 //!   Fluid and Chemical Tanks (M06).
 //! - `frequency`, `teleporter` (Horizon-free), `teleporters` and `entangloporter`: frequencies, the
 //!   Teleporter, the Portable Teleporter and the Quantum Entangloporter (M08).
+//! - `qio` (Horizon-free) and `qios`: the QIO Drive Array, Dashboard, Importer, Exporter and
+//!   Redstone Adapter (M08), dispatched through `special`.
 //! - `gear` (Horizon-free) and `items`: Dictionary, Canteen, Gauge Dropper and Atomic
 //!   Disassembler (M11; hooks in docs/ITEM_HOOKS.md).
+//! - `seismic` (Horizon-free) and `seismics`: Seismic Vibrator and Seismic Reader (M08).
+//! - `security` (Horizon-free) and `securities`: owners, security modes, trusted lists,
+//!   the Security Desk and `/mekanism_security` (M08; `register_commands`/`perform_command`, API 8).
 //!
 //! Hooks used (native hooks API; see Horizon docs/native-mods.md):
 //! - `block_entity` (API 15): a saved block entity for each block.
@@ -45,6 +50,8 @@
 //! only Mekanism blocks (docs/upstream/horizon-energy-host.md).
 
 mod bin;
+mod boiler;
+mod boilers;
 mod bins;
 mod chemicals;
 mod cube;
@@ -52,6 +59,8 @@ mod dictionary_tags;
 mod dynamic_tank;
 mod dynamic_tanks;
 mod energy;
+mod evaporation;
+mod evaporations;
 mod factories;
 mod factory;
 mod entangloporter;
@@ -67,14 +76,22 @@ mod machine;
 mod multiblock;
 mod multiblocks;
 mod process;
+mod qio;
+mod qios;
 mod pump;
 mod pumps;
+mod radiation;
+mod radiations;
 mod miner;
 mod miners;
 mod oredict;
 mod oredict_tags;
 mod oredicts;
 mod recipe;
+mod securities;
+mod security;
+mod seismic;
+mod seismics;
 mod special;
 mod storage;
 mod storages;
@@ -107,7 +124,9 @@ use horizon_client::mod_api::{
     ArrowLooseEvent, ClientTickPostEvent, EntityShootBowEvent, LivingBreatheEvent, LivingFallEvent,
     NetFromClientEvent, NetFromServerEvent, OnUseTickEvent,
     PlayerTickEvent,
+    BlockSignalEvent,
 };
+use horizon_client::mod_api::{PerformCommandEvent, RegisterCommandsEvent};
 use machine::Machine;
 
 /// Debug blocks for testing the cubes (TODO N08): the source pushes energy into
@@ -180,6 +199,8 @@ enum Kind {
     Entangloporter,
     /// A block of M08 (`special.rs`).
     Special(special::Block),
+    /// The Radioactive Waste Barrel or the debug radioactive source (M10, `radiations.rs`).
+    Radiation(radiations::Block),
 }
 
 fn kind(block: &str) -> Option<Kind> {
@@ -231,7 +252,22 @@ fn kind(block: &str) -> Option<Kind> {
     if let Some(b) = special::find(block) {
         return Some(Kind::Special(b));
     }
+    if let Some(b) = radiations::find(block) {
+        return Some(Kind::Radiation(b));
+    }
     generators::find(block).map(Kind::Generator)
+}
+
+/// Blocks that remember their owner and check security (Mekanism's `Attributes.SECURITY`):
+/// machines, factories, generators, pumps, energy cubes, fluid and chemical tanks, the frequency
+/// blocks, the M08 special blocks and the personal storage (`Machine`/`Generator` add it; bins drop it
+/// with `.without(AttributeSecurity)`). Bins, transmitters and multiblock shells have none here.
+fn secured(block: &str) -> bool {
+    matches!(
+        kind(block),
+        Some(Kind::Machine(_) | Kind::Factory(_) | Kind::Generator(_) | Kind::Pump { .. } | Kind::Teleporter
+            | Kind::Entangloporter | Kind::Special(_) | Kind::Storage(_) | Kind::Cube { .. } | Kind::Tank(_))
+    )
 }
 
 /// A key in the compound's own key type (Horizon's NBT string).
@@ -573,6 +609,8 @@ impl Hooks for MekanismNative {
             }),
             Kind::Transporter(_) => Some(transporters::container()),
             Kind::Debug { .. } | Kind::DebugChemical | Kind::Transmitter(_) => None,
+            // The barrel has no menu (sneak + right click tells what it holds).
+            Kind::Radiation(_) => None,
         }
     }
 
@@ -620,6 +658,7 @@ impl Hooks for MekanismNative {
             Kind::Transmitter(t) => transmitters::energy_buffer(t),
             Kind::Debug { .. } | Kind::Bounding | Kind::Tank(_) | Kind::DebugChemical | Kind::Bin(_) | Kind::Storage(_) | Kind::Transporter(_) => None,
             Kind::Special(b) => special::energy_buffer(b),
+            Kind::Radiation(_) => None,
         }
     }
 
@@ -633,6 +672,7 @@ impl Hooks for MekanismNative {
             Kind::Multiblock(_) => multiblocks::fluids(event.block),
             Kind::Transmitter(t) if t.family().is_some() => Some(transmitters::fluids(t)),
             Kind::Entangloporter => Some(entangloporter::fluids()),
+            Kind::Radiation(b) => radiations::fluids(b),
             _ => None,
         }
     }
@@ -643,6 +683,10 @@ impl Hooks for MekanismNative {
             Some(Kind::Tank(t)) if !tank::accepts(t.family, event.fluid) => Flow::Cancel,
             Some(Kind::Generator(generator::GAS)) if generator::gas_fuel(event.fluid).is_none() => Flow::Cancel,
             Some(Kind::Entangloporter) if !entangloporter::accepts(event.tank as usize, event.fluid) => Flow::Cancel,
+            // A Boiler Valve takes water into its water tank only.
+            Some(Kind::Multiblock(_)) if !boilers::accepts(event.block, event.tank as u32, event.fluid) => Flow::Cancel,
+            // The waste barrel takes only radioactive chemicals.
+            Some(Kind::Radiation(b)) if !radiations::accepts(b, event.fluid) => Flow::Cancel,
             // The plenisher places only what a world holds.
             Some(Kind::Pump { plenisher: true }) if pump::Liquid::from_id(event.fluid).is_none() => Flow::Cancel,
             // Pipes take fluids, tubes chemicals.
@@ -655,6 +699,11 @@ impl Hooks for MekanismNative {
 
     /// Buckets on a fluid tank fill or empty it instead of opening its screen.
     fn right_click_block(&self, host: &mut dyn Host, event: &mut RightClickBlockEvent) -> Flow {
+        // A block with an owner lets in only whom its security allows (`securities.rs`); first, so
+        // held gear (Gauge Dropper, Dictionary) cannot reach a protected block either.
+        if !securities::allowed(host, event.pos) {
+            return Flow::Cancel;
+        }
         if matches!(self.gear.right_click_block(host, event.pos, event.face), Flow::Cancel) {
             return Flow::Cancel;
         }
@@ -675,12 +724,16 @@ impl Hooks for MekanismNative {
                 Flow::Cancel
             }
             Some(Kind::Storage(_)) if !storages::allowed(host, event.pos) => Flow::Cancel,
+            Some(Kind::Special(b)) if !special::may_open(host, event.pos, b) => Flow::Cancel,
             // An empty hand sets a transporter's sides (diversion control, connection).
             Some(Kind::Transporter(t)) => {
                 if transporters::right_click(host, event.pos, event.face, t) { Flow::Cancel } else { Flow::Continue }
             }
             // A miner's bounding blocks open no screen (the generators' mirror their main block's).
             Some(Kind::Bounding) if special::is_miner_bounding(host, event.pos) => Flow::Cancel,
+            Some(Kind::Radiation(b)) => {
+                if radiations::right_click(host, event.pos, b) { Flow::Cancel } else { Flow::Continue }
+            }
             Some(Kind::Tank(t)) => {
                 let Some((item, _, _)) = host.held() else { return Flow::Continue };
                 if tanks::use_bucket(host, event.pos, event.face, &item, t) { Flow::Cancel } else { Flow::Continue }
@@ -722,6 +775,7 @@ impl Hooks for MekanismNative {
             Some(Kind::Teleporter) => teleporters::tick(host, event),
             Some(Kind::Entangloporter) => entangloporter::tick(host, event),
             Some(Kind::Special(b)) => special::tick(host, event, b),
+            Some(Kind::Radiation(b)) => radiations::tick(host, event, b),
             None => {}
         }
     }
@@ -732,6 +786,8 @@ impl Hooks for MekanismNative {
     fn state_for_placement(&self, level: &dyn LevelHost, event: &mut StateForPlacementEvent) -> Option<Option<horizon_client::mod_api::BlockStateId>> {
         let pitch = match kind(&event.context.item)? {
             Kind::Cube { .. } => event.context.pitch,
+            // QIO parts but the Drive Array face any of the six ways (`FacePlacementType.SELECTED_FACE`).
+            Kind::Special(special::Block::Qio(p)) if p != qios::Part::DriveArray => event.context.pitch,
             Kind::Machine(_) | Kind::Factory(_) | Kind::Generator(_) | Kind::Pump { .. } | Kind::Special(_) => 0.0,
             Kind::Tank(t) if t.family == tank::Family::Chemical => 0.0,
             Kind::Bin(_) => 0.0,
@@ -739,6 +795,7 @@ impl Hooks for MekanismNative {
             Kind::Storage(_) => event.context.pitch,
             Kind::Debug { .. } | Kind::Bounding | Kind::Tank(_) | Kind::DebugChemical | Kind::Transmitter(_) | Kind::Transporter(_) | Kind::Multiblock(_) | Kind::Teleporter => return None,
             Kind::Entangloporter => event.context.pitch,
+            Kind::Radiation(_) => 0.0,
         };
         let facing = cube::facing_from_look(event.context.yaw, pitch);
         level
@@ -772,6 +829,7 @@ impl Hooks for MekanismNative {
                 own_background: false,
             }),
             Kind::Debug { .. } | Kind::DebugChemical | Kind::Bin(_) | Kind::Storage(_) | Kind::Transmitter(_) | Kind::Transporter(_) => None,
+            Kind::Radiation(_) => None,
         }
     }
 
@@ -911,6 +969,10 @@ impl Hooks for MekanismNative {
         if matches!(self.gear.destroy_block(host, event), Flow::Cancel) {
             return Flow::Cancel;
         }
+        // Only those its security lets in may break an owned block (`BlockMekanism.getDestroyProgress`).
+        if !securities::allowed(host, event.pos) {
+            return Flow::Cancel;
+        }
         self.hums.lock().unwrap().remove(&(host.dimension().to_owned(), event.pos));
         // Private storage cannot be broken by anyone else; a bin remembers its contents.
         match kind(&host.block(event.pos)) {
@@ -949,6 +1011,18 @@ impl Hooks for MekanismNative {
                     self.broken_tanks.lock().unwrap().insert(place, tanks::contents(&entity.nbt));
                 }
                 _ => {}
+            }
+        }
+        // Radioactive chemicals of a broken block become a radiation source there, and its drop
+        // loses them (M10, `radiations::broken`).
+        if let Some(entity) = host.mod_block_entity(event.pos) {
+            let shared = matches!(kind(&entity.id), Some(Kind::Entangloporter | Kind::Multiblock(_)));
+            if radiations::broken(host, event.pos, &entity.id, &entity.nbt, shared) {
+                let place = (host.dimension().to_owned(), event.pos);
+                if let Some(contents) = self.broken_tanks.lock().unwrap().get_mut(&place) {
+                    contents.0 = None;
+                    contents.1 = 0;
+                }
             }
         }
         Flow::Continue
@@ -991,6 +1065,9 @@ impl Hooks for MekanismNative {
 
     /// Placing a cube or tank item restores what it carries.
     fn place_block(&self, host: &mut dyn Host, event: &mut PlaceBlockEvent) {
+        if secured(&event.stack.item) {
+            securities::stamp(host, event.pos);
+        }
         multiblocks::placed(host, event.pos, &event.stack.item);
         if special::place_block(host, &event.stack.item, event.pos) {
             return;
@@ -1089,8 +1166,15 @@ impl Hooks for MekanismNative {
     }
     // Hand-held gear (M11), `items.rs`.
     fn use_item(&self, host: &mut dyn Host, event: &mut UseItemEvent<'_>) -> Flow {
+        // Dosimeter and Geiger Counter (M10, `radiations.rs`).
+        if matches!(radiations::use_item(host, event.stack), Flow::Cancel) {
+            return Flow::Cancel;
+        }
         if &*event.stack.item == teleporters::PORTABLE {
             return teleporters::use_portable(host, event.stack);
+        }
+        if &*event.stack.item == seismic::READER {
+            return seismics::use_reader(host);
         }
         if matches!(self.gear.use_item(host, event.stack), Flow::Cancel) {
             return Flow::Cancel;
@@ -1117,11 +1201,33 @@ impl Hooks for MekanismNative {
     /// Frequencies are saved with the chunks, never between saves (see `teleporters`).
     fn world_saved(&self, host: &mut dyn Host, _event: &mut WorldSavedEvent) {
         teleporters::save(host);
+        radiations::save(host);
+    }
+
+    /// An emitting QIO Redstone Adapter gives a weak signal of 15 on every side (API 38).
+    fn block_signal(&self, level: &dyn LevelHost, event: &mut BlockSignalEvent) {
+        let pos = [event.pos.x, event.pos.y, event.pos.z];
+        if !event.direct && qios::emitting(level, pos, event.state) {
+            event.signal = 15;
+        }
     }
 
     fn player_tick(&self, host: &mut dyn Host, _event: &mut PlayerTickEvent) {
         teleporters::player_tick(host);
         self.worn.player_tick(host);
+        radiations::player_tick(host);
+    }
+
+    // Radiation (M10), `radiations.rs`: sources decay at the start of a running server tick; a
+    // death resets the dose.
+    fn server_tick(&self, host: &mut dyn Host, event: &mut horizon_client::mod_api::ServerTickEvent<'_>) {
+        if matches!(event.phase, horizon_client::mod_api::ServerTickPhase::ServerTickStart { world_running: true }) {
+            radiations::server_tick(host);
+        }
+    }
+
+    fn player_died(&self, host: &mut dyn Host, event: &mut horizon_client::mod_api::PlayerDiedEvent<'_>) {
+        radiations::player_died(host, event.player);
     }
 
     fn living_incoming_damage_v2(&self, host: &mut dyn Host, event: &mut LivingIncomingDamageV2Event<'_>) -> Flow {
@@ -1189,5 +1295,14 @@ impl Hooks for MekanismNative {
 
     fn net_from_server(&self, _host: &mut dyn Host, event: &mut NetFromServerEvent<'_>) {
         self.worn.net_from_server(event);
+    }
+
+    /// `/mekanism_security trust|untrust|list`: the Security Desk's trusted list (`securities.rs`).
+    fn register_commands(&self, _host: &mut dyn Host, event: &mut RegisterCommandsEvent<'_>) {
+        securities::register_commands(&mut *event.commands);
+    }
+
+    fn perform_command(&self, host: &mut dyn Host, event: &mut PerformCommandEvent<'_>) -> Flow {
+        securities::perform_command(host, event.player.uuid, event.command)
     }
 }

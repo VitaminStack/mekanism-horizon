@@ -20,7 +20,7 @@
 
 use horizon_client::mod_api::{BlockEntityTickEvent, Direction, Host, ModEnergyBuffer, ModFluidTanks, Tag};
 
-use super::{acceptor, cube, energy, generator, generators, give, induction, key, offset, read_energy, tank, tanks, transmitter, write_int, ENERGY};
+use super::{acceptor, boiler, boilers, cube, energy, generator, generators, give, induction, key, offset, read_energy, tank, tanks, transmitter, write_int, ENERGY};
 use transmitter::{Cell, Kind, Link, Neighbour, Port, Tier};
 
 /// The conductor's heat in Kelvin times its capacity (1), a `Tag::Double`.
@@ -62,7 +62,7 @@ fn connects(host: &dyn Host, pos: [i32; 3], dir: usize, t: &Tier) -> bool {
         return true;
     }
     match t.kind {
-        Kind::Conductor => block == generator::HEAT,
+        Kind::Conductor => block == generator::HEAT || boiler::DEF.is_member(&block),
         // Cubes, machines and pumps: what `energy::acceptor` knows; and Induction Ports.
         Kind::Cable => block == induction::PORT || energy::acceptor(&block, &[0; 3]).is_some(),
         Kind::Pipe | Kind::Tube => {
@@ -167,6 +167,11 @@ fn heat_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, t: &Tier) {
     let ambient = generator::ambient_temp(generator::climate(host.biome(pos).as_deref()).0 as f64);
     let mut cell = Cell::conductor(t, generators::read_double(&event.entity.nbt, HEAT), ambient);
     for dir in 0..6 {
+        // A formed Thermoelectric Boiler: its heat lives in the master, not the touched casing.
+        if let Some(master) = boilers::heat_master(host, offset(pos, dir)) {
+            host.change_mod_block_entity(master, &mut |m| boilers::conduct(&mut m.nbt, &mut cell));
+            continue;
+        }
         host.change_mod_block_entity(offset(pos, dir), &mut |m| {
             if let Some(other) = transmitter::tier_of(&m.id).filter(|o| o.kind == Kind::Conductor) {
                 let mut sink = Cell::conductor(other, generators::read_double(&m.nbt, HEAT), ambient);

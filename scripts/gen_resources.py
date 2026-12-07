@@ -707,6 +707,36 @@ block('formulaic_assemblicator', 'minecraft:barrel', 3.5, 16.0, extra=MACHINE_ST
 SPECIAL_IDS.append('formulaic_assemblicator')
 item('crafting_formula', stack=1)
 # --- end M08 ---
+# --- M08 QIO (native/.../qio.rs and qios.rs): BlockTile strength 3.5 / 16, no energy. Menus: drive
+# array 12 drive slots, data = frequency panel (4) + items/capacity/types/type capacity (4 x 3);
+# dashboard 27 window slots, data = panel + page, pages + the same totals; importer/exporter 9 filter
+# slots + a buffer, data = panel + "without filter"; redstone adapter 1 target slot, data = panel +
+# threshold (3), inverted, stored (3), emitting.
+for drive in ('base', 'hyper_dense', 'time_dilating', 'supermassive'):
+    item(f'qio_drive_{drive}', stack=1)
+QIO_MENUS = {'qio_drive_array': (12, 16), 'qio_dashboard': (27, 18), 'qio_importer': (10, 5),
+             'qio_exporter': (10, 5), 'qio_redstone_adapter': (1, 12)}
+for qid, (qslots, qdata) in QIO_MENUS.items():
+    # `active`: online (bound to an existing frequency); on the adapter: emitting.
+    block(qid, 'minecraft:barrel', 3.5, 16.0, extra={'state_properties': {'active': {'type': 'boolean'}},
+                                                    'default_state': {'facing': 'north', 'active': 'false'}})
+    SPECIAL_IDS.append(qid)
+    put(f'data/{NS}/horizon/menu/{qid}.json', {'slots': qslots, 'data_slots': qdata, 'results': []})
+# --- end M08 QIO ---
+# --- M08 Seismic Vibrator, Seismic Reader, Security Desk (native/.../seismics.rs, securities.rs) ---
+# Both blocks are two high (`AttributeHasBounding.ABOVE_ONLY`): the top is a `mekanism:bounding_block`, the
+# model reaches y 32. One hidden menu slot each; data = seismic.rs / security.rs DATA_LEN (2).
+block('seismic_vibrator', 'minecraft:barrel', 3.5, 16.0, extra=MACHINE_STATE, occludes=False)
+SPECIAL_IDS.append('seismic_vibrator')
+put(f'data/{NS}/horizon/menu/seismic_vibrator.json', {'slots': 1, 'data_slots': 2, 'results': []})
+block('security_desk', 'minecraft:barrel', 3.5, 16.0, extra=MACHINE_STATE, occludes=False)
+SPECIAL_IDS.append('security_desk')
+put(f'data/{NS}/horizon/menu/security_desk.json', {'slots': 1, 'data_slots': 2, 'results': []})
+item('seismic_reader', stack=1)
+# Upstream's vibrator item model is a `neoforge:composite` (body + shaft); the item shows the block model instead
+# (import_upstream.py skips the upstream item definition).
+put(f'assets/{NS}/items/seismic_vibrator.json', {'model': {'type': 'minecraft:model', 'model': f'{NS}:block/seismic_vibrator'}})
+# --- end M08 Seismic/Security ---
 
 # Base tag for hand-written blocks; import_upstream.py merges Mekanism's own tags into it.
 put('data/minecraft/tags/block/mineable/pickaxe.json',
@@ -741,6 +771,64 @@ for mid in ('induction_casing', 'induction_port'):
 for tier in ('basic', 'advanced', 'elite', 'ultimate'):
     block(f'{tier}_induction_cell', 'minecraft:iron_block', 3.5, 16.0, sounds=STONE)
     block(f'{tier}_induction_provider', 'minecraft:iron_block', 3.5, 16.0, sounds=STONE)
+# Thermal Evaporation Plant (native/.../evaporation.rs, evaporations.rs): block, valve and controller are shell
+# blocks with a menu (data: input 3, input capacity 3, input kind, output, output kind, temperature, gain 3,
+# height, formed). Upstream's controller blockstate picks the model by `facing` and `active` (formed).
+for mid in ('thermal_evaporation_block', 'thermal_evaporation_valve'):
+    block(mid, 'minecraft:barrel', 5.0, 9.0, extra=MULTIBLOCK_STATE)
+block('thermal_evaporation_controller', 'minecraft:barrel', 5.0, 9.0, extra={
+    'state_properties': {'formed': {'type': 'boolean'}, 'active': {'type': 'boolean'}},
+    'default_state': {'facing': 'north', 'formed': 'false', 'active': 'false'}})
+for mid in ('thermal_evaporation_block', 'thermal_evaporation_valve', 'thermal_evaporation_controller'):
+    put(f'data/{NS}/horizon/menu/{mid}.json', {'slots': 1, 'data_slots': 15, 'results': [0]})
+# Thermoelectric Boiler (native/.../boiler.rs, boilers.rs): casing and valve are shell blocks with a menu (data:
+# water, water capacity, steam, steam capacity, temperature, boil rate, max boil (3 each), elements, valve mode,
+# formed = boiler.rs DATA_LEN 24). The valve's `active` is its mode (false input, true output steam); upstream's
+# `mode` blockstate is mapped to it by import_upstream.py. Dispersers and elements sit inside and need no block
+# entity; an element's `active` (its glowing model) is set while the boiler is at boiling temperature.
+block('boiler_casing', 'minecraft:barrel', 5.0, 9.0, extra=MULTIBLOCK_STATE)
+block('boiler_valve', 'minecraft:barrel', 5.0, 9.0, extra={
+    'state_properties': {'formed': {'type': 'boolean'}, 'active': {'type': 'boolean'}},
+    'default_state': {'facing': 'north', 'formed': 'false', 'active': 'false'}})
+for mid in ('boiler_casing', 'boiler_valve'):
+    put(f'data/{NS}/horizon/menu/{mid}.json', {'slots': 1, 'data_slots': 24, 'results': [0]})
+block('pressure_disperser', 'minecraft:iron_block', 3.5, 16.0, sounds=STONE)
+block('superheating_element', 'minecraft:iron_block', 3.5, 16.0, sounds=STONE, extra={
+    'state_properties': {'active': {'type': 'boolean'}}, 'default_state': {'active': 'false'}})
+
+# --- radiation (M10): doses, sources and the barrel's decay live in native/.../radiation.rs and radiations.rs ---
+# Dosimeter and Geiger Counter (`ItemDosimeter`, `ItemGeigerCounter`: stack 1, uncommon); a right click reads
+# the dose or the level here, written by the native mod.
+# `useCooldown(0.5F)` as upstream. Upstream's Geiger Counter item definition selects its model by the client's
+# radiation (`mekanism:client_radiation`), which Horizon does not know: the plain model here (import ITEM_SKIP).
+item('dosimeter', 'minecraft:stick', stack=1, components={'minecraft:use_cooldown': {'seconds': 0.5}})
+item('geiger_counter', 'minecraft:stick', stack=1, components={'minecraft:use_cooldown': {'seconds': 0.5}})
+put(f'assets/{NS}/items/geiger_counter.json',
+    {'model': {'type': 'minecraft:model', 'model': f'{NS}:item/geiger_counter'}})
+# Hazmat Suit (`ItemHazmatSuitArmor`): no armour points or durability, only radiation shielding (native);
+# worn with upstream's `mekanism:hazmat` equipment asset (copied by import_upstream.py).
+for hid, slot in (('hazmat_mask', 'head'), ('hazmat_gown', 'chest'), ('hazmat_pants', 'legs'), ('hazmat_boots', 'feet')):
+    item(hid, 'minecraft:stick', stack=1,
+         components={'minecraft:equippable': {'slot': slot, 'asset_id': f'{NS}:hazmat'}})
+# Radioactive Waste Barrel (`BlockRadioactiveWasteBarrel`): BlockTile strength 3.5 / 16, `facing` toward the placer
+# (horizontal), no menu. Its chemical tank is a Horizon block-entity tank kept by the native mod.
+block('radioactive_waste_barrel', 'minecraft:iron_block', 3.5, 16.0, occludes=False, extra={
+    'state_properties': {'facing': {'type': 'enum', 'values': ['north', 'south', 'east', 'west']}},
+    'default_state': {'facing': 'north'}})
+# The radiation damage type (`MekanismDamageTypes.RADIATION`) and its vanilla tags, as upstream's datagen has them.
+put(f'data/{NS}/damage_type/radiation.json',
+    {'exhaustion': 0.0, 'message_id': 'mekanism.radiation', 'scaling': 'when_caused_by_living_non_player'})
+for tag in ('bypasses_armor', 'bypasses_effects', 'bypasses_enchantments', 'always_hurts_ender_dragons'):
+    put(f'data/minecraft/tags/damage_type/{tag}.json', {'values': [f'{NS}:radiation']})
+# Pushes nuclear waste into neighbouring tanks (native `radiation::DEBUG_SOURCE`), for testing radiation until a
+# machine here makes a radioactive chemical (not in Mekanism).
+block('debug_radioactive_source', 'minecraft:iron_block', 1.0, 1.0, requires_tool=False)
+put(f'assets/{NS}/models/block/debug_radioactive_source.json',
+    {'parent': 'minecraft:block/cube_all', 'textures': {'all': 'minecraft:block/emerald_block'}})
+put(f'assets/{NS}/blockstates/debug_radioactive_source.json',
+    {'variants': {'': {'model': f'{NS}:block/debug_radioactive_source'}}})
+put(f'assets/{NS}/items/debug_radioactive_source.json',
+    {'model': {'type': 'minecraft:model', 'model': f'{NS}:block/debug_radioactive_source'}})
 
 # Hand-written content stays declared too, so the importer covers it.
 for ns, reg in registry.items():

@@ -8,6 +8,7 @@
     "mekanismgenerators:saturating_condenser",
     "mekanismgenerators:turbine_valve",
     "mekanismgenerators:turbine_vent",
-    "#mekanism:structures/common"
+    "#mekanism:structures/common",
+    "mekanism:pressure_disperser"
   ]
 }

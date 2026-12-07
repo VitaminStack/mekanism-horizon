@@ -46,9 +46,16 @@ TRANSMITTERS = {f'{NS}:{t}_{k}' for k in ('mechanical_pipe', 'pressurized_tube',
 # Assets written elsewhere: the energy cubes by scripts/import_energy_cube.py (custom model loader
 # turned into plain models), the debug blocks and transmitters by gen_resources.py.
 ASSET_SKIP = {f'{NS}:{t}_energy_cube' for t in ('basic', 'advanced', 'elite', 'ultimate', 'creative')} | {
-    f'{NS}:debug_energy_source', f'{NS}:debug_energy_sink', f'{NS}:debug_chemical_source'} | TRANSMITTERS
+    f'{NS}:debug_energy_source', f'{NS}:debug_energy_sink', f'{NS}:debug_chemical_source'} | TRANSMITTERS | {
+    f'{NS}:debug_radioactive_source'}
 # Item definitions written by gen_resources.py (upstream's use a custom item model type).
-ITEM_SKIP = {f'{NS}:{t}_fluid_tank' for t in ('basic', 'advanced', 'elite', 'ultimate', 'creative')} | TRANSMITTERS
+ITEM_SKIP = {f'{NS}:{t}_fluid_tank' for t in ('basic', 'advanced', 'elite', 'ultimate', 'creative')} | TRANSMITTERS | {
+    f'{NS}:geiger_counter'}
+# Upstream blockstate variants mapped to the boolean states the native mod sets (Horizon block states here are
+# booleans): the Boiler Valve's `mode` becomes `active` (the coolant mode is not ported).
+STATE_RENAMES = {f'{NS}:boiler_valve': {'mode=input': 'active=false', 'mode=output_steam': 'active=true'}}
+# The Seismic Vibrator's item definition is written by gen_resources.py (upstream's model is a neoforge:composite).
+ITEM_SKIP |= {f'{NS}:seismic_vibrator'}
 REF = re.compile(r'"(#?)(mekanism|mekanismgenerators):([a-z0-9_/.]+)"')
 # Mekanism machine recipe types whose machine exists here.
 MACHINE_RECIPES = {'mekanism:metallurgic_infusing', 'mekanism:chemical_conversion', 'mekanism:enriching',
@@ -82,6 +89,11 @@ SOUNDS = {
     'mekanismgenerators': ['tile.generator.heat', 'tile.generator.solar', 'tile.generator.bio',
                            'tile.generator.wind', 'tile.generator.gas'],
 }
+
+# M10: lang keys of the radiation damage type and the radiation readouts (`radiations.rs` writes English).
+RADIATION_LANG = ['death.attack.mekanism.radiation', 'death.attack.mekanism.radiation.player',
+                  'gui.mekanism.radiation_exposure', 'gui.mekanism.radiation_decay_time',
+                  'tooltip.mekanism.decay_immune']
 
 
 def flat_or(ingredient):
@@ -187,6 +199,11 @@ def main(up):
             if kind == 'items' and full in ITEM_SKIP:
                 continue
             src = copy_asset(ns, f'{kind}/{id_}.json')
+            if src and kind == 'blockstates' and full in STATE_RENAMES:
+                dst = content(ns) / 'assets' / ns / kind / f'{id_}.json'
+                variants = json.loads(dst.read_text(encoding='utf-8'))['variants']
+                renamed = {STATE_RENAMES[full][k]: v for k, v in variants.items() if k in STATE_RENAMES[full]}
+                dst.write_text(json.dumps({'variants': renamed}, indent=2) + '\n', encoding='utf-8')
             if src:
                 walk_models(json.loads(src.read_text(encoding='utf-8')))
             elif kind == 'items':
@@ -427,7 +444,47 @@ def main(up):
             variant.pop('type', None)
             variant.pop('holidays', None)
         f.write_text(json.dumps(state, indent=2) + '\n', encoding='utf-8')
+    # QIO (M08): the drive array's `mekanism:qio_drive` and the redstone adapter's
+    # `mekanism:special/qio_redstone_adapter` blockstate types are Mekanism's own; keep the plain model
+    # (the adapter's unlit one; its lit model is built at runtime upstream). Rotations to 0..270.
+    for f in (content('mekanism') / 'assets/mekanism/blockstates').glob('qio_*.json'):
+        state = json.loads(f.read_text(encoding='utf-8'))
+        for variant in state.get('variants', {}).values():
+            variant.pop('type', None)
+            variant.pop('lit', None)
+            unlit = variant.pop('unlit', None)
+            if unlit and 'model' not in variant:
+                variant['model'] = unlit
+            for axis in ('x', 'y'):
+                if axis in variant:
+                    variant[axis] %= 360
+        f.write_text(json.dumps(state, indent=2) + '\n', encoding='utf-8')
+    # QIO item definitions: `mekanism:qio_drive_item` and the `mekanism:color_component` tint are
+    # Mekanism's own; keep the plain model.
+    for f in (content('mekanism') / 'assets/mekanism/items').glob('qio_*.json'):
+        model = json.loads(f.read_text(encoding='utf-8')).get('model', {})
+        if model.get('type') != 'minecraft:model' or 'tints' in model:
+            plain = {'type': 'minecraft:model', 'model': model.get('model')}
+            f.write_text(json.dumps({'model': plain}, indent=2) + '\n', encoding='utf-8')
     # --- end M08 ---
+    # --- M10 radiation (session m10-radiation): the Hazmat Suit's worn look (an `equipment` asset and its
+    # layer textures), and the lines the radiation damage type and the Dosimeter/Geiger Counter use.
+    copy_asset(NS, 'equipment/hazmat.json')
+    for layer in ('humanoid', 'humanoid_baby', 'humanoid_leggings'):
+        copy_asset(NS, f'textures/entity/equipment/{layer}/hazmat.png')
+    for lang in ('en_us', 'de_de'):
+        src = find(NS, f'lang/{lang}.json')
+        dst = ns_dir / f'assets/{NS}/lang/{lang}.json'
+        if not src or not dst.exists():
+            continue
+        up_lang = json.loads(src.read_text(encoding='utf-8'))
+        ours = json.loads(dst.read_text(encoding='utf-8'))
+        for key in RADIATION_LANG:
+            if key in up_lang:
+                ours[key] = up_lang[key]
+        dst.write_text(json.dumps(dict(sorted(ours.items())), indent=2, ensure_ascii=False) + '\n',
+                       encoding='utf-8')
+    # --- end M10 ---
     print('imported:', stats)
 
 
