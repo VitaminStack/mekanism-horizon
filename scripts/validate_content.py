@@ -25,6 +25,8 @@ def main():
     assert not (CONTENT / 'Cargo.toml').exists(), 'The crate lives in native/, merged in by assemble_mekanism.py'
     assert (NATIVE / 'Cargo.toml').is_file() and (NATIVE / 'src/lib.rs').is_file()
     assert 'horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }' in (NATIVE / 'Cargo.toml').read_text(encoding='utf-8')
+    import gen_native_ids  # the block/item table Hooks::register declares from
+    assert gen_native_ids.OUT.read_text(encoding='utf-8') == gen_native_ids.render(),         'native content_ids.rs is out of date: run python scripts/gen_native_ids.py'
     for ns in PACKAGE_NAMESPACES[1:]:
         assert not (content_dir(ns) / 'horizon-mod.toml').exists(), f'{ns} ships in {PACKAGE}, no manifest of its own'
     json_files = sorted(CONTENT.rglob('*.json'))

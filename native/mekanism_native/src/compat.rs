@@ -602,3 +602,140 @@ impl ClientExt for dyn ClientHost + '_ {
         self
     }
 }
+
+// ---- The old block entity events, as the glue files take them ----------------------------------
+//
+// The new parts hand out `ModBlockEntityView`s (no `id` field, a write-checking view) and draw
+// contexts in place of `HudBatch`; lib.rs builds these old-shaped events from them, so the glue's
+// `event.entity.id`, `event.entity.nbt`, `event.pos`, `event.id` and `host.text(event.batch, ..)` stay.
+
+/// The old `BlockEntityTickEvent`: the entity is out of the world during the call, as before.
+pub struct BlockEntityTickEvent<'a> {
+    pub pos: [i32; 3],
+    pub entity: &'a mut ModBlockEntity,
+}
+
+/// The old `ScreenDrawEvent`: `batch` is the new draw context.
+pub struct ScreenDrawEvent<'a> {
+    pub block: &'a str,
+    pub data: &'a [i32],
+    pub batch: &'a mut dyn DrawContext,
+    pub origin: [f32; 2],
+}
+
+/// The old `MenuButtonEvent`, plus the clicking player and the stack on their cursor.
+pub struct MenuButtonEvent<'a> {
+    pub pos: [i32; 3],
+    pub id: i32,
+    pub player: u128,
+    pub entity: &'a mut ModBlockEntity,
+    pub carried: &'a mut Option<ItemStack>,
+}
+
+/// The old `ContainerAcceptsEvent` without host or face (`BlockEntityPart::can_place_item` has
+/// neither; it is asked only for the container's input slots).
+pub struct ContainerAcceptsEvent<'a> {
+    pub pos: [i32; 3],
+    pub entity: &'a ModBlockEntity,
+    pub slot: usize,
+    pub stack: &'a ItemStack,
+}
+
+/// The old `NativeScreen` is the new `Screen` (two recipe book fields more: build it with
+/// `..Default::default()`).
+pub type NativeScreen = mod_api::Screen;
+
+/// A `ModBlockEntity` copy of `fields` under the id `id`.
+pub fn entity_of(id: &str, fields: &ModBlockEntityFields) -> ModBlockEntity {
+    ModBlockEntity { id: id.to_owned(), fields: fields.clone() }
+}
+
+/// `ModFluidTanks` is `#[non_exhaustive]` now: the old struct literal as a function.
+pub fn fluid_tanks(
+    tanks: Vec<i32>,
+    faces: [Vec<usize>; 6],
+    inputs: Vec<usize>,
+    outputs: Vec<usize>,
+) -> mod_api::ModFluidTanks {
+    let mut t = mod_api::ModFluidTanks::default();
+    t.tanks = tanks;
+    t.faces = faces;
+    t.inputs = inputs;
+    t.outputs = outputs;
+    t
+}
+
+// ---- Item energy -------------------------------------------------------------------------------
+
+/// The old game's item energy (fdc87ae `native_item_energy.rs`): an int `horizon_energy` in the
+/// stack's `minecraft:custom_data`, absent reading 0. 8a268c6 has no reader of that key and no
+/// default item energy, so the mod answers `ITEM_ENERGY` with this handler over the same key, and
+/// stacks of existing worlds keep their charge.
+pub struct CustomDataEnergy {
+    item: mod_api::ItemComponentHandler,
+    capacity: u32,
+    max_insert: u32,
+    max_extract: u32,
+}
+
+pub const ITEM_ENERGY_KEY: &str = "horizon_energy";
+
+impl CustomDataEnergy {
+    pub fn new(place: mod_api::ItemPlace, capacity: i32, max_insert: i32, max_extract: i32) -> Option<Self> {
+        let component = mod_api::ComponentId::new("minecraft:custom_data")?;
+        Some(Self {
+            item: mod_api::ItemComponentHandler::new(place, component),
+            capacity: capacity.max(0) as u32,
+            max_insert: max_insert.max(0) as u32,
+            max_extract: max_extract.max(0) as u32,
+        })
+    }
+
+    fn data(&self, host: &mut dyn ServerHost) -> Compound {
+        match self.item.read(host) {
+            Some(Tag::Compound(c)) => c,
+            _ => Compound::default(),
+        }
+    }
+
+    fn rewrite(&self, host: &mut dyn ServerHost, tx: &mod_api::Transaction, energy: u32, moved: u32) -> u32 {
+        let mut data = self.data(host);
+        data.insert(ITEM_ENERGY_KEY.into(), Tag::Int(energy.min(i32::MAX as u32) as i32));
+        if self.item.write(host, tx, Some(Tag::Compound(data))) { moved } else { 0 }
+    }
+}
+
+impl mod_api::EnergyHandler for CustomDataEnergy {
+    fn amount(&self, host: &mut dyn ServerHost) -> u32 {
+        match self.data(host).get(&ITEM_ENERGY_KEY.into()) {
+            Some(Tag::Int(v)) => (*v).max(0) as u32,
+            _ => 0,
+        }
+    }
+    fn capacity(&self, _: &mut dyn ServerHost) -> u32 {
+        self.capacity
+    }
+    fn insert(&self, host: &mut dyn ServerHost, tx: &mod_api::Transaction, amount: u32) -> u32 {
+        let held = self.amount(host);
+        match amount.min(self.max_insert).min(self.capacity.saturating_sub(held)) {
+            0 => 0,
+            went => self.rewrite(host, tx, held + went, went),
+        }
+    }
+    fn extract(&self, host: &mut dyn ServerHost, tx: &mod_api::Transaction, amount: u32) -> u32 {
+        let held = self.amount(host);
+        match amount.min(self.max_extract).min(held) {
+            0 => 0,
+            came => self.rewrite(host, tx, held - came, came),
+        }
+    }
+}
+
+/// The old `Text::translate_with_fallback`: a translatable text with a literal fallback template.
+pub fn translate_with_fallback(key: &str, fallback: &str, arguments: &[Text]) -> Text {
+    Text::new(mod_api::text::TextContent::Translatable {
+        key: key.to_owned(),
+        fallback: Some(fallback.to_owned()),
+        arguments: arguments.to_vec(),
+    })
+}
