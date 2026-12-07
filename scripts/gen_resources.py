@@ -41,9 +41,9 @@ def put(rel, obj, ns=NS):
     path.write_text(json.dumps(obj, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
 
 
-def item(id_, template='minecraft:iron_ingot', stack=64, ns=NS, components=None):
+def item(id_, template='minecraft:iron_ingot', stack=64, ns=NS, components=None, rarity='common'):
     registry[ns]['items'].append(id_)
-    put(f'data/{ns}/horizon/item/{id_}.json', {'template': template, 'rarity': 'common', 'max_stack_size': stack,
+    put(f'data/{ns}/horizon/item/{id_}.json', {'template': template, 'rarity': rarity, 'max_stack_size': stack,
                                                **({'components': components} if components else {})}, ns)
 
 
@@ -169,7 +169,18 @@ item('flamethrower', 'minecraft:iron_ingot', stack=1)
 item('bio_fuel')
 # Pressurized Reaction Chamber products: the substrate (also the chamber's catalyst) and the HDPE pellet.
 item('substrate')
-item('hdpe_pellet')
+# HDPE chain (MekanismItems: all four `Rarity.UNCOMMON`): pellet (Reaction Chamber), sheet (Enrichment Chamber,
+# 3 pellets), rod (2x2 pellets), stick (2 rods, `#c:rods/plastic`). Recipes and tags come from upstream.
+for hdpe in ('hdpe_pellet', 'hdpe_rod', 'hdpe_sheet', 'hdpe_stick'):
+    item(hdpe, rarity='uncommon')
+# HDPE-Reinforced Elytra (MekanismItems.HDPE_REINFORCED_ELYTRA): a plain item, vanilla elytra behaviour through the
+# elytra template's `minecraft:glider`; durability 648, epic, repaired with HDPE sheets, worn with upstream's
+# `mekanism:hdpe_elytra` equipment asset (wings layer, copied by import_upstream.py).
+item('hdpe_elytra', 'minecraft:elytra', stack=1, rarity='epic', components={
+    'minecraft:max_damage': 648,
+    'minecraft:equippable': {'slot': 'chest', 'equip_sound': 'minecraft:item.armor.equip_elytra',
+                             'asset_id': f'{NS}:hdpe_elytra', 'damage_on_hurt': False},
+    'minecraft:repairable': {'items': f'{NS}:hdpe_sheet'}})
 # Sawdust: the Precision Sawmill's secondary output from logs (`#c:dusts/wood`).
 item('sawdust')
 block('block_bio_fuel', 'minecraft:hay_block', 0.5, 0.5, requires_tool=False, sounds='minecraft:grass_block')

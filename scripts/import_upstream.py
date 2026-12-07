@@ -472,6 +472,9 @@ def main(up):
     copy_asset(NS, 'equipment/hazmat.json')
     for layer in ('humanoid', 'humanoid_baby', 'humanoid_leggings'):
         copy_asset(NS, f'textures/entity/equipment/{layer}/hazmat.png')
+    # HDPE-Reinforced Elytra (session w3-hdpe-plastic): its `wings` equipment asset and texture.
+    copy_asset(NS, 'equipment/hdpe_elytra.json')
+    copy_asset(NS, 'textures/entity/equipment/wings/hdpe_elytra.png')
     for lang in ('en_us', 'de_de'):
         src = find(NS, f'lang/{lang}.json')
         dst = ns_dir / f'assets/{NS}/lang/{lang}.json'
