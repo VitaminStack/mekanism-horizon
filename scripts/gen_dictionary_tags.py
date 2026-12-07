@@ -2,13 +2,14 @@
 
 Horizon offers no call that lists the tags of a block or item, only a membership test per
 tag (`block_name_in_tag`, `server_item_in_tag`). The Dictionary therefore tests this list.
-Writes `native/mekanism_native/api/src/dictionary_tags.rs`. Run after `import_upstream.py`:
+Writes `native/mekanism_native/src/dictionary_tags.rs`. Run after `import_upstream.py`:
 `python scripts/gen_dictionary_tags.py`.
 """
 from pathlib import Path
+from package_layout import NATIVE
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / 'native/mekanism_native/api/src/dictionary_tags.rs'
+OUT = NATIVE / 'src/dictionary_tags.rs'
 # Vanilla tags players know; the content mods only define their own and the convention tags.
 VANILLA = {
     'block': ['minecraft:logs', 'minecraft:planks', 'minecraft:leaves', 'minecraft:sand', 'minecraft:dirt',

@@ -1,5 +1,5 @@
 """Generate the native mod's fluid and chemical table (M06) from a Mekanism 26.3 checkout:
-`native/mekanism_native/api/src/chemicals_table.rs`.
+`native/mekanism_native/src/chemicals_table.rs`.
 
 Sources (upstream, pinned commit in TODO.md):
 - fluids: `MekanismFluids` (registration order; tint from the matching chemical for liquid
@@ -19,9 +19,10 @@ from pathlib import Path
 import json
 import re
 import sys
+from package_layout import NATIVE
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / 'native/mekanism_native/api/src/chemicals_table.rs'
+OUT = NATIVE / 'src/chemicals_table.rs'
 
 def pigment_rgb(up):
     """Pigment colour by registry prefix (`blue`, `dark_red`), from Mekanism's `EnumColor`."""

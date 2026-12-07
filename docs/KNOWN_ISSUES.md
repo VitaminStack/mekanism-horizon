@@ -84,7 +84,6 @@ See [ADDITIONS.md](ADDITIONS.md). In short:
 - **Obsidian TNT** explodes like vanilla TNT (radius 4 instead of 12, fixed fuse time). A custom entity/explosion is missing. Not a Horizon limit: native code can summon primed TNT with `fuse` and `explosion_power` ([HORIZON_REQUESTS.md](HORIZON_REQUESTS.md), request 6).
 - **Plastic Road** has no speed boost. **Glow/Transparent** have no emissive/CTM and no face culling.
 - **No lava fluid logging** for fences, slabs and Obsidian TNT.
-- **Missing recipes:** base Plastic recipe and Glow Panels (need `hdpe_sheet`, M06 chemistry), Pigment Mixer crafting (`hdpe_rod`).
 - **Not built:** baby mobs, balloons, walkie-talkies, spawn eggs (entities and networking are missing in Horizon content).
 - Open in-game: crafting in the grid, Slick recipe in the Enrichment Chamber, Slick friction, inventory items, restart/chunk unload.
 
@@ -99,7 +98,7 @@ Missing blocks and items per mod: [PARITY.md](PARITY.md). In short (Mekanism Cor
 - **Systems:** radiation (Hazmat, Geiger Counter, Dosimeter, Radioactive Waste Barrel), modules (MekaSuit, Meka-Tool, Modification Station), QIO (Drive Array, Drives, Dashboard, Importer, Exporter, Redstone Adapter, Portable Dashboard).
 - **Multiblocks:** Thermal Evaporation Plant (only validator rules), Thermoelectric Boiler (casing, valve, Superheating Element, Pressure Disperser), SPS (casing, port, Supercharged Coil). Industrial Turbine and Fission/Fusion Reactor (Generators) are registered, but have no forming and no logic.
 - **Machines:** Antiprotonic Nucleosynthesizer, Laser, Laser Amplifier, Laser Tractor Beam, Logistical Sorter, Industrial Alarm, Resistive Heater, Fuelwood Heater, Dimensional Stabilizer, Cardboard Box, Robit.
-- **Items:** Configuration Card, Network Reader, HDPE pellet chain (`hdpe_sheet`, `hdpe_rod`, `hdpe_stick`), Polonium/Plutonium/Antimatter pellets, Yellow Cake Uranium, Reprocessed Fissile Fragment, Dirty Netherite Scrap.
+- **Items:** Configuration Card, Network Reader, Polonium/Plutonium/Antimatter pellets, Yellow Cake Uranium, Reprocessed Fissile Fragment, Dirty Netherite Scrap.
 - **Horizon limit:** Formulaic Assemblicator behavior (no vanilla crafting recipes), Chargepad, mod fluid buckets/blocks. Entities (Additions balloons, baby mobs, walkie-talkie; Robit) are mostly not a Horizon limit since the check of 07.12.2026, only not built ([HORIZON_REQUESTS.md](HORIZON_REQUESTS.md), request 5).
 
 Current status: [TODO.md](../TODO.md).
@@ -112,7 +111,7 @@ Open a GitHub issue with the Horizon build (commit/nightly), native build name, 
 
 Details and feasibility per item: [ITEM_HOOKS.md](ITEM_HOOKS.md).
 
-- **Not registered**: Hazmat, MekaSuit, Meka-Tool, Geiger Counter, Dosimeter, Network Reader, Portable QIO Dashboard, HDPE Elytra. A craftable item without a function would be fake. Reasons: missing systems (radiation, modules, QIO), missing `hdpe_sheet`. The Crafting Formula is registered but has no function (Formulaic Assemblicator blocker).
+- **Not registered**: Hazmat, MekaSuit, Meka-Tool, Geiger Counter, Dosimeter, Network Reader, Portable QIO Dashboard. A craftable item without a function would be fake. Reasons: missing systems (radiation, modules, QIO). The HDPE-Reinforced Elytra is registered since Wave 3 (plain elytra, [sessions/w3-hdpe-plastic.md](sessions/w3-hdpe-plastic.md)). The Crafting Formula is registered but has no function (Formulaic Assemblicator blocker).
 - **Wave 1 gear** ([sessions/m11-gear.md](sessions/m11-gear.md)): Flamethrower, Free Runners and Scuba are accepted in game. The Flamethrower is a hitscan cone instead of a flame entity, Heat mode acts like Combat. Jetpack, Armored Jetpack and Armored Free Runners are built but not accepted in game. No armor model on the body, no key binding for modes (sneak + right-click instead), the Scuba Tank is on by default.
 - **Electric Bow**: built, but does not shoot yet. Earlier noted as blocked; since the check of 07.12.2026 not a Horizon limit: `use_duration`/`use_animation`, `release_using` and `Host::summon` of an arrow are in the trait ([HORIZON_REQUESTS.md](HORIZON_REQUESTS.md), request 4).
 - **Atomic Disassembler**: only the modes Normal and Vein Mining (sneak plus right-click). Slow, Fast and Off are missing. The mining speed is a fixed component. Energy only charges through Horizon's cubes and tablet logic, with no charging slot in the item. Without energy it mines nothing.
