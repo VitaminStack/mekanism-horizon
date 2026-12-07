@@ -47,7 +47,8 @@ pub const MIN_DAMAGE_TEMPERATURE: f64 = 1_200.0;
 pub const MAX_DAMAGE_TEMPERATURE: f64 = 1_800.0;
 /// `FissionReactorMultiblockData.java:83`: 100 % damage.
 pub const MAX_DAMAGE: f64 = 100.0;
-/// `FissionReactorMultiblockData.java:85`: chance per block that the meltdown explodes there.
+/// `FissionReactorMultiblockData.java:85`: the meltdown explodes with probability
+/// heat x this, rolled on 1 in 10 ticks (`src/main/java/mekanism/common/lib/radiation/Meltdown.java:83`).
 pub const EXPLOSION_CHANCE: f64 = 1.0 / 512_000.0;
 
 /// `GeneratorsConfig.java:162` `energyPerFissionFuel`: heat per mB of fuel burned.
@@ -426,12 +427,16 @@ impl Reactor {
     }
 
     /// `meltdownHappened` (`FissionReactorMultiblockData.java:365-398`), once the
-    /// meltdown's explosion went off. Returns the radiation to release at the
-    /// structure's center (if global radiation is on): only the waste counts, as
-    /// fissile fuel, water and sodium are not radioactive.
-    pub fn meltdown_happened(&mut self) -> f64 {
-        let radiation = self.waste_radioactivity() * MELTDOWN_RADIATION_MULTIPLIER;
-        self.waste = 0;
+    /// meltdown's explosion went off. With global radiation on, the waste tank is
+    /// emptied and its radiation returned, to release at the structure's center
+    /// (only the waste counts: fissile fuel, water and sodium are not radioactive);
+    /// with it off, the waste stays.
+    pub fn meltdown_happened(&mut self, radiation_enabled: bool) -> f64 {
+        let mut radiation = 0.0;
+        if radiation_enabled {
+            radiation = self.waste_radioactivity() * MELTDOWN_RADIATION_MULTIPLIER;
+            self.waste = 0;
+        }
         self.heated = 0;
         self.active = false;
         self.damage = POST_MELTDOWN_DAMAGE;
@@ -838,11 +843,15 @@ mod tests {
         r.partial_waste = 0.5;
         r.heated = 50;
         r.set_active(true);
-        let radiation = r.meltdown_happened();
+        let mut off = r;
+        let radiation = r.meltdown_happened(true);
         assert!((radiation - 0.01 * 1_000.5 * 50.0).abs() < 1e-9);
         assert_eq!((r.waste, r.heated, r.active), (0, 0, false));
         assert_eq!(r.damage, 75.0);
         assert_eq!(r.temperature(), 300.0);
+        // Radiation off: the waste stays, the rest resets the same.
+        assert_eq!(off.meltdown_happened(false), 0.0);
+        assert_eq!((off.waste, off.heated, off.partial_waste, off.damage), (1_000, 0, 0.0, 75.0));
     }
 
     #[test]

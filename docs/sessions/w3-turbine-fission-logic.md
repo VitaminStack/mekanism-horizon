@@ -38,10 +38,10 @@ Upstream checkout: `upstream/mekanism-26.3` (commit `5ec01ae`). `G/` = `src/gene
 | `lowerVolume` = length x width x rotors | `TurbineValidator.java:200` |
 | Dispersers = (l - 2)(w - 2) - 1 | `G/content/turbine/TurbineMultiblockData.java:245` |
 | Steam capacity = lowerVolume x 64,000 mB | `TurbineMultiblockData.java:249`, `G/config/GeneratorsConfig.java:153` |
-| Energy capacity = volume x 100 J | `TurbineMultiblockData.java:260`, `GeneratorsConfig.java:149` |
+| Energy capacity = volume x 100 FE (`docs/ENERGY-UNITS.md`: 26.3 counts FE) | `TurbineMultiblockData.java:260`, `GeneratorsConfig.java:149` |
 | Vent tank and water output = condensers x 64,000 mB | `TurbineMultiblockData.java:106,286`, `GeneratorsConfig.java:147` |
 | Max flow = min(lowerVolume x dispersers x 1,280, vents x 32,000) | `TurbineMultiblockData.java:206-209`, `GeneratorsConfig.java:143,145` |
-| Energy multiplier = 5 / 28 x min(blades, coils x 4) / 100 J per mB | `TurbineMultiblockData.java:211-215`, `GeneratorsConfig.java:141,155,157`, `TurbineValidator.java:37` |
+| Energy multiplier = 5 / 28 x min(blades, coils x 4) / 100 FE per mB | `TurbineMultiblockData.java:211-215`, `GeneratorsConfig.java:141,155,157`, `TurbineValidator.java:37` |
 | Tick: proportion = stored / capacity, rate = min(needed / multiplier, min(stored, maxFlow)) x proportion; energy = (int)(multiplier x rate), flow = (int) rate; water = min(flow, water output) | `TurbineMultiblockData.java:135-172` |
 | Full vent tank: nothing commits (no energy, no steam used), but the flow is still reported | `TurbineMultiblockData.java:155-168` |
 | Dump: Dumping removes clamp(lastInput x 2, stored / 50, stored); Dumping Excess removes min(stored - 85 % of capacity, that amount) | `TurbineMultiblockData.java:179-181,197-199`, `src/main/java/mekanism/common/util/ChemicalUtils.java:80-103`, `src/main/java/mekanism/common/config/GeneralConfig.java:174` |
@@ -66,7 +66,7 @@ Upstream checkout: `upstream/mekanism-26.3` (commit `5ec01ae`). `G/` = `src/gene
 | Environment: t = (T - ambient) / (10,000 + 10,000 + 10), heat -= t x capacity | `FissionReactorMultiblockData.java:76-77,278-283`, `HeatAPI.AIR_INVERSE_COEFFICIENT` |
 | Damage above 1,200 K: += min(T, 1,800) / 12,000 per tick; below: -= (1,200 - T) / 120,000, not below 0; not capped at 100 | `FissionReactorMultiblockData.java:81-83,325-357` |
 | Meltdown when damage >= 100 and T >= 1,200 K with chance damage / 100 x 0.001 per tick; force-disable instead if meltdowns are off; lifted when damage < 100 and T < 1,200 K | `FissionReactorMultiblockData.java:336-353`, `GeneratorsConfig.java:183,187` |
-| Meltdown: radius 8, explosion chance 1 / 512,000 per block; afterwards waste x 0.01 x 50 radiation, damage 75, inactive, heat back to ambient | `FissionReactorMultiblockData.java:85,359-398`, `GeneratorsConfig.java:185,189,191` |
+| Meltdown: radius 8, explodes with probability heat x 1 / 512,000 on 1 in 10 ticks; afterwards (radiation on) waste x 0.01 x 50 radiation and the waste tank emptied; always damage 75, inactive, heated coolant gone, heat back to ambient | `FissionReactorMultiblockData.java:85,359-398`, `src/main/java/mekanism/common/lib/radiation/Meltdown.java:83`, `GeneratorsConfig.java:185,189,191` |
 | Logic adapter: temperature >= 1,200 K, waste >= 90 % of capacity, damage >= 100, fuel empty | `G/tile/fission/TileEntityFissionReactorLogicAdapter.java:108-141`, `GeneratorsConfig.java:179` |
 | Hot zone dose = burn rate + waste radioactivity / 3,600 | `FissionReactorMultiblockData.java:529-544` |
 

@@ -30,8 +30,9 @@ pub const COIL: &str = "mekanismgenerators:electromagnetic_coil";
 pub const CONDENSER: &str = "mekanismgenerators:saturating_condenser";
 pub const DISPERSER: &str = "mekanism:pressure_disperser";
 /// Structural blocks that may sit on a face (`IStructuralMultiblock.canInterface`):
-/// structural glass refuses only reactors (`TileEntityStructuralGlass.java:29`),
-/// reactor glass accepts all (`TileEntityReactorGlass.java:16`).
+/// structural glass refuses only reactors
+/// (`src/main/java/mekanism/common/tile/multiblock/TileEntityStructuralGlass.java:29`),
+/// reactor glass accepts all (`tile/TileEntityReactorGlass.java:16`).
 pub const GLASS: [&str; 2] = ["mekanism:structural_glass", "mekanismgenerators:reactor_glass"];
 
 /// The rules `multiblock::validate` checks. Its `min` is one number for all
@@ -55,7 +56,7 @@ pub const VENT_FLOW: f64 = 32_000.0;
 pub const DISPERSER_FLOW: f64 = 1_280.0;
 /// `GeneratorsConfig.java:147` `condenserRate`: 64 B/t of water per condenser.
 pub const CONDENSER_RATE: i64 = 64_000;
-/// `GeneratorsConfig.java:149` `energyCapacityPerVolume` (Joules per block of volume).
+/// `GeneratorsConfig.java:149` `energyCapacityPerVolume` (FE per block of volume, `docs/ENERGY-UNITS.md`).
 pub const ENERGY_PER_VOLUME: i64 = 100;
 /// `GeneratorsConfig.java:153` `chemicalPerTank`: 64 B of steam per block of lower volume.
 pub const STEAM_PER_VOLUME: i64 = 64_000;
@@ -140,7 +141,7 @@ impl Layout {
         rate.min(self.vents.len() as f64 * VENT_FLOW)
     }
 
-    /// `getEnergyMultiplier` (`TurbineMultiblockData.java:211-215`): Joules per mB of steam.
+    /// `getEnergyMultiplier` (`TurbineMultiblockData.java:211-215`): FE per mB of steam.
     pub fn energy_multiplier(&self) -> f64 {
         let base = (ENERGY_PER_STEAM / MAX_BLADES) * self.blades.min(self.coils * BLADES_PER_COIL) as f64;
         base / STEAM_DIVISOR
@@ -151,7 +152,7 @@ impl Layout {
         self.max_flow_rate() as i32
     }
 
-    /// `getMaxProduction` (`TurbineMultiblockData.java:275`): Joules per tick.
+    /// `getMaxProduction` (`TurbineMultiblockData.java:275`): FE per tick.
     pub fn max_production(&self) -> i32 {
         (self.energy_multiplier() * self.max_flow_rate()) as i32
     }
@@ -348,7 +349,7 @@ pub struct Turbine {
     pub steam: i64,
     /// Condensed water in the vent tank (mB).
     pub water: i64,
-    /// Joules.
+    /// FE (Mekanism 26.3 counts FE natively, `docs/ENERGY-UNITS.md`).
     pub energy: i64,
     pub dump: DumpMode,
     /// Steam put in since the last tick (`SteamInput` journal).
@@ -395,7 +396,7 @@ pub struct Tick {
     pub flow: i32,
     /// `flowRate`: share of the maximum flow, the rotor's rotation (0..=1).
     pub flow_rate: f64,
-    /// Joules added.
+    /// FE added.
     pub generated: i64,
     /// Water added to the vent tank (mB).
     pub water: i64,
