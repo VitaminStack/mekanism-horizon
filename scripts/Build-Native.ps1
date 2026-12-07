@@ -46,7 +46,7 @@ function Remove-OldNativeVersions {
 }
 
 if ($CleanupOnly) { Remove-OldNativeVersions; return }
-$NativeDir = (& python (Join-Path $Root 'scriptsssemble_mekanism.py'))
+$NativeDir = (& python (Join-Path $Root 'scripts\assemble_mekanism.py'))
 if ($LASTEXITCODE -ne 0) { throw 'Assembling the mekanism package failed.' }
 $NativeDir = $NativeDir.Trim()
 if (-not (Test-Path -LiteralPath (Join-Path $NativeDir 'horizon-mod.toml'))) {
@@ -60,7 +60,7 @@ if (-not $Confirmed) {
     $Confirm = Read-Host 'Source code reviewed? Type BUILD to continue'
     if ($Confirm -cne 'BUILD') { throw 'Build cancelled.' }
 }
-& $Launcher native-build $NativeDir --trust-native-code
+& $Launcher native-build $NativeDir --instance horizon --trust-native-code
 if ($LASTEXITCODE -ne 0) { throw 'Horizon native build failed.' }
 Remove-OldNativeVersions
 Write-Host 'Native companion built. Restart Horizon through the launcher.' -ForegroundColor Green

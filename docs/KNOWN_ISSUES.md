@@ -6,13 +6,14 @@ As of 30.11.2026 (after the wave 1 acceptance of 18.11.2026), version 0.2.0 (con
 
 - **Prototype.** Use it only in test worlds. Save migrations and ID stability between versions are not guaranteed (M13 open).
 - **Native mod required.** Machines, generators, energy and tanks only work with the native mod ([INSTALL.md](INSTALL.md)). It runs without a sandbox, with user permissions.
-- **Horizon pin.** Tested only with `fdc87ae`. Newer builds can change the hook API.
+- **Horizon pin.** Pinned to `8a268c6` (mod API `horizon-mod-api`) since 0.3.0: ported, compiles, **not yet tested in game**; it needs a Nightly of that commit in the launcher. In-game tests so far were with `fdc87ae`. Porting risks: [sessions/w3-pin-move.md](sessions/w3-pin-move.md).
+- **One native package.** Since 0.3.0 `mekanism` (with the generators) is one native package in `horizon-native-mods/`; the old content packages `mekanism.hmod` and `mekanismgenerators.hmod` must leave `horizon-mods/` (`Build-Content.ps1` removes them).
 - **No configuration.** Values (tiers, energy use, material values, TNT radius) are fixed Mekanism defaults. Horizon content has no config.
 - **Multiplayer, mod interop (AE2 and others), performance** with many machines, and shader compatibility are not systematically tested.
 - **Transport without networks.** Universal Cables, pipes, tubes, conductors and Logistical Transporters exist, but each block has its own buffer and evens out with its neighbors per tick; there is no shared network (details below). The Logistical Sorter is missing.
 - **Mekanism energy only.** Cables and machines reach only Mekanism blocks: Horizon gives mods no energy access to foreign blocks.
 - **Missing mod fluid buckets.** Horizon has no buckets and no world blocks for mod fluids (22 bucket items and 22 fluid blocks of Mekanism and Generators are missing). Only tanks store them.
-- **Native tests do not run with `cargo test`.** The crate `native/mekanism_native/api` depends on Horizon's client and cannot be built without the launcher toolchain. CI only checks content validation and `logic/energy`.
+- **Native tests do not run with `cargo test`.** The crate `native/mekanism_native` depends on Horizon's mod API SDK and is built only by the launcher (a local type check needs the SDK source, see the session doc). CI only checks content validation and `logic/energy`.
 - **Line-ending warnings** (`LF will be replaced by CRLF`) on `git add` under Windows are harmless.
 - **Inconsistent upstream reference.** TODO and `docs/CHEMISTRY.md` name Mekanism commit `31bb4906`. `docs/TESTLOG.md` names `330b7b4d`. `docs/PARITY.md` was regenerated on 30.11.2026 against `ae01d09` (branch `26.3`; compared with the previous parity base `d476f78` only lang keys changed). Unify them at the next upstream comparison.
 

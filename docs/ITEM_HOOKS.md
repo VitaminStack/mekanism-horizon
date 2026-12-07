@@ -1,6 +1,6 @@
 # Item Hooks and Gear (M11)
 
-Check of Horizon's item hooks against the pin `fdc87ae` (native hooks API 411) and the feasibility of each M11 item. Sources: `native-hooks.json` and `docs/native-mods.md` of the Horizon checkout, and the generated `Hooks` trait (`mod_api_generated.rs`). Implementation: `native/mekanism_native/api/src/items.rs` (hooks) and `gear.rs` (rules and numbers, without Horizon types, tests in `logic/energy`).
+Check of Horizon's item hooks against the pin `fdc87ae` (native hooks API 411) and the feasibility of each M11 item. Sources: `native-hooks.json` and `docs/native-mods.md` of the Horizon checkout, and the generated `Hooks` trait (`mod_api_generated.rs`). Implementation: `native/mekanism_native/src/items.rs` (hooks) and `gear.rs` (rules and numbers, without Horizon types, tests in `logic/energy`).
 
 > Correction to [TOOLS.md](TOOLS.md): it says Horizon has no `use_on` hook. That is true for the content path, not for the native mod: `use_item_on` (API 13) listens for a right-click with an item on a block that the block let through. The Paxel shovel action is therefore feasible natively (not built yet).
 

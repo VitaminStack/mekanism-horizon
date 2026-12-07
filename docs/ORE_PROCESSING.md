@@ -1,7 +1,7 @@
 # Ore processing (M06)
 
 The chain of Mekanism's 5x processing as it runs here. The amount and time of the machines are in
-`native/mekanism_native/api/src/machine.rs` (values from Mekanism 26.3), the recipes in
+`native/mekanism_native/src/machine.rs` (values from Mekanism 26.3), the recipes in
 `content/mekanism/data/mekanism/recipe/processing/<metal>/`.
 
 ## Chain (iron, 1 ore)
