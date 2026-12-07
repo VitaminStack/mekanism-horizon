@@ -1,18 +1,18 @@
 # Requests for the Horizon API
 
-Drafts for issues or pull requests in Horizon, for the parts of Mekanism that the native hook API cannot express. Base: Horizon `fdc87ae` (nightly 2026-11-08, native hooks API 411), the version this port is pinned to. The findings first came from this repository's notes (paths in each section); the check of 2026-12-07 (below) compared them with the Horizon source itself.
+Drafts for issues or pull requests in Horizon, for the parts of Mekanism that the native hook API cannot express. Base: Horizon `fdc87ae` (nightly 2026-11-08, native hooks API 411), the version this port is pinned to. The findings first came from this repository's notes (paths in each section); the checks of 2026-12-07 (below) compared them with the Horizon source itself, at the pinned commit and at HEAD.
 
 Order: by how much of Mekanism one change unlocks.
 
-| # | Request | Unlocks | Workaround now | Status (2026-12-07) |
-|---|---|---|---|---|
-| 1 | Vanilla recipes for native mods | Energized Smelter and Smelting Factories with all furnace recipes, Formulaic Assemblicator, Crafting Formula | Furnace recipes copied as `mekanism:smelting` (`scripts/gen_smelting.py`), without other mods' recipes | **still missing** |
-| 2 | Sides per block entity, position in the container hooks | Side configuration of all machines, Configurator modes, Rotary Condensentrator input/output by mode, Chemical Washer input check, Gas-Burning Generator front | none | **still missing** |
-| 3 | Mod fluids (fluid, world block, bucket) | 22 buckets and 22 fluid blocks of Mekanism and Generators, Fluidic Plenisher with Mekanism fluids | fluids only in tanks | **still missing** |
-| 4 | Projectiles from mod items | Electric Bow | none (a hitscan shot would not be a bow) | **not needed**: possible with today's API |
-| 5 | Native entities | Robit, Balloons, baby mobs, spawn eggs, walkie-talkie network | none | **mostly not needed**: only to check again once an entity is built |
-| 6 | Explosion strength | Obsidian TNT radius 12 and fuse time | vanilla TNT behavior | **not needed**: possible with today's API |
-| 7 | Saved data per entity, block breaks without a player | Radiation doses of mobs, radiation from blocks broken by explosions or pistons | only players carry a dose; only player breaks let radiation out | **narrowed**: only the block entity's last NBT on removal is missing |
+| # | Request | Unlocks | Workaround now | Status at `fdc87ae` (pinned) | Status at HEAD `8a268c6` |
+|---|---|---|---|---|---|
+| 1 | Vanilla recipes for native mods | Energized Smelter and Smelting Factories with all furnace recipes, Formulaic Assemblicator, Crafting Formula | Furnace recipes copied as `mekanism:smelting` (`scripts/gen_smelting.py`), without other mods' recipes | **still missing** | solved: `recipes_of_type("minecraft:smelting")` |
+| 2 | Sides per block entity, position in the container hooks | Side configuration of all machines, Configurator modes, Rotary Condensentrator input/output by mode, Chemical Washer input check, Gas-Burning Generator front | none | **still missing** | solved: capabilities per `BlockSide` |
+| 3 | Mod fluids (fluid, world block, bucket) | 22 buckets and 22 fluid blocks of Mekanism and Generators, Fluidic Plenisher with Mekanism fluids | fluids only in tanks | **still missing** | solved: content `fluid/` with `world` |
+| 4 | Projectiles from mod items | Electric Bow | none (a hitscan shot would not be a bow) | **not needed**: possible with today's API | - |
+| 5 | Native entities | Robit, Balloons, baby mobs, spawn eggs, walkie-talkie network | none | **mostly not needed**: only to check again once an entity is built | - |
+| 6 | Explosion strength | Obsidian TNT radius 12 and fuse time | vanilla TNT behavior | **not needed**: possible with today's API | - |
+| 7 | Saved data per entity, block breaks without a player | Radiation doses of mobs, radiation from blocks broken by explosions or pistons | only players carry a dose; only player breaks let radiation out | **narrowed**: only the block entity's last NBT on removal is missing | solved: hook `pre_remove_side_effects` |
 
 ## Check against the Horizon source (2026-12-07)
 
@@ -20,7 +20,18 @@ Checked: the Horizon source at `fdc87ae` and at `99bd965` (API 413, 2026-11-08) 
 
 `99bd965` adds only `native_force_chunk` (API 412) and `native_force_chunk_in` (API 413) over `fdc87ae`. Neither changes a request; they matter for the Anchor Upgrade and the Dimensional Stabilizer.
 
-**Not checked, blocks sending:** Horizon after `99bd965`. On 2026-12-07 every repository of the `horizon-rust` organisation answered 404 when opened (`git ls-remote`, `api.github.com/repos/horizon-rust/horizon`), although the organisation's repository list shows them as public and `horizon` as pushed on 2026-12-06. So neither the newest source nor existing issues could be read, and no issue can be filed there now. Before sending: get access again (or a newer nightly through the launcher), repeat this check for requests 1, 2, 3 and 7, search the existing issues for duplicates, and read the repository's contribution rules.
+**Horizon moved to GitLab.** On 2026-12-07 every repository of the `horizon-rust` organisation on GitHub answered 404; the source is now at [gitlab.com/horizon-rust/horizon](https://gitlab.com/horizon-rust/horizon), which also has the pinned commit `fdc87ae`. `native/mekanism_native/api/Cargo.toml` still names the GitHub URL: a machine without the Cargo cache cannot fetch it.
+
+## Check against Horizon HEAD (2026-12-07)
+
+Checked: [`8a268c6`](https://gitlab.com/horizon-rust/horizon/-/commit/8a268c679fad8e56e22221e895bdf254aba19bc3) (2026-12-07), shallow clone in `upstream/horizon` (not committed). **Result: every request is covered by Horizon itself; nothing needs to be sent.** What blocks the port is no longer the API, but that this mod is pinned to `fdc87ae`: the mod API was reorganised since then (crates `horizon-mod-api` and `horizon-mod-vocab`, host areas, capabilities), so moving the pin means porting `native/mekanism_native` to the new API.
+
+- **1** solved. `RecipesHost::recipes_of_type` (`crates/horizon-mod-vocab/src/host/recipes.rs`) answers vanilla's types and mods' alike, typed (`Recipe`: ingredients, results, cooking time, experience); the daily test `recipes_of_type_answers_vanilla_types_from_the_live_table` (`native_world_read.rs`) reads `minecraft:smelting` and `minecraft:crafting`. `LevelRef::recipe_for` matches crafting recipes.
+- **2** solved. Capabilities (`crates/horizon-mod-vocab/src/item/capability.rs`, NeoForge's `RegisterCapabilitiesEvent`): a mod registers providers for its block entity type, asked with a `BlockSide` (level, position, side), so each block entity answers per side from its own data. Built in `horizon:items` (`ITEMS`), and mods' own keys (`mymod:chemicals`).
+- **3** solved. Content `fluid/<id>.json` with `"world": {}` adds the source/flowing block (a copy of water's simulation) and the bucket `<id>_bucket` (`docs/modding/src/how-to/content-mods.md`).
+- **7** solved. Hook `pre_remove_side_effects` (`crates/horizon-mod-vocab/src/hooks/pre_remove_side_effects.rs`): `BlockEntity.preRemoveSideEffects` of a mod block entity for any removal on the server, while the block entity and its attachments are still readable.
+
+Requests 4 to 6 were already possible at `fdc87ae` (below).
 
 Per request:
 - **1** still missing. `Host::recipes_of_type` returns only `recipes().custom` (`native_hooks.rs:11288-11293`); `custom_type` (`crafting.rs:1332`) keeps out every `minecraft:` type. `native_datapack_sync` (API 120) does not help: the synced recipes go through the same loader (`Recipes::from_sources`, `native_recipes.rs:436-441`), so `minecraft:smelting` lands in `cooking` again, not in `custom`. `recipes` is on the "not in the trait yet" list.
