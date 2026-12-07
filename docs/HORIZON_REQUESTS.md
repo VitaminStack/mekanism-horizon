@@ -1,18 +1,35 @@
 # Requests for the Horizon API
 
-Drafts for issues or pull requests in Horizon, for the parts of Mekanism that the native hook API cannot express. Base: Horizon `fdc87ae` (nightly 2026-11-08, native hooks API 411), the version this port is pinned to. Every finding below comes from this repository's notes (paths in each section). The Horizon source after `fdc87ae` was **not** checked: a newer build may already offer some of this. Check that before sending a request.
+Drafts for issues or pull requests in Horizon, for the parts of Mekanism that the native hook API cannot express. Base: Horizon `fdc87ae` (nightly 2026-11-08, native hooks API 411), the version this port is pinned to. The findings first came from this repository's notes (paths in each section); the check of 2026-12-07 (below) compared them with the Horizon source itself.
 
 Order: by how much of Mekanism one change unlocks.
 
-| # | Request | Unlocks | Workaround now |
-|---|---|---|---|
-| 1 | Vanilla recipes for native mods | Energized Smelter and Smelting Factories with all furnace recipes, Formulaic Assemblicator, Crafting Formula | Furnace recipes copied as `mekanism:smelting` (`scripts/gen_smelting.py`), without other mods' recipes |
-| 2 | Sides per block entity, position in the container hooks | Side configuration of all machines, Configurator modes, Rotary Condensentrator input/output by mode, Chemical Washer input check, Gas-Burning Generator front | none |
-| 3 | Mod fluids (fluid, world block, bucket) | 22 buckets and 22 fluid blocks of Mekanism and Generators, Fluidic Plenisher with Mekanism fluids | fluids only in tanks |
-| 4 | Projectiles from mod items | Electric Bow | none (a hitscan shot would not be a bow) |
-| 5 | Native entities | Robit, Balloons, baby mobs, spawn eggs, walkie-talkie network | none |
-| 6 | Explosion strength | Obsidian TNT radius 12 and fuse time | vanilla TNT behavior |
-| 7 | Saved data per entity, block breaks without a player | Radiation doses of mobs, radiation from blocks broken by explosions or pistons | only players carry a dose; only player breaks let radiation out |
+| # | Request | Unlocks | Workaround now | Status (2026-12-07) |
+|---|---|---|---|---|
+| 1 | Vanilla recipes for native mods | Energized Smelter and Smelting Factories with all furnace recipes, Formulaic Assemblicator, Crafting Formula | Furnace recipes copied as `mekanism:smelting` (`scripts/gen_smelting.py`), without other mods' recipes | **still missing** |
+| 2 | Sides per block entity, position in the container hooks | Side configuration of all machines, Configurator modes, Rotary Condensentrator input/output by mode, Chemical Washer input check, Gas-Burning Generator front | none | **still missing** |
+| 3 | Mod fluids (fluid, world block, bucket) | 22 buckets and 22 fluid blocks of Mekanism and Generators, Fluidic Plenisher with Mekanism fluids | fluids only in tanks | **still missing** |
+| 4 | Projectiles from mod items | Electric Bow | none (a hitscan shot would not be a bow) | **not needed**: possible with today's API |
+| 5 | Native entities | Robit, Balloons, baby mobs, spawn eggs, walkie-talkie network | none | **mostly not needed**: only to check again once an entity is built |
+| 6 | Explosion strength | Obsidian TNT radius 12 and fuse time | vanilla TNT behavior | **not needed**: possible with today's API |
+| 7 | Saved data per entity, block breaks without a player | Radiation doses of mobs, radiation from blocks broken by explosions or pistons | only players carry a dose; only player breaks let radiation out | **narrowed**: only the block entity's last NBT on removal is missing |
+
+## Check against the Horizon source (2026-12-07)
+
+Checked: the Horizon source at `fdc87ae` and at `99bd965` (API 413, 2026-11-08) from the local Cargo checkout (`~/.cargo/git/checkouts/horizon-*`), and the trait this mod is built against: `native/mekanism_native/api/target/debug/build/horizon-client-*/out/mod_api_generated.rs` (hooks) and `mod_api_generated_host.rs` (`Host` methods). A helper counts as usable only if it is in that generated trait; `docs/native-mods.md` also lists helpers that are "not in the trait yet" (for example `explode`, `spawn_mob`, `recipes`).
+
+`99bd965` adds only `native_force_chunk` (API 412) and `native_force_chunk_in` (API 413) over `fdc87ae`. Neither changes a request; they matter for the Anchor Upgrade and the Dimensional Stabilizer.
+
+**Not checked, blocks sending:** Horizon after `99bd965`. On 2026-12-07 every repository of the `horizon-rust` organisation answered 404 when opened (`git ls-remote`, `api.github.com/repos/horizon-rust/horizon`), although the organisation's repository list shows them as public and `horizon` as pushed on 2026-12-06. So neither the newest source nor existing issues could be read, and no issue can be filed there now. Before sending: get access again (or a newer nightly through the launcher), repeat this check for requests 1, 2, 3 and 7, search the existing issues for duplicates, and read the repository's contribution rules.
+
+Per request:
+- **1** still missing. `Host::recipes_of_type` returns only `recipes().custom` (`native_hooks.rs:11288-11293`); `custom_type` (`crafting.rs:1332`) keeps out every `minecraft:` type. `native_datapack_sync` (API 120) does not help: the synced recipes go through the same loader (`Recipes::from_sources`, `native_recipes.rs:436-441`), so `minecraft:smelting` lands in `cooking` again, not in `custom`. `recipes` is on the "not in the trait yet" list.
+- **2** still missing. Faces are part of `ModContainer` and of the energy declaration per block type; no hook takes a position or block entity for them.
+- **3** still missing. `docs/native-mods.md` ("A mod's own fluids in tanks") says so itself: no source or flowing blocks of a mod's fluid, no buckets. Items can hold a mod fluid since API 147 (`native_item_fluid_tank`).
+- **4** not needed. In the trait: `use_duration` and `use_animation` (API 90: a mod item is used over time with the bow pose), `on_use_tick` and `release_using` (API 131: "a bow-like item shoots by its charge"), and `Host::summon(dimension, kind, pos, nbt)` (API 59) spawns `minecraft:arrow` with `Motion`, `Owner` and fire in its NBT. The earlier finding ("only `minecraft:bow`") holds only for vanilla's own draw and shot path.
+- **5** mostly not needed. In the trait: `register_goals` (own AI per mob), `mob_submit` and `Host::draw_model` (own model), `interact_entity` (right-click on an entity), `Host::attachments(Holder::Entity(id))` (saved data per entity), `Host::summon`, and `biome_modifier` `add_spawns` in content (`docs/mods.md`). The entity itself is still a content `entity_type` on a vanilla template. Whether that is enough for the Robit (inventory menu, follow and pick-up) shows only once it is built.
+- **6** not needed. `Host::summon("minecraft:tnt", pos, {fuse, explosion_power})`: primed TNT reads `explosion_power` from its NBT (`entity_nbt.rs:2509-2547`). `Host::explode` itself is not in the trait yet.
+- **7** narrowed. Saved data per entity exists (`Host::attachments(Holder::Entity(id))`). `block_changed` (in the trait) hears every `Level.setBlock` with the old and new state, explosions, pistons and `/setblock` included, but gets only a `LevelHost`, not the block entity's NBT. What remains to ask for: the last NBT of a mod block entity when it is removed for any reason.
 
 ## 1. Vanilla recipes for native mods
 

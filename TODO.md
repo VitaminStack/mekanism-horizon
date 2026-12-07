@@ -183,7 +183,7 @@ Hook check and feasibility per item: [docs/ITEM_HOOKS.md](docs/ITEM_HOOKS.md). N
 - [x] Hook audit against `fdc87ae` (API 411): item use, tick in the inventory, energy buffer, item NBT, movement, breathing, keys. Correction: `use_item_on` exists (API 13), see `docs/TOOLS.md`.
 - [x] Atomic Disassembler: energy buffer, mining, no durability, weapon bonus (2,000 FE), sneak mode Normal/Vein, vein mining (tag `atomic_disassembler_ore`, 128 blocks). *(Modes Slow/Fast/Off and speed change per mode missing: mining speed is static.)*
 - [x] Flamethrower. *(Wave 1, accepted in game 18.11.2026: uses hydrogen, kills a pig. Hitscan cone instead of a flame entity; Heat mode acts like Combat.)*
-- [ ] Electric Bow. *(Built in Wave 1. Blocker: Horizon draws and shoots only `minecraft:bow` (hard-coded), and the host API has no call to spawn entities or projectiles.)*
+- [ ] Electric Bow. *(Built in Wave 1. Earlier noted as blocked (Horizon draws and shoots only `minecraft:bow`). Not blocked since the check of 07.12.2026 (`docs/HORIZON_REQUESTS.md`, request 4): `use_duration`/`use_animation`, `release_using` and `Host::summon` of `minecraft:arrow` are in the trait. Shot not built yet.)*
 - [ ] HDPE-Reinforced Elytra: blocker, the recipe needs `mekanism:hdpe_sheet` (M06).
 - [x] Free Runners and Scuba equipment. *(Wave 1, accepted in game 18.11.2026: step height 1.1, back to 0.6 after taking them off; Scuba keeps air at 300 under water while oxygen drops, without the mask air falls; enchantments survive energy use.)*
 - [ ] Jetpack, Armored Jetpack, Armored Free Runners. *(Built in Wave 1 (`docs/sessions/m11-gear.md`), not accepted in game. No armor model on the body.)*
@@ -217,8 +217,8 @@ Comparison with upstream 26.3 (`31bb4906`) in `docs/GENERATORS.md`.
 - [x] Plastic variants: Slick, Glow, Reinforced, Transparent, roads, stairs, slabs, fences, gates in all 18 colors (271 blocks, `content/mekanismadditions`, see `docs/ADDITIONS.md`).
 - [x] Glow Panels and Obsidian TNT (Obsidian TNT explodes like vanilla TNT, see below).
 - [ ] Plastic base recipe and Glow Panel recipe: need `mekanism:hdpe_sheet` (M06); Painting Machine recipes (`mekanism:painting`, recoloring) are imported since M06 group 6, recoloring at the crafting table since Wave 1 (untested in game); plastic and Glow Panels wait for `hdpe_sheet`.
-- [ ] Obsidian TNT with radius 12 and fuse time: blocker, its own entity/explosion needs native code. Plastic Road without speed boost (`stepOn`), no CTM/emissive textures, no lava fluid logging.
-- [ ] Balloons, Walkie-Talkies, baby mobs and spawn eggs: only researched, not built. Horizon content knows `entity_type` (vanilla template + attributes), but no own AI, models, biome spawns, entity interaction or network. Needs native code, see `docs/ADDITIONS.md`.
+- [ ] Obsidian TNT with radius 12 and fuse time: needs native code, not blocked (check of 07.12.2026, `docs/HORIZON_REQUESTS.md` request 6: `Host::summon("minecraft:tnt", pos, {fuse, explosion_power})`), not built. Plastic Road without speed boost (`stepOn`), no CTM/emissive textures, no lava fluid logging.
+- [ ] Balloons, Walkie-Talkies, baby mobs and spawn eggs: only researched, not built. Horizon content knows `entity_type` (vanilla template + attributes), but no own AI, models, biome spawns, entity interaction or network. Needs native code, see `docs/ADDITIONS.md`. Check of 07.12.2026 (`docs/HORIZON_REQUESTS.md`, request 5): the native trait has `register_goals`, `mob_submit` + `draw_model`, `interact_entity`, entity attachments and `summon`, content has `biome_modifier` `add_spawns`; mostly not blocked, not built.
 - [x] `mekanismadditions` namespace, models (pre-colored per color) and assets.
 
 ## M13 - Parity, integration, performance and releases [ongoing]
