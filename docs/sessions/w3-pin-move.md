@@ -111,9 +111,14 @@ shared ones below live in `compat.rs` and `lib.rs` and are listed here only.
   own provider, guarded by a thread-local flag. If Horizon caches or reorders providers, filtering may be
   skipped (a tank would take any fluid) or the lookup may return nothing (pipes stop).
 - **Tank capacity seen by pipes and items.** `compat::fluid_tanks` asks capacity per resource; an empty
-  tank is probed with water. A tank that is not an input reports 0. Readers: `transmitters` (a neighbour
-  with only output tanks is no longer offered fluid; the old plan offered it and the insert was refused),
-  `items` (Gauge Dropper: room 0 instead of a refused insert; same result), `tanks` (first tank only).
+  tank is probed with water. A tank that is not an input reports 0 (the old call may have reported its
+  size). Readers: `transmitters` push plan (a neighbour with only output tanks may now get no offer, where
+  an offer would have been refused anyway; arm connection only checks that tanks exist), `items` (Gauge
+  Dropper: room 0 instead of a refused insert, same result), `tanks` (first tank only).
+- **Registration refusals stop the load.** Horizon collects every refused registration and
+  `install_parts` fails with the list. Checked statically: one menu part per menu id (deduplicated in
+  `register`), 85 unique, valid fluid/chemical ids all in `mekanism:`, and the `before_game` `FLUIDS`
+  provider sits in a separate table from `block_fluids`. A refusal not found here shows at startup.
 - **Unverified `acting_player`.** `on_equip`, `use_item_finish`, `on_use_tick` and the teleporter
   `panel_button` still find the player through `acting_player()`. If Horizon does not set it in those
   hooks, they do nothing.
