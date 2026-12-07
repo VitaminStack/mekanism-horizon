@@ -94,7 +94,7 @@ pub fn read_tank(nbt: &Compound, b: &Buffer) -> Tank {
 /// Contents of the machine's Horizon fluid tanks (`fluids` in the NBT, as
 /// Horizon keeps them: one compound per tank, in tank order, `minecraft:empty`
 /// for none), `count` of them. Other blocks fill and drain these between ticks.
-fn read_fluids(nbt: &Compound, count: usize) -> Vec<Fluid> {
+pub(super) fn read_fluids(nbt: &Compound, count: usize) -> Vec<Fluid> {
     let mut fluids = vec![Fluid::default(); count];
     if let Some(Tag::List(list)) = nbt.get(&key(nbt, "fluids")) {
         for (slot, tag) in fluids.iter_mut().zip(list) {
@@ -113,7 +113,7 @@ fn read_fluids(nbt: &Compound, count: usize) -> Vec<Fluid> {
 }
 
 /// `read_fluids`' writer; only on change, as each write marks the entity changed.
-fn write_fluids(nbt: &mut Compound, fluids: &[Fluid]) {
+pub(super) fn write_fluids(nbt: &mut Compound, fluids: &[Fluid]) {
     if read_fluids(nbt, fluids.len()) == fluids && matches!(nbt.get(&key(nbt, "fluids")), Some(Tag::List(l)) if l.len() == fluids.len()) {
         return;
     }

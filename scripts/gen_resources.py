@@ -741,6 +741,16 @@ for mid in ('induction_casing', 'induction_port'):
 for tier in ('basic', 'advanced', 'elite', 'ultimate'):
     block(f'{tier}_induction_cell', 'minecraft:iron_block', 3.5, 16.0, sounds=STONE)
     block(f'{tier}_induction_provider', 'minecraft:iron_block', 3.5, 16.0, sounds=STONE)
+# Thermal Evaporation Plant (native/.../evaporation.rs, evaporations.rs): block, valve and controller are shell
+# blocks with a menu (data: input 3, input capacity 3, input kind, output, output kind, temperature, gain 3,
+# height, formed). Upstream's controller blockstate picks the model by `facing` and `active` (formed).
+for mid in ('thermal_evaporation_block', 'thermal_evaporation_valve'):
+    block(mid, 'minecraft:barrel', 5.0, 9.0, extra=MULTIBLOCK_STATE)
+block('thermal_evaporation_controller', 'minecraft:barrel', 5.0, 9.0, extra={
+    'state_properties': {'formed': {'type': 'boolean'}, 'active': {'type': 'boolean'}},
+    'default_state': {'facing': 'north', 'formed': 'false', 'active': 'false'}})
+for mid in ('thermal_evaporation_block', 'thermal_evaporation_valve', 'thermal_evaporation_controller'):
+    put(f'data/{NS}/horizon/menu/{mid}.json', {'slots': 1, 'data_slots': 15, 'results': [0]})
 
 # Hand-written content stays declared too, so the importer covers it.
 for ns, reg in registry.items():
