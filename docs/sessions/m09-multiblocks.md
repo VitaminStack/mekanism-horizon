@@ -27,7 +27,7 @@ Boiler and Turbine stay untouched (as instructed).
 
 ## Values and their source (upstream Java)
 
-Upstream checkout: `mekanism-upstream-26.3`.
+Upstream checkout: `upstream/mekanism-26.3` (gitignored).
 
 | Value | Source |
 |---|---|
