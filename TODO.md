@@ -160,7 +160,7 @@
 - [x] Dynamic Tank and Dynamic Valve. *(Accepted in game 18.11.2026: 432,000 mB capacity, valve in Both mode takes inflow (fixed during acceptance).)*
 - [ ] Thermal Evaporation Plant (controller, valves, blocks). *(Built, not tested in game: see `docs/sessions/m09-thermal-evaporation.md`.)*
 - [x] Induction Matrix incl. cells/providers/ports for all tiers. *(Accepted in game 18.11.2026: 3×4×3 with a basic cell and provider forms (8 G capacity, 256 k transfer); higher cell/provider tiers untested; port input from a Creative Cube charges the matrix, port output charges a Basic Cube.)*
-- [ ] Thermoelectric Boiler incl. heat/steam processing.
+- [ ] Thermoelectric Boiler incl. heat/steam processing. *(Wave 2 (`docs/sessions/m09-boiler.md`): built, not tested in game. Casing, valve, disperser, element, boiling and conductor heat; heated coolant not ported.)*
 - [ ] Industrial Turbine: rotor, coil, vent, Saturating Condenser, logic.
 - [ ] Test multiblock GUI, status display, save/load and rebuild.
 

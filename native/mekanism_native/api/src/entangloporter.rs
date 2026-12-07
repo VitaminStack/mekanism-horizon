@@ -86,7 +86,7 @@ pub(super) fn screen() -> NativeScreen {
 
 // --- the two block-entity tanks in Horizon's `fluids` list (tank 0 fluid, tank 1 chemical) ---
 
-fn read_tanks(nbt: &Compound) -> [Tank; 2] {
+pub(super) fn read_tanks(nbt: &Compound) -> [Tank; 2] {
     let mut out = [Tank::default(), Tank::default()];
     let Some(Tag::List(list)) = nbt.get(&key(nbt, "fluids")) else { return out };
     for (slot, entry) in out.iter_mut().zip(list) {
@@ -103,7 +103,7 @@ fn read_tanks(nbt: &Compound) -> [Tank; 2] {
     out
 }
 
-fn write_tanks(nbt: &mut Compound, tanks: &[Tank; 2]) {
+pub(super) fn write_tanks(nbt: &mut Compound, tanks: &[Tank; 2]) {
     let clean = |t: &Tank| match &t.kind {
         Some(k) if t.amount > 0 => Tank { kind: Some(k.clone()), amount: t.amount },
         _ => Tank::default(),

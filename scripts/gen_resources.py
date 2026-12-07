@@ -751,6 +751,20 @@ block('thermal_evaporation_controller', 'minecraft:barrel', 5.0, 9.0, extra={
     'default_state': {'facing': 'north', 'formed': 'false', 'active': 'false'}})
 for mid in ('thermal_evaporation_block', 'thermal_evaporation_valve', 'thermal_evaporation_controller'):
     put(f'data/{NS}/horizon/menu/{mid}.json', {'slots': 1, 'data_slots': 15, 'results': [0]})
+# Thermoelectric Boiler (native/.../boiler.rs, boilers.rs): casing and valve are shell blocks with a menu (data:
+# water, water capacity, steam, steam capacity, temperature, boil rate, max boil (3 each), elements, valve mode,
+# formed = boiler.rs DATA_LEN 24). The valve's `active` is its mode (false input, true output steam); upstream's
+# `mode` blockstate is mapped to it by import_upstream.py. Dispersers and elements sit inside and need no block
+# entity; an element's `active` (its glowing model) is set while the boiler is at boiling temperature.
+block('boiler_casing', 'minecraft:barrel', 5.0, 9.0, extra=MULTIBLOCK_STATE)
+block('boiler_valve', 'minecraft:barrel', 5.0, 9.0, extra={
+    'state_properties': {'formed': {'type': 'boolean'}, 'active': {'type': 'boolean'}},
+    'default_state': {'facing': 'north', 'formed': 'false', 'active': 'false'}})
+for mid in ('boiler_casing', 'boiler_valve'):
+    put(f'data/{NS}/horizon/menu/{mid}.json', {'slots': 1, 'data_slots': 24, 'results': [0]})
+block('pressure_disperser', 'minecraft:iron_block', 3.5, 16.0, sounds=STONE)
+block('superheating_element', 'minecraft:iron_block', 3.5, 16.0, sounds=STONE, extra={
+    'state_properties': {'active': {'type': 'boolean'}}, 'default_state': {'active': 'false'}})
 
 # Hand-written content stays declared too, so the importer covers it.
 for ns, reg in registry.items():

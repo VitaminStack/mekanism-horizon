@@ -49,6 +49,9 @@ ASSET_SKIP = {f'{NS}:{t}_energy_cube' for t in ('basic', 'advanced', 'elite', 'u
     f'{NS}:debug_energy_source', f'{NS}:debug_energy_sink', f'{NS}:debug_chemical_source'} | TRANSMITTERS
 # Item definitions written by gen_resources.py (upstream's use a custom item model type).
 ITEM_SKIP = {f'{NS}:{t}_fluid_tank' for t in ('basic', 'advanced', 'elite', 'ultimate', 'creative')} | TRANSMITTERS
+# Upstream blockstate variants mapped to the boolean states the native mod sets (Horizon block states here are
+# booleans): the Boiler Valve's `mode` becomes `active` (the coolant mode is not ported).
+STATE_RENAMES = {f'{NS}:boiler_valve': {'mode=input': 'active=false', 'mode=output_steam': 'active=true'}}
 REF = re.compile(r'"(#?)(mekanism|mekanismgenerators):([a-z0-9_/.]+)"')
 # Mekanism machine recipe types whose machine exists here.
 MACHINE_RECIPES = {'mekanism:metallurgic_infusing', 'mekanism:chemical_conversion', 'mekanism:enriching',
@@ -187,6 +190,11 @@ def main(up):
             if kind == 'items' and full in ITEM_SKIP:
                 continue
             src = copy_asset(ns, f'{kind}/{id_}.json')
+            if src and kind == 'blockstates' and full in STATE_RENAMES:
+                dst = content(ns) / 'assets' / ns / kind / f'{id_}.json'
+                variants = json.loads(dst.read_text(encoding='utf-8'))['variants']
+                renamed = {STATE_RENAMES[full][k]: v for k, v in variants.items() if k in STATE_RENAMES[full]}
+                dst.write_text(json.dumps({'variants': renamed}, indent=2) + '\n', encoding='utf-8')
             if src:
                 walk_models(json.loads(src.read_text(encoding='utf-8')))
             elif kind == 'items':
