@@ -214,7 +214,7 @@ def main(up):
             data = load(src) if src.is_file() else load(res / f'{kind}/{id_}.json')
             dump(OUT / f'assets/{NS}/{kind}/{id_}.json', redirect(c, data) if c else data)
 
-    # --- recipes: every recipe whose Mekanism item ids are registered (HDPE sheets, balloons, walkie-talkie are not) ---
+    # --- recipes: every recipe whose Mekanism item ids are registered (balloons, walkie-talkie are not) ---
     # Recolour recipes use NeoForge's `difference` ingredient (resolved by Horizon's crafting loader);
     # painting / pigment_extracting recipes belong to Mekanism's native machines. Chemical ids (pigments) are not items.
     skipped, n = [], 0
