@@ -6,13 +6,13 @@ Content only, no Rust. Branch `claude/w3-content-parity-25776b`. Upstream: Mekan
 
 | Category | Cause in `scripts/import_upstream.py` | Change |
 |---|---|---|
-| lang | Only `item.*`/`block.*` keys of registered ids, sound subtitles and the radiation lines, and only `en_us`/`de_de`. | Every upstream language file (76 per mod, generated over hand-written), every key, merged over ours. Keys only this port has (debug blocks, Energy Cube screen, upgrade items) stay. The upgrade item names are now built for every language. |
+| lang | Only `item.*`/`block.*` keys of registered ids, sound subtitles and the radiation lines, and only `en_us`/`de_de`. | Every upstream language file (81 per mod: 76 hand-written, 5 generated English variants; generated wins), every key, merged over ours. Keys only this port has (debug blocks, Energy Cube screen, upgrade items) stay. Upgrade item names are built for every language that has its own `%1$s` format (`gui.mekanism.upgrade`); the others fall back to English. |
 | tags | Only `tags/block` and `tags/item`. | Also `entity_type`, `damage_type`, `fluid`, `game_event`, `mob_effect` (`TAG_KINDS`). A Mekanism member of those types is kept only if its data file exists here (`data/<ns>/<type>/<path>.json`, e.g. `damage_type/radiation`). A `#c:` reference in those types must be shipped here, or it is dropped. |
-| textures | A composite model's children were followed for their `parent`, not their own `textures`. | Children's textures are collected: the active Smelting Factory front was missing (pink face on a running Smelting Factory). |
+| textures | A composite model's children were followed for their `parent`, not their own `textures`. | Children's textures are collected: `smelting_factory_front_active`, which the active Smelting Factory models name, was not shipped (not checked in game how Horizon draws the gap). |
 | models | Only models a blockstate or item definition of a registered id names. | `EXTRA_MODELS`: plain models of registered blocks that upstream selects in Java (QIO drive slots, lit Redstone Adapter, Pigment Mixer and Seismic Vibrator shafts, Digital Miner holiday screens, Thermal Evaporation block 4). Nothing selects them yet; the native mod may use them. |
 | loot | All 15 belong to unregistered blocks. | None. |
 
-Run order is unchanged: `gen_resources.py`, `import_upstream.py <checkout>`, `import_generator_models.py <checkout>`, then the others. Running the unchanged chain against `ae01d09` first gave no content diff, so the new files come only from these changes.
+Run order is unchanged: `gen_resources.py`, `import_upstream.py <checkout>`, `import_generator_models.py <checkout>`, then the others. Running the unchanged `gen_resources.py`, `import_upstream.py`, `import_generator_models.py` against `ae01d09` first gave no content diff, so the new files come only from these changes.
 
 ## Parity of `mekanism` (missing, before -> after, against `ae01d09`)
 
@@ -30,7 +30,7 @@ Total over the four mods: done 8691 -> 11774 of 13069, no regressions. `mekanism
 ## What stays missing and why
 
 - **Textures (609):**
-  - 280 `gui/sprites/*`: the pinned Horizon `fdc87ae` gives a native mod no access to a mod's GUI sprites. Horizon `8a268c6` adds `Host::gui_sprite`; import them with the Horizon bump (M00).
+  - 280 `gui/sprites/*`: not imported. At the pinned Horizon `fdc87ae` the HUD atlas does stitch content mods' `textures/gui` (`hud.rs`), but I found no call a native mod can draw a GUI sprite with, and `native/mekanism_native` draws no screen. Horizon `8a268c6` adds `Host::gui_sprite`; import them when a screen uses them, at the latest with the Horizon bump (M00). Not verified at the pin beyond this.
   - 45 `ctm/*`: Horizon reads no CTM.
   - 64 `entity/robit/*`, 33 `item/module/*`, 10 `entity/armor/*` and the MekaSuit/Meka-Tool items: entities, modules and armor not ported.
   - 61 `block/models/*`: textures of OBJ models (transmitter `opaque` variants, lasers, chargepad, SPS, ...) that are not ported or are drawn by our own models.
@@ -54,8 +54,8 @@ Total over the four mods: done 8691 -> 11774 of 13069, no regressions. `mekanism
 ## Other effects
 
 - Radiation damage now is also in `minecraft:bypasses_shield`, `bypasses_resistance`, `bypasses_wolf_armor`, `no_knockback` and `panic_environmental_causes`, as upstream. The four damage-type tags from `gen_resources.py` gained `"replace": false` (the default).
-- New language files: `content/mekanism/assets/mekanism/lang/*.json` (5.5 MB) and `content/mekanismgenerators/assets/mekanismgenerators/lang/*.json` (1 MB). Translations are Mekanism's (MIT, `LICENSE-MEKANISM`). Keys of content not ported yet are unused text.
-- Checks: `python scripts/validate_content.py`, `python scripts/parity.py --check` (0 regressions), `cargo test --manifest-path logic/energy/Cargo.toml`, `cargo horizon-mod build` + `check` in `content/mekanism` all pass.
+- New language files: `content/mekanism/assets/mekanism/lang/*.json` (81 files, 5.5 MB) and `content/mekanismgenerators/assets/mekanismgenerators/lang/*.json` (81 files, 1 MB). The generators mod changes too because the names section loops over both mods. Translations are Mekanism's (MIT, `LICENSE-MEKANISM`). Keys of content not ported yet are unused text.
+- Checks: `python scripts/validate_content.py`, `python scripts/parity.py --check` (0 regressions), `cargo test --manifest-path logic/energy/Cargo.toml`, `cargo horizon-mod build` + `check` in `content/mekanism` and `content/mekanismgenerators` all pass. The new entity and damage-type tags pass Horizon's namespace fence; that they load at the pin is not checked (checklist item 5).
 
 ## In-game checklist
 

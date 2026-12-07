@@ -449,11 +449,14 @@ def main(up):
         up_lang = json.loads(src.read_text(encoding='utf-8'))
         dst = ns_dir / f'assets/{NS}/lang/{lang}.json'
         ours = json.loads(dst.read_text(encoding='utf-8'))
-        fmt = up_lang.get('gui.mekanism.upgrade', '%1$s Upgrade')
+        # A language without its own `%1$s` format keeps English's upgrade names (Horizon falls back to en_us).
+        fmt = up_lang.get('gui.mekanism.upgrade', '%1$s Upgrade' if lang == 'en_us' else '')
         for kind in ('speed', 'energy', 'muffling', 'chemical', 'anchor', 'filter', 'stone_generator', 'xp_containment'):
             name = up_lang.get(f'upgrade.mekanism.{kind}')
-            if name:
+            if name and '%1$s' in fmt:
                 ours[f'item.{NS}.upgrade_{kind}'] = fmt.replace('%1$s', name)
+            else:
+                ours.pop(f'item.{NS}.upgrade_{kind}', None)
         dst.write_text(json.dumps(dict(sorted(ours.items())), indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
 
     for ns in SOURCES:

@@ -8,7 +8,7 @@ Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon Nightly 2026-11-08 `fdc87ae
 
 ### Wave 3 content parity (2026-12-07)
 Built in session `w3-content-parity`, not tested in game; details in `docs/sessions/w3-content-parity.md`.
-- `scripts/import_upstream.py` imports every upstream language file with all its keys (76 languages for `mekanism` and `mekanismgenerators`), merged over the keys only this port has. `mekanism` lang parity 317 -> 3363 of 3363.
+- `scripts/import_upstream.py` imports every upstream language file with all its keys (81 languages each for `mekanism` and `mekanismgenerators`), merged over the keys only this port has. Upgrade item names are built only where a language has its own `%1$s` format; otherwise English is used. `mekanism` lang parity 317 -> 3363 of 3363.
 - Tags of entity types and damage types (besides blocks and items), filtered to ids that exist here: `c:entity_type/creepers|endermen`, `mekanism:entity_type/*`, `mekanism:damage_type/*`, and the vanilla damage-type tags upstream puts the radiation damage in (bypasses shield/resistance/wolf armor, no knockback, panic).
 - Fix: textures of a composite model's children were not followed, so the active Smelting Factory front (`block/factory/smelting/smelting_factory_front_active`) was missing.
 - Extra plain models of registered blocks that upstream selects in code (`EXTRA_MODELS`: QIO drive slots, lit Redstone Adapter, Pigment Mixer and Seismic Vibrator shafts, Digital Miner holiday screens, Thermal Evaporation block 4); nothing selects them yet.
