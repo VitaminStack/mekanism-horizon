@@ -6,6 +6,13 @@ Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon Nightly 2026-11-08 `fdc87ae
 
 ## [Unreleased] (as of 2026-12-07)
 
+### Wave 3 content parity (2026-12-07)
+Built in session `w3-content-parity`, not tested in game; details in `docs/sessions/w3-content-parity.md`.
+- `scripts/import_upstream.py` imports every upstream language file with all its keys (76 languages for `mekanism` and `mekanismgenerators`), merged over the keys only this port has. `mekanism` lang parity 317 -> 3363 of 3363.
+- Tags of entity types and damage types (besides blocks and items), filtered to ids that exist here: `c:entity_type/creepers|endermen`, `mekanism:entity_type/*`, `mekanism:damage_type/*`, and the vanilla damage-type tags upstream puts the radiation damage in (bypasses shield/resistance/wolf armor, no knockback, panic).
+- Fix: textures of a composite model's children were not followed, so the active Smelting Factory front (`block/factory/smelting/smelting_factory_front_active`) was missing.
+- Extra plain models of registered blocks that upstream selects in code (`EXTRA_MODELS`: QIO drive slots, lit Redstone Adapter, Pigment Mixer and Seismic Vibrator shafts, Digital Miner holiday screens, Thermal Evaporation block 4); nothing selects them yet.
+
 ### Horizon requests checked against the source (2026-12-07)
 - `docs/HORIZON_REQUESTS.md`: each request checked against Horizon `fdc87ae`/`99bd965` and the generated native trait. Still missing: 1 (vanilla recipes), 2 (sides per block entity), 3 (mod fluids). Not needed: 4 (Electric Bow: `release_using` + `Host::summon`), 6 (Obsidian TNT: `summon` of primed TNT with `explosion_power`). 5 (entities) mostly not needed, 7 narrowed to the block entity's last NBT on removal.
 - Horizon moved from GitHub to [GitLab](https://gitlab.com/horizon-rust/horizon). Checked again at HEAD `8a268c6` (2026-12-07): requests 1, 2, 3 and 7 are solved there (`recipes_of_type` for vanilla types, capabilities per `BlockSide`, content fluids with world block and bucket, hook `pre_remove_side_effects`). Nothing needs to be sent; the blocker is now the pin to `fdc87ae` and the reorganised mod API (new TODO item in M00).

@@ -11,11 +11,12 @@ mod of each id's namespace (`content/mekanism`, `content/mekanismgenerators`):
   whose every Mekanism id is registered here, and of the Mekanism machine
   types in MACHINE_RECIPES (chemical tags resolved, `neoforge:or` flattened);
   other machine recipe types are skipped until their machines exist;
-- block/item tags (own, vanilla and convention namespaces), filtered to
-  registered ids, merged into ours;
+- block/item tags and the TAG_KINDS types (own, vanilla and convention namespaces),
+  filtered to ids that exist here, merged into ours;
 - the sound events in SOUNDS (`sounds.json` entries and their `.ogg` files),
   played by native/mekanism_native;
-- en_us and de_de names for registered ids and those sounds' subtitles.
+- every upstream language file, all keys, merged over ours;
+- extra plain models of registered blocks (EXTRA_MODELS) and composite children's textures.
 
 Mekanism is MIT licensed; its LICENSE is copied to each mod's LICENSE-MEKANISM.
 
@@ -94,6 +95,23 @@ SOUNDS = {
 RADIATION_LANG = ['death.attack.mekanism.radiation', 'death.attack.mekanism.radiation.player',
                   'gui.mekanism.radiation_exposure', 'gui.mekanism.radiation_decay_time',
                   'tooltip.mekanism.decay_immune']
+
+
+# W3 content parity: models of registered blocks that upstream picks in code, not in a blockstate (renderer
+# parts, the QIO drive slots, the lit Redstone Adapter, the Digital Miner's holiday screens). Plain models only;
+# the native mod may draw them, nothing selects them yet.
+EXTRA_MODELS = {
+    f'{NS}:pigment_mixer': [f'{NS}:block/pigment_mixer_shaft'],
+    f'{NS}:seismic_vibrator': [f'{NS}:block/vibrator_shaft'],
+    f'{NS}:qio_drive_array': [f'{NS}:block/qio_drive/qio_drive_{s}' for s in ('empty', 'full', 'offline', 'partial')],
+    f'{NS}:qio_redstone_adapter': [f'{NS}:block/qio_redstone_adapter_lit'],
+    f'{NS}:digital_miner': [f'{NS}:block/digital_miner_active_april_fools', f'{NS}:block/digital_miner_active_may_4th'],
+    f'{NS}:thermal_evaporation_block': [f'{NS}:block/thermal_evaporation/block_4'],
+}
+# Tag types imported besides block and item: their Mekanism members must exist here as data files
+# (`data/<ns>/<type>/<path>.json`, e.g. the radiation damage type). Mekanism's own registries (chemicals,
+# upgrades) and data components are not content types here.
+TAG_KINDS = ('block', 'item', 'entity_type', 'damage_type', 'fluid', 'game_event', 'mob_effect')
 
 
 def flat_or(ingredient):
@@ -181,6 +199,10 @@ def main(up):
         for v in data.get('children', {}).values() if isinstance(data.get('children'), dict) else []:
             if isinstance(v, dict) and 'parent' in v:
                 model(v['parent'])
+            # A composite child's own textures (the active Smelting Factory's front) are used too.
+            for tex in (v.get('textures', {}) if isinstance(v, dict) else {}).values():
+                if isinstance(tex, str) and split(tex)[0]:
+                    textures.add(tex)
 
     def walk_models(obj):
         if isinstance(obj, dict):
@@ -208,6 +230,11 @@ def main(up):
                 walk_models(json.loads(src.read_text(encoding='utf-8')))
             elif kind == 'items':
                 print(f'  no upstream item definition for {full}')
+    # W3 content parity: models no blockstate or item definition names, of blocks registered here.
+    for full, refs in EXTRA_MODELS.items():
+        if full in known:
+            for ref in refs:
+                model(ref)
     for tex in sorted(textures):
         ns, path = split(tex)
         for suffix in ('.png', '.png.mcmeta'):
@@ -297,20 +324,25 @@ def main(up):
     stats['recipes'] = n
 
     # --- tags (block + item), filtered and merged ---
-    def keep_value(v):
-        return not isinstance(v, str) or v.startswith('#') or not split(v)[0] or v in known
+    def keep_value(v, kind):
+        if not isinstance(v, str) or v.startswith('#') or not split(v)[0]:
+            return True
+        if kind in ('block', 'item'):
+            return v in known
+        v_ns, v_path = split(v)
+        return any((content(m) / 'data' / v_ns / kind / f'{v_path}.json').is_file() for m in SOURCES)
 
     n = 0
     for ns in SOURCES:
         # Horizon lets a content mod add tags only to its own, vanilla and convention (c) namespaces.
         for data_ns in (gen[ns] / 'data' / d for d in (ns, 'minecraft', 'c')):
-            for kind in ('block', 'item'):
+            for kind in TAG_KINDS:
                 tag_dir = data_ns / 'tags' / kind
                 if not tag_dir.is_dir():
                     continue
                 for src in tag_dir.rglob('*.json'):
                     values = json.loads(src.read_text(encoding='utf-8')).get('values', [])
-                    keep = [v for v in values if keep_value(v)]
+                    keep = [v for v in values if keep_value(v, kind)]
                     if not keep:
                         continue
                     dst = content(ns) / 'data' / data_ns.name / 'tags' / kind / src.relative_to(tag_dir)
@@ -332,6 +364,10 @@ def main(up):
 
             def exists(ref):
                 ns, path = split(ref[1:])
+                if not ns and kind_dir.name in TAG_KINDS[2:] and ref.startswith('#c:'):
+                    # Convention tags of the other types are only what is shipped here (`c:radiation_immune`
+                    # names only the Robit, so it is not).
+                    ns, path = 'c', ref[3:]
                 return not ns or any((content(m) / 'data' / ns / 'tags' / kind_dir.name / f'{path}.json').is_file()
                                      for m in SOURCES)
 
@@ -349,7 +385,6 @@ def main(up):
     stats['tags'] = n
 
     # --- sounds ---
-    subtitles = {ns: set() for ns in SOURCES}
     n = 0
     for ns, events in SOUNDS.items():
         src = find(ns, 'sounds.json')
@@ -359,8 +394,6 @@ def main(up):
         for event in events:
             entry = up_sounds[event]
             ours[event] = entry
-            if 'subtitle' in entry:
-                subtitles[ns].add(entry['subtitle'])
             for sound in entry['sounds']:
                 s_ns, path = split(sound if isinstance(sound, str) else sound['name'])
                 if not copy_asset(s_ns, f'sounds/{path}.ogg'):
@@ -370,22 +403,19 @@ def main(up):
     stats['sounds'] = n
 
     # --- names ---
+    # W3 content parity: every upstream key of every upstream language (Horizon layers a language over en_us,
+    # so a key missing in one falls back to English), merged over ours, which keeps the keys only we have
+    # (debug blocks, Energy Cube screen, upgrade items). Keys of content not ported yet are unused text.
+    langs = {ns: sorted({p.stem for r in asset_roots[ns] for p in (r / 'lang').glob('*.json')}) for ns in SOURCES}
     for ns in SOURCES:
-        for lang in ('en_us', 'de_de'):
-            src = find(ns, f'lang/{lang}.json')
-            if not src:
-                print(f'  no upstream {ns} {lang}')
-                continue
-            up_lang = json.loads(src.read_text(encoding='utf-8'))
+        for lang in langs[ns]:
+            up_lang = {}
+            for r in reversed(asset_roots[ns]):  # generated over hand-written
+                if (r / 'lang' / f'{lang}.json').is_file():
+                    up_lang.update(json.loads((r / 'lang' / f'{lang}.json').read_text(encoding='utf-8')))
             dst = content(ns) / f'assets/{ns}/lang/{lang}.json'
             ours = json.loads(dst.read_text(encoding='utf-8')) if dst.exists() else {}
-            for id_ in reg[ns]['items'] + reg[ns]['blocks']:
-                for key in (f'item.{ns}.{id_}', f'block.{ns}.{id_}'):
-                    if key in up_lang:
-                        ours[key] = up_lang[key]
-            for key in subtitles[ns]:
-                if key in up_lang:
-                    ours[key] = up_lang[key]
+            ours.update(up_lang)
             dst.parent.mkdir(parents=True, exist_ok=True)
             dst.write_text(json.dumps(dict(sorted(ours.items())), indent=2, ensure_ascii=False) + '\n',
                            encoding='utf-8')
@@ -412,7 +442,7 @@ def main(up):
     configurator = ns_dir / f'assets/{NS}/items/configurator.json'
     configurator.write_text(json.dumps({'model': {'type': 'minecraft:model', 'model': f'{NS}:item/configurator'}},
                                        indent=2) + '\n', encoding='utf-8')
-    for lang in ('en_us', 'de_de'):
+    for lang in langs[NS]:
         src = find(NS, f'lang/{lang}.json')
         if not src:
             continue
