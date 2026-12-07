@@ -4,7 +4,15 @@ All notable changes, grouped by milestone from [TODO.md](TODO.md). Source: Git h
 
 Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon Nightly 2026-11-08 `fdc87ae`.
 
-## [Unreleased] (as of 2026-11-30)
+## [Unreleased] (as of 2026-12-07)
+
+### Wave 2 (M08, M09, M10/M11)
+Built in five sessions, merged in `test/wave2-acceptance`. Native code not compiled, nothing tested in game; details and in-game checklists in `docs/sessions/`.
+- M09 Thermal Evaporation Plant: block, valve, controller, brine to lithium with heat and solar bonus (`m09-thermal-evaporation.md`).
+- M09 Thermoelectric Boiler: casing, valve, Pressure Disperser, Superheating Element, water + heat to steam (`m09-boiler.md`).
+- M10/M11 Radiation: sources and doses, Radioactive Waste Barrel, Dosimeter, Geiger Counter, Hazmat Suit, debug radioactive source (`m10-radiation.md`).
+- M08 QIO: Drive Array, four drives, Dashboard, Importer, Exporter, Redstone Adapter (`m08-qio.md`).
+- M08 Seismic Vibrator, Seismic Reader, Security Desk (`m08-seismic-security.md`).
 
 ### M05/M07 Energized Smelter and Smelting Factories
 - Energized Smelter (native, table `machine::MACHINES`, 5 FE/t, 200 ticks) and the four Smelting Factories (`factory::TYPES`), with models, textures, sound, names and recipes from upstream. Not tested in game (test plan in `docs/TESTLOG.md`).

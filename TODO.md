@@ -151,7 +151,7 @@
 - [x] Teleporter, Portable Teleporter, Teleporter Frames. *(Wave 1, accepted in game 18.11.2026: teleport A to B costs energy (-119 FE), too little energy means no teleport; Portable Teleporter teleports (-116 FE); frequencies survive a restart. Channel selection replaces the text entry GUI; GUI labels overlap.)*
 - [ ] Quantum Entangloporter with energy, items, fluids and chemicals. *(Wave 1. Accepted in game 18.11.2026 for items and energy: sharing between members, restarts without duplication, a member whose chunk unloads gives its window back. Fluids, chemicals and members in different dimensions not tested.)*
 - [ ] Robit and Security Desk. *(Security Desk: Wave 2, built, not tested in game (`docs/sessions/m08-seismic-security.md`): owner on placed machines, one Public/Private/Trusted mode per owner, trusted list by `/mekanism_security`. Robit not started: needs entity AI.)*
-- [ ] QIO Drive Array, Drives, Dashboard, Importer, Exporter, Redstone Adapter, Portable Dashboard.
+- [ ] QIO Drive Array, Drives, Dashboard, Importer, Exporter, Redstone Adapter, Portable Dashboard. *(Wave 2, built, not tested in game (`docs/sessions/m08-qio.md`): QIO frequency, Drive Array with 12 slots, four drive tiers with upstream count/type limits, Dashboard window, Importer/Exporter (64 items every 10 ticks, filters), Redstone Adapter. Portable Dashboard, crafting grid and upgrades not ported.)*
 - [ ] Test persistence, dimensions and multiplayer permissions.
 
 ## M09 - Multiblocks and industry [P2]
@@ -168,7 +168,7 @@
 
 - [ ] Nuclear fuel and uranium/fissile recipe chains.
 - [ ] Fission Reactor: casings, ports, logic, assemblies, rods, cooling.
-- [ ] Radiation system, Radioactive Waste Barrel, Dosimeter, Hazmat.
+- [ ] Radiation system, Radioactive Waste Barrel, Dosimeter, Hazmat. *(Wave 2, built, not tested in game (`docs/sessions/m10-radiation.md`): sources and player doses per world with upstream decay and effects, waste barrel (512,000 mB, decay), Dosimeter, Geiger Counter, Hazmat shielding, radioactive chemicals become a source when their block breaks; debug radioactive source, since nothing makes nuclear waste yet.)*
 - [ ] Plutonium, polonium, pellets and their processing.
 - [ ] Fusion Reactor, Hohlraum, fuel, laser ignition.
 - [ ] SPS (Supercritical Phase Shifter), antimatter, Supercharged Coils.
@@ -187,11 +187,11 @@ Hook check and feasibility per item: [docs/ITEM_HOOKS.md](docs/ITEM_HOOKS.md). N
 - [ ] HDPE-Reinforced Elytra: blocker, the recipe needs `mekanism:hdpe_sheet` (M06).
 - [x] Free Runners and Scuba equipment. *(Wave 1, accepted in game 18.11.2026: step height 1.1, back to 0.6 after taking them off; Scuba keeps air at 300 under water while oxygen drops, without the mask air falls; enchantments survive energy use.)*
 - [ ] Jetpack, Armored Jetpack, Armored Free Runners. *(Built in Wave 1 (`docs/sessions/m11-gear.md`), not accepted in game. No armor model on the body.)*
-- [ ] Hazmat Suit: blocker, no radiation system.
+- [ ] Hazmat Suit. *(Wave 2, built with the radiation system (M10), not tested in game.)*
 - [ ] MekaSuit (all parts), Meka-Tool, Modification Station, modules: blocker, no module system.
 - [x] Canteen (Nutritional Paste, drinking, bar; refill by right-clicking a tank instead of the Nutritional Liquifier), Gauge Dropper (block tanks instead of GUI gauges), Dictionary (tags only from the generated list).
-- [ ] Geiger Counter, Dosimeter: blocker, no radiation system.
-- [ ] Crafting Formula (Formulaic Assemblicator has no behavior), Network Reader, Portable QIO Dashboard (QIO and polonium pellets missing): blocker.
+- [ ] Geiger Counter, Dosimeter. *(Wave 2, built with the radiation system (M10), not tested in game.)*
+- [ ] Crafting Formula (Formulaic Assemblicator has no behavior), Network Reader, Portable QIO Dashboard (not ported with QIO in Wave 2; polonium pellets missing): blocker.
 - [ ] Test player movement, item NBT, client/server sync and security. *(Item NBT, energy, vein mining, drinking and dropper tested, see TESTLOG; movement, LAN and server open.)*
 
 ## M12 - Complete the subprojects [P2/P3]

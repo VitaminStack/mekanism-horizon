@@ -12,3 +12,11 @@
 - Horizon content mods may add tags only in `mekanism`, `minecraft` and `c`. Loot pools use Horizon's `condition` object form; `apply_bonus`/`match_tool` are unsupported.
 - Worldgen features use the 26.3 flat format in `data/mekanism/worldgen/feature/` (no `config` wrapper; `state` is a block id string). Biome tags (`tags/worldgen/biome`) must be written by `gen_resources.py`; the importer copies only block/item tags.
 - Launcher may keep an old native build selected: `scripts/Build-Native.ps1` (`-Confirmed`, `-CleanupOnly`) sets instance `horizon` to the newest `native-*` and removes older ones. Agent Control: `%APPDATA%\horizon-launcher\versions\<native>\horizon-ctl.exe state|command|setblock|quit`; wait for `player.block_pos` before world commands (earlier ones crash Horizon).
+
+## Porting progress: read before, update after every task
+
+The porting progress is the shared state of all sessions. Use it so no work is done twice and the open items are worked off in order.
+
+- **Before starting:** read the item in `TODO.md` (its note says what is built, what is confirmed, what is blocked), `docs/PARITY.md` for missing IDs/assets, the matching `docs/sessions/*.md`, `docs/KNOWN_ISSUES.md` and the top of `CHANGELOG.md`. Check open branches/PRs (`git branch -a`, `gh pr list`) for the same item. Do not start what is already built or blocked; pick the next open, unblocked item of the lowest milestone/priority instead.
+- **After finishing:** add a note to the `TODO.md` item ("built, not tested in game" plus the session doc); tick `[x]` only after an in-game confirmation. Add a `CHANGELOG.md` entry and a `docs/sessions/<name>.md` (files, values with upstream source, gaps, in-game checklist). Regenerate parity with `python scripts/parity.py --upstream <checkout>` against the pinned upstream commit named in `docs/PARITY.md` (a newer checkout mixes upstream changes into the numbers), then `python scripts/sync_readme_progress.py`.
+- **Merging parallel sessions:** after the merge, check that every session's notes reached `TODO.md`/`CHANGELOG.md`, then regenerate parity once on the merged branch.
