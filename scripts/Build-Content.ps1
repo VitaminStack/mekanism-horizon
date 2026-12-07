@@ -1,5 +1,7 @@
 # Run from any current directory: .\scripts\Build-Content.ps1
-# Builds and installs the content mods: mekanism, mekanismgenerators, mekanismtools and mekanismadditions.
+# Builds and installs the mods: the native + content package mekanism (assembled by scripts/assemble_mekanism.py
+# from content/mekanism, content/mekanismgenerators and native/mekanism_native) and the content mods
+# mekanismtools and mekanismadditions. The list and paths come from scripts/package_layout.py.
 $ErrorActionPreference = 'Stop'
 # Horizon Launcher on Windows
 $LauncherDir = "F:\Games\Horizon Launcher"
@@ -23,8 +25,19 @@ if (-not (Test-Path -LiteralPath (Join-Path $GameDir 'options.txt'))) {
 $ModFolder = Join-Path $GameDir 'horizon-mods'
 New-Item -ItemType Directory -Force -Path $ModFolder | Out-Null
 
-foreach ($Mod in 'mekanism', 'mekanismgenerators', 'mekanismtools', 'mekanismadditions') {
-    $Content = Join-Path $Root "content\$Mod"
+$Python = (Get-Command python -ErrorAction Stop).Source
+$Packages = [ordered]@{}
+$Assembled = & $Python (Join-Path $Root 'scriptsssemble_mekanism.py')
+if ($LASTEXITCODE -ne 0) { throw 'Assembling the mekanism package failed.' }
+$Packages['mekanism'] = $Assembled.Trim()
+foreach ($Mod in (& $Python -c "import sys; sys.path.insert(0, r'$Root\scripts'); import package_layout as p; print(' '.join(p.CONTENT_MODS))").Split(' ')) {
+    $Packages[$Mod] = Join-Path $Root "content\$Mod"
+}
+# The mekanism package used to be two: drop the old generators package so it does not clash.
+Remove-Item -LiteralPath (Join-Path $ModFolder 'mekanismgenerators.hmod') -ErrorAction SilentlyContinue
+
+foreach ($Mod in $Packages.Keys) {
+    $Content = $Packages[$Mod]
     Push-Location $Content
     try {
         & cargo horizon-mod build

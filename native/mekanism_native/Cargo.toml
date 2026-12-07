@@ -1,0 +1,12 @@
+[package]
+name = "mod-mekanism"
+version = "0.2.0"
+edition = "2024"
+license = "MIT"
+description = "Mekanism native hooks for Horizon: energy cubes, machines and generators"
+
+[dependencies]
+# The pinned SDK's API crate. The launcher supplies `.horizon/sdk/` in the assembled package
+# (scripts/assemble_mekanism.py) and builds against the Horizon commit that
+# content/mekanism/horizon-mod.toml pins in `[native] horizon`; no other SDK path is accepted.
+horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }

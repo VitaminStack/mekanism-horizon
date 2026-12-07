@@ -4,8 +4,9 @@ import json
 import sys
 import tomllib
 
-ROOT = Path(__file__).resolve().parents[1]
-CONTENT = ROOT / 'content' / 'mekanism'
+from package_layout import NATIVE, PACKAGE, PACKAGE_NAMESPACES, ROOT, content_dir
+
+CONTENT = content_dir(PACKAGE)
 
 
 def main():
@@ -14,7 +15,18 @@ def main():
     assert manifest['api'] == '0.2'
     assert manifest['side'] == 'both'
     assert 'registries' in manifest['capabilities']
-    assert not (CONTENT / 'Cargo.toml').exists(), 'Content mods must not have Cargo.toml in their root'
+    # The native + content package (scripts/package_layout.py): one manifest with [native] and the other
+    # namespaces; the crate stays in native/ and is merged in by scripts/assemble_mekanism.py.
+    assert manifest['namespaces'] == PACKAGE_NAMESPACES[1:]
+    native = manifest['native']
+    assert native['game'] == '26.3'
+    for pin in ('horizon', 'mixins'):
+        assert len(native[pin]) == 40 and all(c in '0123456789abcdef' for c in native[pin]), f'[native] {pin}'
+    assert not (CONTENT / 'Cargo.toml').exists(), 'The crate lives in native/, merged in by assemble_mekanism.py'
+    assert (NATIVE / 'Cargo.toml').is_file() and (NATIVE / 'src/lib.rs').is_file()
+    assert 'horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }' in (NATIVE / 'Cargo.toml').read_text(encoding='utf-8')
+    for ns in PACKAGE_NAMESPACES[1:]:
+        assert not (content_dir(ns) / 'horizon-mod.toml').exists(), f'{ns} ships in {PACKAGE}, no manifest of its own'
     json_files = sorted(CONTENT.rglob('*.json'))
     for path in json_files:
         json.loads(path.read_text(encoding='utf-8'))
@@ -44,11 +56,8 @@ def main():
     rel = 'data/minecraft/tags/block/mineable/pickaxe.json'
     assert 'mekanism:basic_energy_cube' in json.loads((CONTENT/rel).read_text(encoding='utf-8'))['values']
 
-    # Generators (M04): upstream's own mod, so its own content mod with upstream ids.
-    gen = ROOT / 'content' / 'mekanismgenerators'
-    manifest = tomllib.loads((gen / 'horizon-mod.toml').read_text(encoding='utf-8'))
-    assert manifest['id'] == 'mekanismgenerators' and manifest['api'] == '0.2'
-    assert 'registries' in manifest['capabilities']
+    # Generators (M04): upstream ids in their own namespace, shipped inside the package (package_layout.py).
+    gen = content_dir('mekanismgenerators')
     gen_files = sorted(gen.rglob('*.json'))
     for path in gen_files:
         json.loads(path.read_text(encoding='utf-8'))

@@ -1,0 +1,188 @@
+//! The special machines of M08, one `Kind::Special(Block)` in `lib.rs`: this module finds
+//! the block and hands each hook to the block's own module (`oredicts.rs`, `miners.rs`,
+//! `seismics.rs`, `securities.rs`), so `lib.rs` stays one arm per hook. It also keeps the
+//! two-high blocks' bounding block (Seismic Vibrator, Security Desk: `AttributeHasBounding.ABOVE_ONLY`).
+
+use mod_api::{
+    BlockEntityTickEvent, ContainerAcceptsEvent, Flow, Host, MenuButtonEvent, ModContainer, ModEnergyBuffer,
+    NativeScreen, ScreenDrawEvent,
+};
+
+use crate::{generator, generators, miner, miners, oredicts, qios, securities, security, seismic, seismics};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Block {
+    Oredictionificator,
+    DigitalMiner,
+    /// A QIO block (`qios.rs`).
+    Qio(qios::Part),
+    SeismicVibrator,
+    SecurityDesk,
+}
+
+pub const OREDICTIONIFICATOR: &str = "mekanism:oredictionificator";
+
+pub fn find(block: &str) -> Option<Block> {
+    match block {
+        OREDICTIONIFICATOR => Some(Block::Oredictionificator),
+        miner::BLOCK => Some(Block::DigitalMiner),
+        seismic::BLOCK => Some(Block::SeismicVibrator),
+        security::DESK => Some(Block::SecurityDesk),
+        _ => qios::find(block).map(Block::Qio),
+    }
+}
+
+pub fn container(b: Block) -> ModContainer {
+    match b {
+        Block::Oredictionificator => oredicts::container(),
+        Block::DigitalMiner => miners::container(),
+        Block::Qio(p) => qios::container(p),
+        Block::SeismicVibrator => seismics::container(),
+        Block::SecurityDesk => securities::container(),
+    }
+}
+
+/// The miner and the vibrator hold energy (the Oredictionificator, QIO and the desk use none).
+pub fn energy_buffer(b: Block) -> Option<ModEnergyBuffer> {
+    match b {
+        Block::Oredictionificator | Block::SecurityDesk => None,
+        Block::DigitalMiner => Some(miners::energy_buffer()),
+        Block::Qio(_) => None,
+        Block::SeismicVibrator => Some(seismics::energy_buffer()),
+    }
+}
+
+pub fn screen(b: Block) -> NativeScreen {
+    match b {
+        Block::Oredictionificator => oredicts::screen(),
+        Block::DigitalMiner => miners::screen(),
+        Block::Qio(p) => qios::screen(p),
+        Block::SeismicVibrator => seismics::screen(),
+        Block::SecurityDesk => securities::screen(),
+    }
+}
+
+pub fn draw(host: &dyn Host, event: &mut ScreenDrawEvent, b: Block) {
+    match b {
+        Block::Oredictionificator => oredicts::draw(host, event),
+        Block::DigitalMiner => miners::draw(host, event),
+        Block::Qio(p) => qios::draw(host, event, p),
+        Block::SeismicVibrator => seismics::draw(host, event),
+        Block::SecurityDesk => securities::draw(host, event),
+    }
+}
+
+pub fn click(b: Block, at: [f32; 2], right: bool) -> Option<i32> {
+    match b {
+        Block::Oredictionificator => oredicts::click(at, right),
+        Block::DigitalMiner => miners::click(at),
+        Block::Qio(p) => qios::click(p, at),
+        Block::SeismicVibrator => None,
+        Block::SecurityDesk => securities::click(at),
+    }
+}
+
+pub fn button(host: &mut dyn Host, event: &mut MenuButtonEvent, b: Block) {
+    match b {
+        Block::Oredictionificator => oredicts::button(event),
+        Block::DigitalMiner => miners::button(host, event),
+        Block::Qio(p) => qios::button(host, event, p),
+        Block::SeismicVibrator => {}
+        Block::SecurityDesk => securities::button(host, event),
+    }
+}
+
+pub fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, b: Block) {
+    match b {
+        Block::Oredictionificator => oredicts::tick(host, event),
+        Block::DigitalMiner => miners::tick(host, event),
+        Block::Qio(p) => qios::tick(host, event, p),
+        Block::SeismicVibrator => seismics::tick(host, event),
+        Block::SecurityDesk => securities::tick(host, event),
+    }
+}
+
+pub fn accepts(host: &dyn Host, event: &ContainerAcceptsEvent<'_>, b: Block) -> Flow {
+    match b {
+        Block::Oredictionificator => oredicts::accepts(host, event),
+        Block::DigitalMiner | Block::SeismicVibrator | Block::SecurityDesk => Flow::Continue,
+        Block::Qio(p) => qios::accepts(event, p),
+    }
+}
+
+/// A placed multiblock main block gets its bounding blocks.
+pub fn place_block(host: &mut dyn Host, item: &str, pos: [i32; 3]) -> bool {
+    if is_tall(item) {
+        place_tall(host, pos);
+        return true;
+    }
+    if item != miner::BLOCK {
+        return false;
+    }
+    miners::place(host, pos);
+    true
+}
+
+/// Breaking a multiblock's main or bounding block; whether it was one of M08's.
+pub fn destroy_block(host: &mut dyn Host, pos: [i32; 3]) -> bool {
+    qios::destroy(host, pos);
+    miners::destroy(host, pos) || destroy_tall(host, pos)
+}
+
+/// A bounding block of a miner, vibrator or desk has no screen of its own (the generators'
+/// bounding blocks do): Horizon has no call to open another block's menu.
+pub fn is_miner_bounding(host: &dyn Host, pos: [i32; 3]) -> bool {
+    bounding_main(host, pos).is_some()
+}
+
+/// The main block of an M08 bounding block at `pos` (miner, vibrator or desk).
+pub fn bounding_main(host: &dyn Host, pos: [i32; 3]) -> Option<[i32; 3]> {
+    miners::main_of(host, pos).or_else(|| tall_main(host, pos))
+}
+
+/// Only its owner (or an operator) opens a Security Desk.
+pub fn may_open(host: &mut dyn Host, pos: [i32; 3], b: Block) -> bool {
+    b != Block::SecurityDesk || securities::may_open_desk(host, pos)
+}
+
+// --- two-high blocks: one bounding block on top (`AttributeHasBounding.ABOVE_ONLY`) ---
+
+fn is_tall(block: &str) -> bool {
+    block == seismic::BLOCK || block == security::DESK
+}
+
+fn above(pos: [i32; 3]) -> [i32; 3] {
+    [pos[0], pos[1] + 1, pos[2]]
+}
+
+fn tall_main(host: &dyn Host, pos: [i32; 3]) -> Option<[i32; 3]> {
+    let below = [pos[0], pos[1] - 1, pos[2]];
+    (host.block(pos) == generator::BOUNDING && host.mod_block_entity(below).is_some_and(|e| is_tall(&e.id)))
+        .then_some(below)
+}
+
+/// No room above: the block drops as an item, as the miner does.
+fn place_tall(host: &mut dyn Host, pos: [i32; 3]) {
+    if !generators::is_air(host, above(pos)) {
+        host.destroy_block(pos, None, false);
+        return;
+    }
+    generators::set_parts(host, &[above(pos)], generator::BOUNDING, None);
+}
+
+/// Breaking the main block takes the top; breaking the top breaks the main block (which
+/// drops, except for a player in creative mode).
+fn destroy_tall(host: &mut dyn Host, pos: [i32; 3]) -> bool {
+    if let Some(main) = tall_main(host, pos) {
+        seismics::broken(host, main);
+        let creative = host.acting_player().is_some_and(|p| p.game_mode == 1);
+        let _ = host.destroy_block(main, None, creative);
+        return true;
+    }
+    if host.mod_block_entity(pos).is_some_and(|e| is_tall(&e.id)) {
+        seismics::broken(host, pos);
+        generators::set_parts(host, &[above(pos)], "minecraft:air", Some(generator::BOUNDING));
+        return true;
+    }
+    false
+}

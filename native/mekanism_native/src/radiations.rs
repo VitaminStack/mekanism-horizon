@@ -1,0 +1,356 @@
+//! Radiation (M10), the host side: the world's sources and the players' doses, the Dosimeter and
+//! Geiger Counter, the Hazmat Suit's shielding, the Radioactive Waste Barrel and the debug
+//! radioactive source. The rules and numbers are in `radiation.rs`; see docs/sessions/m10-radiation.md.
+//!
+//! State: one process-wide `radiation::World`, loaded from and saved to
+//! `<world>/mekanism_horizon/radiation.txt` (`host.world_dir()`), keyed by the world's folder like
+//! the frequencies (`teleporters.rs`), and written when the world saves (`world_saved`).
+//!
+//! Hooks:
+//! - `server_tick` (start of a running tick): with a chance of 1 in 20 the sources decay once
+//!   (`RadiationManager.onTickPre`), about once a second.
+//! - `player_tick`: with a chance of 1 in 20 the player takes the level at their block, less what
+//!   the worn Hazmat pieces block, and the dose decays (`PlayerExposure.updateEntityRadiation`);
+//!   every tick the dose may hurt and tire them (`RadiationEntity.update`).
+//! - `player_died`: the dose goes back to the baseline (Mekanism does not copy it on death).
+//! - `destroy_block`: a broken block's radioactive chemicals become a source
+//!   (`TileEntityMekanism.preRemoveSideEffects` / `dumpRadiation`).
+//! - `use_item`: the Dosimeter and the Geiger Counter.
+//!
+//! Only players are irradiated: Horizon keeps no data per mob, so mobs' doses are not ported.
+
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use mod_api::{
+    BlockEntityTickEvent, Compound, Direction, EquipmentSlot, Flow, Host, ItemStack, ModFluidTanks, Tag, Text,
+};
+
+use crate::radiation::{self as rad, World};
+use crate::{chemicals, cube, key, offset, read_energy, tank, tanks, write_int};
+
+const FOLDER: &str = "mekanism_horizon";
+const FILE: &str = "radiation.txt";
+/// Barrel block-entity NBT besides Horizon's `fluids`: ticks toward the next decay, and whether it
+/// pushes its contents into the block below (`active`, toggled by sneak-using a Configurator).
+const BARREL_PROCESS: &str = "mekanism_progress";
+const BARREL_ACTIVE: &str = "mekanism_active";
+/// Mekanism's Configurator, which toggles a barrel's output.
+const CONFIGURATOR: &str = "mekanism:configurator";
+/// The click sound of toggling a barrel (`SoundEvents.UI_BUTTON_CLICK`).
+const CLICK: &str = "minecraft:ui.button.click";
+const SOUND_BLOCKS: usize = 4;
+
+/// The blocks of this module, one `Kind::Radiation` in `lib.rs`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Block {
+    WasteBarrel,
+    DebugSource,
+}
+
+pub fn find(block: &str) -> Option<Block> {
+    match block {
+        rad::WASTE_BARREL => Some(Block::WasteBarrel),
+        rad::DEBUG_SOURCE => Some(Block::DebugSource),
+        _ => None,
+    }
+}
+
+struct State {
+    dir: Option<PathBuf>,
+    world: World,
+    rng: u64,
+}
+
+impl State {
+    fn open(dir: Option<PathBuf>) -> State {
+        let text = dir.as_ref().and_then(|d| std::fs::read_to_string(d.join(FOLDER).join(FILE)).ok());
+        let seed = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
+        State { dir, world: text.map_or_else(World::default, |t| World::load(&t)), rng: seed | 1 }
+    }
+
+    /// Write the radiation if it changed (temp file, then rename, as the frequencies).
+    fn flush(&mut self) {
+        if !self.world.dirty {
+            return;
+        }
+        let Some(dir) = &self.dir else { return };
+        let folder = dir.join(FOLDER);
+        let tmp = folder.join("radiation.tmp");
+        let written = std::fs::create_dir_all(&folder)
+            .and_then(|()| std::fs::write(&tmp, self.world.save()))
+            .and_then(|()| std::fs::rename(&tmp, folder.join(FILE)));
+        if written.is_ok() {
+            self.world.dirty = false;
+        }
+    }
+
+    /// xorshift64: a uniform draw in [0, 1).
+    fn roll(&mut self) -> f64 {
+        self.rng ^= self.rng << 13;
+        self.rng ^= self.rng >> 7;
+        self.rng ^= self.rng << 17;
+        (self.rng >> 11) as f64 / (1u64 << 53) as f64
+    }
+
+    /// True once in `n` draws.
+    fn one_in(&mut self, n: u32) -> bool {
+        self.roll() < 1.0 / n as f64
+    }
+}
+
+static STATE: Mutex<Option<State>> = Mutex::new(None);
+
+/// Runs `f` on the radiation of the world the host serves. `f` must not call the host.
+fn with<R>(host: &dyn Host, f: impl FnOnce(&mut State) -> R) -> R {
+    let dir = host.world_dir();
+    let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    if guard.as_ref().is_none_or(|s| s.dir != dir) {
+        if let Some(old) = guard.as_mut() {
+            old.flush();
+        }
+        *guard = Some(State::open(dir));
+    }
+    f(guard.as_mut().expect("opened above"))
+}
+
+/// The world saved its chunks: write the radiation of that world now.
+pub fn save(host: &dyn Host) {
+    let dir = host.world_dir();
+    let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(state) = guard.as_mut().filter(|s| s.dir == dir) {
+        state.flush();
+    }
+}
+
+/// The start of a running server tick: sources decay about once a second.
+pub fn server_tick(host: &dyn Host) {
+    if host.world_dir().is_none() {
+        return;
+    }
+    with(host, |s| {
+        if !s.world.sources.is_empty() && s.one_in(rad::TICKS_PER_SECOND as u32) {
+            s.world.decay_sources();
+        }
+    });
+}
+
+fn block_of(position: [f64; 3]) -> [i32; 3] {
+    position.map(|v| v.floor() as i32)
+}
+
+/// What the acting player wears that blocks radiation (`RadiationUtil.getRadiationResistance`).
+fn worn_shielding(host: &dyn Host, uuid: u128) -> f64 {
+    [EquipmentSlot::Head, EquipmentSlot::Chest, EquipmentSlot::Legs, EquipmentSlot::Feet]
+        .into_iter()
+        .filter_map(|slot| host.player_equipment(uuid, slot))
+        .map(|stack| rad::shielding(&stack.item))
+        .sum()
+}
+
+/// Once a tick for every player: exposure, decay and the dose's effects.
+pub fn player_tick(host: &mut dyn Host) {
+    let Some(p) = host.acting_player() else { return };
+    // `MekanismUtils.isPlayingMode`: survival and adventure.
+    let playing = matches!(p.game_mode, 0 | 2) && p.health > 0.0;
+    let at = block_of(p.position);
+    let shielding = worn_shielding(host, p.uuid);
+    let effect = with(host, |s| {
+        if s.one_in(rad::TICKS_PER_SECOND as u32) {
+            let (level, _) = s.world.level_at(&p.dimension, at);
+            if playing {
+                s.world.expose(p.uuid, level, shielding);
+            } else {
+                let dose = s.world.dose(p.uuid);
+                s.world.set_dose(p.uuid, dose * rad::TARGET_DECAY);
+            }
+        }
+        if !playing {
+            return None;
+        }
+        let dose = s.world.dose(p.uuid);
+        let chance = s.roll();
+        let hurt = s.roll() < 0.5;
+        rad::effect(dose, chance, hurt)
+    });
+    let Some((strength, hurt)) = effect else { return };
+    if hurt && !host.hurt_entity(&p.dimension, p.entity_id as u32, strength, rad::DAMAGE_TYPE, None) {
+        // Should the damage type be missing, hurt as magic: armour does not block either.
+        host.hurt_entity(&p.dimension, p.entity_id as u32, strength, "minecraft:magic", None);
+    }
+    // `FoodData.addExhaustion`: at most 40.
+    if let Some((food, saturation, exhaustion)) = host.player_food(p.uuid) {
+        host.set_player_status(p.uuid, None, Some((food, saturation, (exhaustion + strength).min(40.0))), None);
+    }
+}
+
+/// Death resets the dose to the baseline.
+pub fn player_died(host: &dyn Host, uuid: u128) {
+    with(host, |s| s.world.set_dose(uuid, rad::BASELINE));
+}
+
+fn exposure_line(label: &str, value: String, color: u32) -> Text {
+    Text::colored(format!("{label}: "), 0xAAAAAA).append(Text::colored(value, color))
+}
+
+/// Dosimeter (`ItemDosimeter.use`): the user's dose; Geiger Counter (`ItemGeigerCounter.use`): the
+/// level where they stand. Sneaking passes, as upstream.
+pub fn use_item(host: &mut dyn Host, stack: &ItemStack) -> Flow {
+    let item = &*stack.item;
+    if item != rad::DOSIMETER && item != rad::GEIGER_COUNTER {
+        return Flow::Continue;
+    }
+    if host.sneaking() {
+        return Flow::Continue;
+    }
+    let Some(p) = host.acting_player() else { return Flow::Cancel };
+    let at = block_of(p.position);
+    let lines = with(host, |s| {
+        let mut lines = Vec::new();
+        if item == rad::DOSIMETER {
+            let dose = s.world.dose(p.uuid);
+            let color = rad::severity_color(dose);
+            lines.push(exposure_line("Radiation Exposure", rad::display(dose, "Sv"), color));
+            if dose > rad::MIN_MAGNITUDE {
+                let t = rad::hours_minutes(rad::decay_ticks(dose, rad::TARGET_DECAY));
+                lines.push(exposure_line("Time to Decay", t, color));
+            }
+        } else {
+            let (level, max) = s.world.level_at(&p.dimension, at);
+            let color = rad::severity_color(level);
+            lines.push(exposure_line("Radiation Exposure", rad::display(level, "Sv/h"), color));
+            if level > rad::BASELINE {
+                let t = rad::hours_minutes(rad::decay_ticks(max, rad::SOURCE_DECAY));
+                lines.push(exposure_line("Time to Decay", t, color));
+            }
+        }
+        lines
+    });
+    for line in lines {
+        host.tell(p.uuid, line);
+    }
+    Flow::Cancel
+}
+
+/// Every chemical tank of a block entity's `fluids` list (Horizon's layout, see `tanks::read_fluid`).
+fn all_fluids(nbt: &Compound) -> Vec<(String, i32)> {
+    let Some(Tag::List(list)) = nbt.get(&key(nbt, "fluids")) else { return Vec::new() };
+    list.iter()
+        .filter_map(|t| match t {
+            Tag::Compound(tank) => {
+                let fluid = match tank.get(&key(tank, "Fluid")) {
+                    Some(Tag::String(s)) => s.to_string_lossy(),
+                    _ => return None,
+                };
+                Some((fluid, read_energy(tank, "Amount")))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// A block of this mod is about to break: its radioactive chemicals become a source at its place
+/// (`dumpRadiation`). Creative tanks keep theirs (`shouldDumpRadiation`); shared frequency and
+/// multiblock contents are not the broken block's. Returns whether anything was let out, so the
+/// caller drops the block without it.
+pub fn broken(host: &mut dyn Host, pos: [i32; 3], id: &str, nbt: &Compound, shared: bool) -> bool {
+    if shared || tank::tier_of(id).is_some_and(|t| t.creative) {
+        return false;
+    }
+    let total: f64 = all_fluids(nbt).iter().filter_map(|(f, a)| rad::dumped(Some(f), *a)).sum();
+    if total <= 0.0 {
+        return false;
+    }
+    let dimension = host.dimension().to_owned();
+    with(host, |s| s.world.radiate(&dimension, pos, total));
+    true
+}
+
+/// The barrel's one tank, on its top and bottom only (`RelativeSide.TOP`, `BOTTOM`).
+pub fn fluids(b: Block) -> Option<ModFluidTanks> {
+    (b == Block::WasteBarrel).then(|| ModFluidTanks {
+        tanks: vec![rad::BARREL_CAPACITY],
+        faces: std::array::from_fn(|d| if d == cube::UP || d == cube::DOWN { vec![0] } else { Vec::new() }),
+        inputs: vec![0],
+        outputs: vec![0],
+    })
+}
+
+/// The barrel takes only radioactive chemicals (`StackedWasteBarrel`'s attribute validator).
+pub fn accepts(b: Block, fluid: &str) -> bool {
+    b == Block::WasteBarrel && rad::radioactivity(fluid).is_some()
+}
+
+fn read_int(nbt: &Compound, name: &'static str) -> i32 {
+    read_energy(nbt, name)
+}
+
+pub fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, b: Block) {
+    match b {
+        Block::DebugSource => {
+            let id = chemicals::chemical(rad::DEBUG_CHEMICAL);
+            for dir in 0..6 {
+                host.fluid_insert(offset(event.pos, dir), Direction::ALL[cube::opposite(dir)], &id, 1_000);
+            }
+        }
+        Block::WasteBarrel => barrel_tick(host, event),
+    }
+}
+
+/// `TileEntityRadioactiveWasteBarrel.onUpdateServer`: decay, then, when active, push everything
+/// the block below takes into it through its top.
+fn barrel_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent) {
+    let (fluid, amount) = tanks::read_fluid(&event.entity.nbt);
+    let process = read_int(&event.entity.nbt, BARREL_PROCESS);
+    let (mut amount, process) = rad::barrel_tick(fluid.as_deref(), amount, process);
+    let active = read_int(&event.entity.nbt, BARREL_ACTIVE) != 0;
+    if let Some(id) = fluid.as_deref().filter(|_| active && amount > 0) {
+        let left = host.fluid_insert(offset(event.pos, cube::DOWN), Direction::ALL[cube::UP], id, amount);
+        amount = left.clamp(0, amount);
+    }
+    let e = &mut *event.entity;
+    tanks::write_fluid(&mut e.nbt, fluid.as_deref(), amount);
+    if read_int(&e.nbt, BARREL_PROCESS) != process {
+        write_int(&mut e.nbt, BARREL_PROCESS, process);
+    }
+}
+
+/// Sneak + right click on a barrel: with a Configurator its output turns on or off
+/// (`onSneakRightClick`), with an empty hand it tells what it holds (`BlockRadioactiveWasteBarrel`).
+/// Anything else held is the item's (placing a block against the barrel). Returns whether the
+/// click was the barrel's.
+pub fn right_click(host: &mut dyn Host, pos: [i32; 3], b: Block) -> bool {
+    if b != Block::WasteBarrel || !host.sneaking() {
+        return false;
+    }
+    let held = host.held().map(|(item, _, _)| item);
+    let holds_configurator = held.as_deref() == Some(CONFIGURATOR);
+    if held.is_some() && !holds_configurator {
+        return false;
+    }
+    let Some(p) = host.acting_player() else { return true };
+    let Some(entity) = host.mod_block_entity(pos) else { return true };
+    if holds_configurator {
+        let on = read_int(&entity.nbt, BARREL_ACTIVE) == 0;
+        host.change_mod_block_entity(pos, &mut |m| write_int(&mut m.nbt, BARREL_ACTIVE, on as i32));
+        let at = [pos[0] as f64 + 0.5, pos[1] as f64 + 0.5, pos[2] as f64 + 0.5];
+        host.play_sound(CLICK, at, SOUND_BLOCKS, 0.3, 1.0);
+        host.action_bar(p.uuid, Text::literal(if on { "Output: on" } else { "Output: off" }));
+        return true;
+    }
+    let (fluid, amount) = tanks::read_fluid(&entity.nbt);
+    let line = match fluid.as_deref() {
+        Some(f) if amount > 0 => Text::colored(
+            format!(
+                "{}: {amount} mB ({:.2}%)",
+                chemicals::name(f),
+                amount as f64 * 100.0 / rad::BARREL_CAPACITY as f64
+            ),
+            0xFFA160,
+        ),
+        _ => Text::colored("No chemical", 0xAAAAAA),
+    };
+    host.tell(p.uuid, line);
+    true
+}
