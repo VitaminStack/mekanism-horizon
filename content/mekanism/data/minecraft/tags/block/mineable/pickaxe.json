@@ -67,6 +67,8 @@
     "mekanism:qio_importer",
     "mekanism:qio_exporter",
     "mekanism:qio_redstone_adapter",
+    "mekanism:seismic_vibrator",
+    "mekanism:security_desk",
     "#mekanism:bins",
     "#mekanism:chemical_tanks",
     "#mekanism:fluid_tanks",

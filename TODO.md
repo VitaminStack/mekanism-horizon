@@ -147,10 +147,10 @@
 - [x] Personal Chest and Personal Barrel: 9x6 menu, owner = placer (UUID in NBT), opening and breaking only for the owner or operators, hoppers locked out. No Security Desk (Robit/Security Desk open). See `storage.rs`, `storages.rs`.
 - [ ] Chargepad: not ported. The block needs player inventory access per tick and item energy of foreign items; Horizon only offers `player_tick` and `set_inventory_slot` for that, but no item energy helper. See `docs/KNOWN_ISSUES.md`.
 - [x] Digital Miner. *(Wave 1, accepted in game 18.11.2026: 17 bounding blocks + main block (3×3×2); without a filter and not inverted it mines nothing (as in the original); inverted with radius 2, Y 60 to 63 it mines, uses energy, shows the active model and ejects into the chest 2 behind and 1 above; Silk Touch gives stone instead of cobblestone at 12× energy; the radius survives a restart (only this setting checked). Not ported: redstone, side config, security, upgrades, XP, anchor.)*
-- [ ] Seismic Vibrator. *(Not built.)*
+- [ ] Seismic Vibrator. *(Wave 2, built, not tested in game (`docs/sessions/m08-seismic-security.md`): two high with a bounding block, 5 FE/t, 20 FE storage; the Seismic Reader prints the column below the player in chat while a vibrator runs in that chunk.)*
 - [x] Teleporter, Portable Teleporter, Teleporter Frames. *(Wave 1, accepted in game 18.11.2026: teleport A to B costs energy (-119 FE), too little energy means no teleport; Portable Teleporter teleports (-116 FE); frequencies survive a restart. Channel selection replaces the text entry GUI; GUI labels overlap.)*
 - [ ] Quantum Entangloporter with energy, items, fluids and chemicals. *(Wave 1. Accepted in game 18.11.2026 for items and energy: sharing between members, restarts without duplication, a member whose chunk unloads gives its window back. Fluids, chemicals and members in different dimensions not tested.)*
-- [ ] Robit and Security Desk.
+- [ ] Robit and Security Desk. *(Security Desk: Wave 2, built, not tested in game (`docs/sessions/m08-seismic-security.md`): owner on placed machines, one Public/Private/Trusted mode per owner, trusted list by `/mekanism_security`. Robit not started: needs entity AI.)*
 - [ ] QIO Drive Array, Drives, Dashboard, Importer, Exporter, Redstone Adapter, Portable Dashboard.
 - [ ] Test persistence, dimensions and multiplayer permissions.
 

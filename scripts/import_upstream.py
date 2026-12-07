@@ -54,6 +54,8 @@ ITEM_SKIP = {f'{NS}:{t}_fluid_tank' for t in ('basic', 'advanced', 'elite', 'ult
 # Upstream blockstate variants mapped to the boolean states the native mod sets (Horizon block states here are
 # booleans): the Boiler Valve's `mode` becomes `active` (the coolant mode is not ported).
 STATE_RENAMES = {f'{NS}:boiler_valve': {'mode=input': 'active=false', 'mode=output_steam': 'active=true'}}
+# The Seismic Vibrator's item definition is written by gen_resources.py (upstream's model is a neoforge:composite).
+ITEM_SKIP |= {f'{NS}:seismic_vibrator'}
 REF = re.compile(r'"(#?)(mekanism|mekanismgenerators):([a-z0-9_/.]+)"')
 # Mekanism machine recipe types whose machine exists here.
 MACHINE_RECIPES = {'mekanism:metallurgic_infusing', 'mekanism:chemical_conversion', 'mekanism:enriching',

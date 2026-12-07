@@ -54,6 +54,8 @@
     "mekanism:qio_dashboard",
     "mekanism:qio_importer",
     "mekanism:qio_exporter",
-    "mekanism:qio_redstone_adapter"
+    "mekanism:qio_redstone_adapter",
+    "mekanism:security_desk",
+    "mekanism:seismic_vibrator"
   ]
 }

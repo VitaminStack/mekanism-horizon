@@ -723,6 +723,20 @@ for qid, (qslots, qdata) in QIO_MENUS.items():
     SPECIAL_IDS.append(qid)
     put(f'data/{NS}/horizon/menu/{qid}.json', {'slots': qslots, 'data_slots': qdata, 'results': []})
 # --- end M08 QIO ---
+# --- M08 Seismic Vibrator, Seismic Reader, Security Desk (native/.../seismics.rs, securities.rs) ---
+# Both blocks are two high (`AttributeHasBounding.ABOVE_ONLY`): the top is a `mekanism:bounding_block`, the
+# model reaches y 32. One hidden menu slot each; data = seismic.rs / security.rs DATA_LEN (2).
+block('seismic_vibrator', 'minecraft:barrel', 3.5, 16.0, extra=MACHINE_STATE, occludes=False)
+SPECIAL_IDS.append('seismic_vibrator')
+put(f'data/{NS}/horizon/menu/seismic_vibrator.json', {'slots': 1, 'data_slots': 2, 'results': []})
+block('security_desk', 'minecraft:barrel', 3.5, 16.0, extra=MACHINE_STATE, occludes=False)
+SPECIAL_IDS.append('security_desk')
+put(f'data/{NS}/horizon/menu/security_desk.json', {'slots': 1, 'data_slots': 2, 'results': []})
+item('seismic_reader', stack=1)
+# Upstream's vibrator item model is a `neoforge:composite` (body + shaft); the item shows the block model instead
+# (import_upstream.py skips the upstream item definition).
+put(f'assets/{NS}/items/seismic_vibrator.json', {'model': {'type': 'minecraft:model', 'model': f'{NS}:block/seismic_vibrator'}})
+# --- end M08 Seismic/Security ---
 
 # Base tag for hand-written blocks; import_upstream.py merges Mekanism's own tags into it.
 put('data/minecraft/tags/block/mineable/pickaxe.json',
