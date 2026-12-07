@@ -12,7 +12,7 @@ Branch `claude/w3-hdpe-plastic-04f347` (Wave 3). Content only, generated through
 | `content/mekanism/...` | Generated: item definitions, models, textures, names, recipes, tags `c:rods/plastic`, `minecraft:enchantable/durability`, `minecraft:enchantable/equippable` |
 | `content/mekanismadditions/...` | Generated: 48 recipes (plastic, transparent plastic, Glow Panels) |
 
-Pipeline run: `gen_resources.py`, `import_upstream.py`, `import_generator_models.py`, `import_energy_cube.py`, `gen_additions.py`, `gen_smelting.py` against the upstream checkout `5ec01ae`. Before the change the same run reproduced the committed content exactly (only CRLF stat noise).
+Pipeline run: `gen_resources.py`, `import_upstream.py`, `import_generator_models.py`, `import_energy_cube.py`, `gen_additions.py`, `gen_smelting.py` against the upstream checkout `5ec01ae`; `gen_tools.py` and `gen_chemicals.py` were run too and change nothing. Before the change the same run reproduced the committed content exactly (only CRLF stat noise).
 
 ## Items and values (Mekanism 26.3)
 
@@ -22,7 +22,7 @@ Pipeline run: `gen_resources.py`, `import_upstream.py`, `import_generator_models
 | `mekanism:hdpe_rod` | new, uncommon, stack 64 | `MekanismItems.HDPE_ROD` |
 | `mekanism:hdpe_sheet` | new, uncommon, stack 64 | `MekanismItems.HDPE_SHEET` |
 | `mekanism:hdpe_stick` ("PlaStick") | new, uncommon, stack 64, in `#c:rods/plastic` | `MekanismItems.HDPE_STICK`, `data/c/tags/item/rods/plastic.json` |
-| `mekanism:hdpe_elytra` | new: template `minecraft:elytra` (gives `minecraft:glider`), stack 1, epic, `max_damage` 648, `equippable` chest with `equip_sound` `item.armor.equip_elytra`, `asset_id` `mekanism:hdpe_elytra`, `damage_on_hurt` false, `repairable` `mekanism:hdpe_sheet`; in `#minecraft:enchantable/durability` and `/equippable` | `MekanismItems.HDPE_REINFORCED_ELYTRA`, `assets/mekanism/equipment/hdpe_elytra.json`, upstream item tags |
+| `mekanism:hdpe_elytra` | new: template `minecraft:elytra`, `minecraft:glider` (set explicitly, as upstream), stack 1, epic, `max_damage` 648, `equippable` chest with `equip_sound` `item.armor.equip_elytra`, `asset_id` `mekanism:hdpe_elytra`, `damage_on_hurt` false, `repairable` `mekanism:hdpe_sheet`; in `#minecraft:enchantable/durability` and `/equippable` | `MekanismItems.HDPE_REINFORCED_ELYTRA`, `assets/mekanism/equipment/hdpe_elytra.json`, upstream item tags |
 
 The elytra is a plain item: Horizon reads `minecraft:glider` and the `equippable` slot from the item's components (`item_sync::can_glide_using`), wears the glider down while flying and draws the wings from the chest item's equipment asset (`perspective.rs` `wings_geometry`). No native code is involved. The item definition switches to `hdpe_elytra_broken` through `minecraft:broken`, as upstream.
 
@@ -32,7 +32,7 @@ Upstream paths below `src/datagen/generated/`.
 
 | Recipe | Upstream file |
 |---|---|
-| HDPE Sheet: Enrichment Chamber, 3 `hdpe_pellet` -> 1 sheet | `mekanism/data/mekanism/recipe/enriching/hdpe_sheet.json` |
+| HDPE Sheet: Enrichment Chamber, 3 `hdpe_pellet` -> 1 sheet (input `count` 3 is honoured: `recipe.rs` `sized`, `process.rs` and `factories.rs` check and shrink by `r.count`) | `mekanism/data/mekanism/recipe/enriching/hdpe_sheet.json` |
 | HDPE Rod: 2x2 `hdpe_pellet` | `mekanism/data/mekanism/recipe/hdpe_rod.json` |
 | PlaStick: 2 `hdpe_rod` stacked | `mekanism/data/mekanism/recipe/hdpe_stick.json` |
 | HDPE-Reinforced Elytra: `AHA`/`HPH`/`H H`, A `#mekanism:alloys/atomic`, H `hdpe_sheet`, P elytra | `mekanism/data/mekanism/recipe/hdpe_elytra.json` |
@@ -47,6 +47,7 @@ The pellet itself was already made by the Pressurized Reaction Chamber (`reactio
 ## Gaps
 
 - Upstream recipes with HDPE that stay skipped because their output is not registered: MekaSuit parts, Meka-Tool, Modification Station, `module_base` and all module units (no module system), `sps_casing` (SPS, also needs polonium/plutonium pellets). `module_base` could be registered and crafted, but every use of it is a module, so it would be an item without a function.
+- `native/mekanism_native/api/src/dictionary_tags.rs` (Dictionary tag list, written by `scripts/gen_dictionary_tags.py`) does not list `c:rods/plastic` yet. Regenerating it also picks up unrelated drift (`mekanism:factories/smelting`, `factory_supported/smelting`) and it is native code, so it is left for a follow-up regeneration after the merge.
 - The Additions balloon and walkie-talkie recipes stay skipped (entities/networking not built).
 - Aqua and dark red plastic have no recipe upstream either (no dye tag), as before.
 - Elytra: whether Horizon draws a mod equipment asset's `wings` layer and shows the `minecraft:broken` model is read from the Horizon source, not seen in game.

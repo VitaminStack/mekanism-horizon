@@ -173,10 +173,11 @@ item('substrate')
 # 3 pellets), rod (2x2 pellets), stick (2 rods, `#c:rods/plastic`). Recipes and tags come from upstream.
 for hdpe in ('hdpe_pellet', 'hdpe_rod', 'hdpe_sheet', 'hdpe_stick'):
     item(hdpe, rarity='uncommon')
-# HDPE-Reinforced Elytra (MekanismItems.HDPE_REINFORCED_ELYTRA): a plain item, vanilla elytra behaviour through the
-# elytra template's `minecraft:glider`; durability 648, epic, repaired with HDPE sheets, worn with upstream's
-# `mekanism:hdpe_elytra` equipment asset (wings layer, copied by import_upstream.py).
+# HDPE-Reinforced Elytra (MekanismItems.HDPE_REINFORCED_ELYTRA): a plain item, vanilla elytra behaviour through
+# `minecraft:glider` (set as upstream does, not left to the template); durability 648, epic, repaired with HDPE
+# sheets, worn with upstream's `mekanism:hdpe_elytra` equipment asset (wings layer, copied by import_upstream.py).
 item('hdpe_elytra', 'minecraft:elytra', stack=1, rarity='epic', components={
+    'minecraft:glider': {},
     'minecraft:max_damage': 648,
     'minecraft:equippable': {'slot': 'chest', 'equip_sound': 'minecraft:item.armor.equip_elytra',
                              'asset_id': f'{NS}:hdpe_elytra', 'damage_on_hurt': False},
