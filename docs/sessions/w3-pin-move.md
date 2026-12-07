@@ -113,7 +113,7 @@ Forced by the new API; each place is marked `// pin-move:` in the code.
 - **Item hooks.** They fire only for the package's own items now. The old hooks were global, but the logic
   only acted on Mekanism items.
 - **Disassembler bonus damage.** Applied as before; its energy drain lands up to one tick later.
-- (Agents' findings: see section 5.)
+- Further per-file differences: section 5.
 
 ## 4. Follow-ups now unblocked (`TODO(pin-move)`)
 
@@ -129,7 +129,55 @@ Not done here (API migration only). Each is marked `// TODO(pin-move):` where th
 
 ## 5. Porting notes per file
 
-(filled from the porting agents' reports)
+Groups as ported (glue files; `pin-move:` and `TODO(pin-move)` are marked in the code).
+
+### A (process, factories, recipe, oredicts)
+- pin-move: oredicts::accepts (hopper input) checks the generated oredict_tags table via item_id_hostless; datapack-added tag members refused at the hopper (tick still converts them). None id -> refused.
+- oredicts::button (no host) reads input id via item_id_hostless.
+- TODO(pin-move): recipe.rs Table::refresh keys cache on slice address/len; recipes_of_type now returns Arc<[Recipe]>, Arc::ptr_eq would be safer after /reload.
+- process charge_from_slot edits custom data via compat (no items::edit_data).
+- Ingredient::test now needs a host (factories::matches takes &dyn Host).
+### C (multiblocks, boilers, dynamic_tanks, evaporations, inductions, pumps, radiations)
+- radiations::player_tick snapshots the given PlayerRef (old: acting_player, early return if none).
+- pumps: level.game_rule -> Result<Option<..>>; Err falls back to default as None did.
+- Text::colored gone: private helper colored(s, rgb) via TextStyle color "#RRGGBB" (radiations.rs).
+- private snapshot(host, PlayerRef) in radiations.rs; compat::snapshot_player could be made public.
+### F (fluid_filter)
+- Wraps the game's own FLUIDS handler (nested lookup with thread-local reentrancy guard); is_valid = game AND accepts; insert 0 if refused.
+- insert_any overridden: same-fluid tanks first, then others (old native_fluid_insert order; new default fills by index).
+- capacity not filtered (display may show room in a refusing tank).
+- If another mod adds a before_game FLUIDS provider for these blocks, that one gets wrapped instead.
+- CHEMICALS: not registered fluids -> FluidIdentity::Unresolved only after chunk-load interning; compat fluid_* use fluid_key -> chemicals cannot move through FLUIDS.
+### B (generators, tanks, bins, storages, transmitters, transporters)
+- pin-move: generators draw_model resolves the model via render_assets() per draw (keep() limits it to once per change); tint 0xFFFFFFFF.
+- pin-move: bins close: if an id has no item key the window stays empty and the count stays in NBT.
+- TODO(pin-move): bins plain_stack uses hidden mod_api::__private::item_key(id) inside change_mod_block_entity closures.
+- bins::accepts: item_id_hostless + bin::storable(damage, components) as before.
+### E (items, worn)
+- pin-move: gear.damage: bonus via container.set_new_damage; Disassembler drain queued per attacker (source.causing) and applied via server_tick -> next inventory_tick (up to a tick later).
+- pin-move: gear.can_eat: no player in the hook, "hungry" from vanilla_can_eat (full creative player starts drinking, gets nothing).
+- pin-move: flamethrower flame particle is client-only now: client arm draws it for the local player (old: only the world-running game drew it).
+- TODO(pin-move): edit_held via ItemPlace::PlayerHand.edit may work inside use hooks (queue via inventory_tick unneeded).
+- payloads mekanism:jet_thrust (to server), mekanism:jet_state (to client), version "1".
+- inventory_tick only for attached items: swapping a jetpack for a vanilla chestplate no longer sends state 255; client state expires after 3 s.
+- player slot writes via ItemPlace::PlayerSlot.edit (no re-equip sound); flamethrower uses entities_near.
+- Unverified: acting_player during on_equip/use_finish/on_use_tick; source.causing = attacker entity id.
+### D (special, qios, miners, securities, seismics, teleporters, entangloporter)
+- pin-move: teleporters player_tick skips players with health <= 0 (player_tick_post also fires on the death screen).
+- pin-move: teleporters inventory_tick only for package items: a queued Portable Teleporter edit waits while another mod's item is held.
+- pin-move: entangloporter stack_of(count 0) -> None (callers treated it as nothing).
+- TODO(pin-move): teleporters PENDING edit queue unneeded (ItemPlace::PlayerHand / PlayerRef::set_inventory_slot).
+- panel_button and edit_held still use acting_player() (menu_button runs as guest: likely set; unverified).
+- teleporters with/save take &dyn ServerHost (world_dir server-only).
+
+### Shared (lib.rs, compat.rs)
+- **Fluids and chemicals.** `Hooks::register` declares every Mekanism fluid and chemical id
+  (`chemicals::id_at`) as a tank-only fluid (`r.declare_fluid`). The old game took any id string; 8a268c6
+  resolves only declared fluids, so undeclared chemicals would read as empty through `FLUIDS` and could not
+  move.
+- **`compat::fluid_tanks` capacity.** An empty tank reports its capacity by asking with water: the new
+  handler answers capacity per resource, and a mod block's tank capacity does not depend on the fluid.
+  Tanks that are not in `inputs` now report capacity 0 (the game's rule).
 
 ## 6. In-game smoke checklist (Nightly `8a268c6`)
 
