@@ -6,6 +6,11 @@ Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon Nightly 2026-11-08 `fdc87ae
 
 ## [Unreleased] (as of 2026-12-07)
 
+### Horizon requests checked against the source (2026-12-07)
+- `docs/HORIZON_REQUESTS.md`: each request checked against Horizon `fdc87ae`/`99bd965` and the generated native trait. Still missing: 1 (vanilla recipes), 2 (sides per block entity), 3 (mod fluids). Not needed: 4 (Electric Bow: `release_using` + `Host::summon`), 6 (Obsidian TNT: `summon` of primed TNT with `explosion_power`). 5 (entities) mostly not needed, 7 narrowed to the block entity's last NBT on removal.
+- Horizon moved from GitHub to [GitLab](https://gitlab.com/horizon-rust/horizon). Checked again at HEAD `8a268c6` (2026-12-07): requests 1, 2, 3 and 7 are solved there (`recipes_of_type` for vanilla types, capabilities per `BlockSide`, content fluids with world block and bucket, hook `pre_remove_side_effects`). Nothing needs to be sent; the blocker is now the pin to `fdc87ae` and the reorganised mod API (new TODO item in M00).
+- `TODO.md` and `docs/KNOWN_ISSUES.md`: Electric Bow, Obsidian TNT and the Additions entities are no longer listed as blocked by Horizon.
+
 ### Wave 2 (M08, M09, M10/M11)
 Built in five sessions, merged in `test/wave2-acceptance`. Native code not compiled, nothing tested in game; details and in-game checklists in `docs/sessions/`.
 - M09 Thermal Evaporation Plant: block, valve, controller, brine to lithium with heat and solar bonus (`m09-thermal-evaporation.md`).

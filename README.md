@@ -8,9 +8,9 @@ Unofficial port of [Mekanism](https://github.com/mekanism/Mekanism) for [Minecra
 
 <!-- progress:start -->
 ```text
-Total                       ███████████░░░░░░░░░  54%  (90/166)
+Total                       ███████████░░░░░░░░░  54%  (90/167)
 
-Project base                ████████████████████ 100%  (10/10)
+Project base                ██████████████████░░  91%  (10/11)
 Energy Cube                 ████████████████████ 100%  (10/10)
 Resources & energy          █████████████░░░░░░░  65%  (15/23)
 Machines & chemistry        ██████████████░░░░░░  70%  (19/27)
