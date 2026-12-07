@@ -20,7 +20,7 @@ Checked: the Horizon source at `fdc87ae` and at `99bd965` (API 413, 2026-11-08) 
 
 `99bd965` adds only `native_force_chunk` (API 412) and `native_force_chunk_in` (API 413) over `fdc87ae`. Neither changes a request; they matter for the Anchor Upgrade and the Dimensional Stabilizer.
 
-**Horizon moved to GitLab.** On 2026-12-07 every repository of the `horizon-rust` organisation on GitHub answered 404; the source is now at [gitlab.com/horizon-rust/horizon](https://gitlab.com/horizon-rust/horizon), which also has the pinned commit `fdc87ae`. `native/mekanism_native/api/Cargo.toml` still names the GitHub URL: a machine without the Cargo cache cannot fetch it.
+**Horizon moved to GitLab.** On 2026-12-07 every repository of the `horizon-rust` organisation on GitHub answered 404; the source is now at [gitlab.com/horizon-rust/horizon](https://gitlab.com/horizon-rust/horizon), which also has the pinned commit `fdc87ae`. `native/mekanism_native/api/Cargo.toml`, its `Cargo.lock` and `scripts/Install-Horizon-Tool.ps1` name the GitLab URL since 2026-12-07 (same revision).
 
 ## Check against Horizon HEAD (2026-12-07)
 

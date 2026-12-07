@@ -37,7 +37,7 @@
 - [x] Document the test and build guide for Windows. *(`README-WINDOWS.md`.)*
 - [x] CI: content validation, Rust tests, JSON checks; native build when reproducible. *(`.github/workflows/ci.yml`; native build not in CI, it needs the launcher.)*
 - [x] Check and include the license and copyright of the original assets/code taken over. *(MIT, `content/mekanism/LICENSE-MEKANISM`.)*
-- [ ] Move the Horizon pin from `fdc87ae` to a current nightly and port `native/mekanism_native` to the reorganised mod API (`horizon-mod-api`, `horizon-mod-vocab`, host areas, capabilities). *(Horizon moved to [GitLab](https://gitlab.com/horizon-rust/horizon); `api/Cargo.toml` still names the GitHub URL. At HEAD `8a268c6` vanilla recipes, sides per block entity, mod fluids with buckets and block entity removal exist, see `docs/HORIZON_REQUESTS.md`. Unblocks the Formulaic Assemblicator, sided I/O and auto-eject, Configurator modes, Mekanism fluid buckets/blocks.)*
+- [ ] Move the Horizon pin from `fdc87ae` to a current nightly and port `native/mekanism_native` to the reorganised mod API (`horizon-mod-api`, `horizon-mod-vocab`, host areas, capabilities). *(Horizon moved to [GitLab](https://gitlab.com/horizon-rust/horizon); `api/Cargo.toml` points to GitLab since 07.12.2026, same revision. At HEAD `8a268c6` vanilla recipes, sides per block entity, mod fluids with buckets and block entity removal exist, see `docs/HORIZON_REQUESTS.md`. Unblocks the Formulaic Assemblicator, sided I/O and auto-eject, Configurator modes, Mekanism fluid buckets/blocks.)*
 
 ## M01 - Basic Energy Cube: first fully working block [P0]
 
