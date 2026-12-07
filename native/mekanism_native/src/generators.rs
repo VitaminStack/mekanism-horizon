@@ -7,9 +7,11 @@
 //! neighbouring cube or machine on their output side (`give`).
 
 use mod_api::{
-    BlockEntityDraw, BlockEntityTickEvent, Compound, Host, ItemStack, ModContainer, ModEnergyBuffer,
-    ModFluidTanks, NativeScreen, ScreenDrawEvent, Tag,
+    BlockEntityDrawContext, ClientHost, Compound, DrawContext, Host, Identifier, ItemStack, ModContainer,
+    ModEnergyBuffer, ModFluidTanks, ServerHost, Tag,
 };
+
+use crate::compat::{self, BlockEntityTickEvent, HostExt, NativeScreen, ScreenDrawEvent, ServerExt};
 
 use super::{
     MekanismNative, SOUND_WEATHER, chemicals, cube, facing, gauge, generator, give, key, offset, read_energy,
@@ -84,7 +86,7 @@ fn main_of(host: &dyn Host, nbt: &Compound, pos: [i32; 3]) -> Option<(&'static s
 }
 
 /// A bounding block's tick: copy its main block's menu data.
-pub(super) fn bounding_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent) {
+pub(super) fn bounding_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) {
     let main = main_of(host, &event.entity.nbt, event.pos);
     let mut data = Vec::new();
     if let Some((g, m)) = main {
@@ -151,12 +153,7 @@ pub(super) fn energy_buffer(g: &str) -> ModEnergyBuffer {
 /// (Mekanism: every side but the front; Horizon's faces are per block type).
 /// Input only: nothing takes the fuel back out.
 pub(super) fn gas_fluids() -> ModFluidTanks {
-    ModFluidTanks {
-        tanks: vec![generator::GAS_TANK],
-        faces: std::array::from_fn(|_| vec![0]),
-        inputs: vec![0],
-        outputs: Vec::new(),
-    }
+    compat::fluid_tanks(vec![generator::GAS_TANK], std::array::from_fn(|_| vec![0]), vec![0], Vec::new())
 }
 
 pub(super) fn screen(g: &str) -> NativeScreen {
@@ -173,10 +170,11 @@ pub(super) fn screen(g: &str) -> NativeScreen {
         inventory_x: 8.0,
         own_labels: true,
         own_background: false,
+        ..Default::default()
     }
 }
 
-pub(super) fn draw(host: &dyn Host, event: &mut ScreenDrawEvent, g: &str) {
+pub(super) fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent, g: &str) {
     match g {
         generator::HEAT => draw_heat(host, event),
         generator::BIO => draw_bio(host, event),
@@ -202,7 +200,7 @@ pub(super) fn tooltip(g: &str, data: &[i32], at: [f32; 2]) -> Vec<String> {
 }
 
 impl MekanismNative {
-    pub(super) fn generator_tick(&self, host: &mut dyn Host, event: &mut BlockEntityTickEvent, g: &str) {
+    pub(super) fn generator_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, g: &str) {
         match g {
             generator::HEAT => self.heat_tick(host, event),
             generator::SOLAR => self.solar_tick(host, event),
@@ -216,7 +214,7 @@ impl MekanismNative {
     /// One Heat Generator tick: the fuel slot fills the lava tank (a lava
     /// bucket whole, leaving the bucket; a furnace fuel by its burn time), then
     /// `generator::Heat::tick`, then the energy goes out of the front.
-    fn heat_tick(&self, host: &mut dyn Host, event: &mut BlockEntityTickEvent) {
+    fn heat_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) {
         let pos = event.pos;
         let entity = &*event.entity;
         let mut items: Vec<Option<ItemStack>> = entity.items.clone();
@@ -229,7 +227,7 @@ impl MekanismNative {
         };
 
         if let Some(stack) = &items[0] {
-            if &*stack.item == "minecraft:lava_bucket" {
+            if compat::item_id(host, stack) == "minecraft:lava_bucket" {
                 if state.lava + generator::LAVA_TANK <= generator::LAVA_TANK {
                     if let Some(bucket) = host.item_from_snbt("{id:\"minecraft:bucket\",count:1}") {
                         state.lava += generator::LAVA_TANK;
@@ -253,7 +251,7 @@ impl MekanismNative {
         // The model glows while burning; set the property only on change.
         let want = if tick.active { "true" } else { "false" };
         if host.block_property(pos, "active").as_deref() != Some(want) {
-            host.set_block_property(pos, "active", want);
+            host.set_block_property_at(pos, "active", want);
         }
 
         let e = &mut *event.entity;
@@ -275,7 +273,7 @@ impl MekanismNative {
 
     /// One Bio Generator tick, as Mekanism's `TileEntityBioGenerator`: fill
     /// the tank from the fuel slot, burn 1 mB for 25 FE, push out of the front.
-    fn bio_tick(&self, host: &mut dyn Host, event: &mut BlockEntityTickEvent) {
+    fn bio_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) {
         let pos = event.pos;
         let entity = &*event.entity;
         let mut items: Vec<Option<ItemStack>> = entity.items.clone();
@@ -316,7 +314,7 @@ impl MekanismNative {
 
     /// One Gas-Burning Generator tick, as Mekanism's `TileEntityGasGenerator`:
     /// burn the tank's fuel (`generator::gas_tick`), push the energy out of the front.
-    fn gas_tick(&self, host: &mut dyn Host, event: &mut BlockEntityTickEvent) {
+    fn gas_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) {
         let pos = event.pos;
         let (fluid, tank) = tanks::read_fluid(&event.entity.nbt);
         let mut amount = tank.clamp(0, generator::GAS_TANK);
@@ -339,7 +337,7 @@ impl MekanismNative {
 
     /// One Advanced Solar Generator tick: its nine sky checks are the 3 x 3
     /// above the panel (the sky light over each bounding block of its top).
-    fn advanced_solar_tick(&self, host: &mut dyn Host, event: &mut BlockEntityTickEvent) {
+    fn advanced_solar_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) {
         let pos = event.pos;
         let storage = generator::ADVANCED_SOLAR_STORAGE;
         let mut stored = read_energy(&event.entity.nbt, ENERGY).clamp(0, storage);
@@ -373,7 +371,7 @@ impl MekanismNative {
 
     /// One Wind Generator tick: the output rises with the height of its top
     /// (four blocks up), which must see the sky.
-    fn wind_tick(&self, host: &mut dyn Host, event: &mut BlockEntityTickEvent) {
+    fn wind_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) {
         let pos = event.pos;
         let storage = generator::WIND_STORAGE;
         let mut stored = read_energy(&event.entity.nbt, ENERGY).clamp(0, storage);
@@ -403,7 +401,7 @@ impl MekanismNative {
 
     /// One Solar Generator tick: produce while it sees the sun, then the energy
     /// goes out of the bottom.
-    fn solar_tick(&self, host: &mut dyn Host, event: &mut BlockEntityTickEvent) {
+    fn solar_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) {
         let pos = event.pos;
         let mut stored = read_energy(&event.entity.nbt, ENERGY).clamp(0, generator::SOLAR_STORAGE);
         let dimension = host.dimension();
@@ -430,7 +428,7 @@ impl MekanismNative {
 
 /// A furnace fuel's burn time: vanilla's fuels by id, then by item tag.
 pub(super) fn burn_time(host: &dyn Host, stack: &ItemStack) -> Option<i32> {
-    generator::fuel_burn_time(&stack.item).or_else(|| {
+    generator::fuel_burn_time(&compat::item_id(host, stack)).or_else(|| {
         generator::FUEL_TAGS
             .iter()
             .find(|(tag, _)| host.server_item_in_tag(stack, tag).unwrap_or(false))
@@ -461,7 +459,7 @@ const UPDATE_ALL: i32 = 3;
 /// one block at a time through the level, as Mekanism's `setBlock` does.
 /// Not `Host::edit_blocks`: its bulk path sends the chunk whole later, and
 /// inside a player's break that left clients a stale copy of the multiblock.
-pub(super) fn set_parts(host: &mut dyn Host, parts: &[[i32; 3]], block: &str, only: Option<&str>) {
+pub(super) fn set_parts(host: &mut dyn ServerHost, parts: &[[i32; 3]], block: &str, only: Option<&str>) {
     let Some(state) = host.default_state(block) else { return };
     let dimension = host.dimension().to_owned();
     for &p in parts {
@@ -474,17 +472,17 @@ pub(super) fn set_parts(host: &mut dyn Host, parts: &[[i32; 3]], block: &str, on
 /// Mekanism's `HandleBoundingBlock`: the rest of a multiblock's shape is
 /// bounding blocks. A placement without room for them is undone and the main
 /// block drops as an item, as close as Horizon gets to vanilla's refused placement.
-pub(super) fn place_multiblock(host: &mut dyn Host, pos: [i32; 3], block: &str) {
+pub(super) fn place_multiblock(host: &mut dyn ServerHost, pos: [i32; 3], block: &str) {
     let parts: Vec<[i32; 3]> = generator::bounding_offsets(block).into_iter().map(|o| add(pos, o)).collect();
     if !parts.iter().all(|&p| is_air(host, p)) {
-        host.destroy_block(pos, None, false);
+        let _ = host.destroy_block(pos, None, false);
         return;
     }
     set_parts(host, &parts, generator::BOUNDING, None);
 }
 
 /// Removes a multiblock's bounding blocks (only bounding blocks, leaving `except`).
-pub(super) fn remove_bounding(host: &mut dyn Host, main: [i32; 3], block: &str, except: Option<[i32; 3]>) {
+pub(super) fn remove_bounding(host: &mut dyn ServerHost, main: [i32; 3], block: &str, except: Option<[i32; 3]>) {
     let parts: Vec<[i32; 3]> = generator::bounding_offsets(block)
         .into_iter()
         .map(|o| add(main, o))
@@ -501,7 +499,7 @@ pub(super) fn bounding_main(host: &dyn Host, pos: [i32; 3]) -> Option<(&'static 
 }
 
 /// A vertical energy bar with its own fill colour.
-pub(super) fn energy_bar(host: &dyn Host, batch: &mut mod_api::HudBatch, origin: [f32; 2], energy: i32, capacity: i32) {
+pub(super) fn energy_bar(host: &dyn Host, batch: &mut dyn DrawContext, origin: [f32; 2], energy: i32, capacity: i32) {
     let [x, y, w, h] = generator::ENERGY_BAR;
     gauge(host, batch, [origin[0] + x, origin[1] + y, w, h], energy as f32 / capacity as f32, 0xFF50C878);
 }
@@ -525,7 +523,7 @@ pub(super) fn turn_y(v: [f32; 3], degrees: f32, about: f32) -> [f32; 3] {
 
 /// The Wind Generator's tower and blades, turned to its facing; the blades
 /// spin about the hub while it runs. Kept until the block entity changes.
-pub(super) fn draw_wind(host: &dyn Host, pos: [i32; 3], active: bool, draw: &mut BlockEntityDraw) {
+pub(super) fn draw_wind(host: &dyn ClientHost, pos: [i32; 3], active: bool, draw: &mut dyn BlockEntityDrawContext) {
     let turn = facing_degrees(facing(host, pos));
     let speed = if active { generator::wind_rotor_speed(pos[1], host.dimension()) } else { 0.0 };
     // `spin` takes the axis and pivot in the block's own coordinates, whatever the pose.
@@ -540,7 +538,7 @@ pub(super) fn draw_wind(host: &dyn Host, pos: [i32; 3], active: bool, draw: &mut
         for (model, moved, _) in generator::WIND_PARTS.iter().filter(|p| p.2 == blades) {
             draw.push();
             draw.translate([-moved[0], -moved[1], -moved[2]]);
-            host.draw_model(draw, model, 0xFFFFFF);
+            draw_model(host, draw, model);
             draw.pop();
         }
     }
@@ -549,20 +547,31 @@ pub(super) fn draw_wind(host: &dyn Host, pos: [i32; 3], active: bool, draw: &mut
     draw.keep();
 }
 
+/// The old `host.draw_model(draw, name, 0xFFFFFF)`: the standalone model `name`, untinted
+/// (white is `0xFFFFFFFF` now, the tint being ARGB). Nothing is drawn for an unknown model, as before.
+// pin-move: the model is resolved on every draw, not once in `client_setup` and on resource
+// reload (that needs hooks outside this file); `keep` makes that once per block entity change.
+fn draw_model(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, name: &str) {
+    let Ok(id) = Identifier::parse(name) else { return };
+    if let Ok(model) = host.render_assets().model(&id) {
+        let _ = draw.model(model, 0xFFFF_FFFF);
+    }
+}
+
 /// The Advanced Solar Generator's upper pole and panels, one block above its
 /// main block and turned to its facing (its block model holds only the foot).
-pub(super) fn draw_advanced_solar_top(host: &dyn Host, pos: [i32; 3], draw: &mut BlockEntityDraw) {
+pub(super) fn draw_advanced_solar_top(host: &dyn ClientHost, pos: [i32; 3], draw: &mut dyn BlockEntityDrawContext) {
     draw.push();
     draw.rotate_about([0.0, 1.0, 0.0], facing_degrees(facing(host, pos)), [0.5, 0.0, 0.5]);
     draw.translate([0.0, 1.0, 0.0]);
-    host.draw_model(draw, generator::ADVANCED_SOLAR_TOP, 0xFFFFFF);
+    draw_model(host, draw, generator::ADVANCED_SOLAR_TOP);
     draw.pop();
     draw.keep();
 }
 
 /// The Bio Generator's screen, in Mekanism's layout: fuel bar at the left
 /// edge, fuel slot, energy bar right.
-pub(super) fn draw_bio(host: &dyn Host, event: &mut ScreenDrawEvent) {
+pub(super) fn draw_bio(host: &dyn ClientHost, event: &mut ScreenDrawEvent) {
     let [x, y] = event.origin;
     let d = |i: usize| event.data.get(i).copied().unwrap_or(0);
     let title = host.screen_title().unwrap_or_else(|| "Bio-Generator".to_owned());
@@ -580,7 +589,7 @@ pub(super) fn draw_bio(host: &dyn Host, event: &mut ScreenDrawEvent) {
 
 /// The Gas-Burning Generator's screen: the fuel gauge (in the chemical's
 /// colour) in the middle, Mekanism's burn rate below, the energy bar right.
-pub(super) fn draw_gas(host: &dyn Host, event: &mut ScreenDrawEvent) {
+pub(super) fn draw_gas(host: &dyn ClientHost, event: &mut ScreenDrawEvent) {
     let [x, y] = event.origin;
     let d = |i: usize| event.data.get(i).copied().unwrap_or(0);
     let title = match host.screen_title() {
@@ -609,7 +618,7 @@ pub(super) fn draw_gas(host: &dyn Host, event: &mut ScreenDrawEvent) {
 
 /// The Heat Generator's screen: fuel slot left, lava gauge in the middle,
 /// energy bar right; the temperature under the fuel slot.
-pub(super) fn draw_heat(host: &dyn Host, event: &mut ScreenDrawEvent) {
+pub(super) fn draw_heat(host: &dyn ClientHost, event: &mut ScreenDrawEvent) {
     let [x, y] = event.origin;
     let d = |i: usize| event.data.get(i).copied().unwrap_or(0);
     let title = host.screen_title().unwrap_or_else(|| "Heat Generator".to_owned());
@@ -625,7 +634,7 @@ pub(super) fn draw_heat(host: &dyn Host, event: &mut ScreenDrawEvent) {
 
 /// The Solar Generator's screen: Mekanism's inner screen with energy and
 /// production, the sun indicator left of it, the energy bar right.
-pub(super) fn draw_solar(host: &dyn Host, event: &mut ScreenDrawEvent, g: &str) {
+pub(super) fn draw_solar(host: &dyn ClientHost, event: &mut ScreenDrawEvent, g: &str) {
     let [x, y] = event.origin;
     let d = |i: usize| event.data.get(i).copied().unwrap_or(0);
     let title = match host.screen_title() {

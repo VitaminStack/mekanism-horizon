@@ -19,7 +19,9 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use mod_api::{BlockEntityTickEvent, Compound, Direction, Host, ItemStack, ModBlockEntity, ModContainer, Tag, Text};
+use mod_api::{Compound, Direction, ItemStack, ModContainer, ServerHost, Tag, Text};
+
+use crate::compat::{BlockEntityTickEvent, HostExt, ModBlockEntity, ServerExt};
 
 use crate::transporter::{self, Action, Cell, Connection, Graph, Link, Pos, Sides, Tier, Transit, Variant};
 use crate::{cube, key, offset};
@@ -102,7 +104,7 @@ fn free_slot(items: &[Option<ItemStack>]) -> Option<usize> {
 
 /// A graph read from the world as it is this tick.
 struct World<'a> {
-    host: &'a mut dyn Host,
+    host: &'a mut dyn ServerHost,
     cache: HashMap<Pos, Cell>,
 }
 
@@ -129,7 +131,7 @@ impl Graph for World<'_> {
 
 /// Gives the stack to the transporter at `to`, which it enters by `entered`.
 /// False when that block has no room (or is not a transporter).
-fn receive(host: &mut dyn Host, to: Pos, entered: usize, stack: &ItemStack, transit: &Transit) -> bool {
+fn receive(host: &mut dyn ServerHost, to: Pos, entered: usize, stack: &ItemStack, transit: &Transit) -> bool {
     let mut taken = false;
     host.change_mod_block_entity(to, &mut |m: &mut ModBlockEntity| {
         if transporter::tier_of(&m.id).is_none() {
@@ -147,7 +149,7 @@ fn receive(host: &mut dyn Host, to: Pos, entered: usize, stack: &ItemStack, tran
 }
 
 /// Takes `tier.pull` items from the first non-empty slot of each Pull side's inventory.
-fn pull(host: &mut dyn Host, e: &mut ModBlockEntity, pos: Pos, t: &Tier, sides: &Sides, transit: &mut [Transit]) {
+fn pull(host: &mut dyn ServerHost, e: &mut ModBlockEntity, pos: Pos, t: &Tier, sides: &Sides, transit: &mut [Transit]) {
     if !sides.connection.contains(&Connection::Pull) || free_slot(&e.items).is_none() {
         return;
     }
@@ -177,7 +179,7 @@ fn pull(host: &mut dyn Host, e: &mut ModBlockEntity, pos: Pos, t: &Tier, sides: 
         }
         let dimension = place.0.as_str();
         for from in 0..SCAN_SLOTS {
-            if let Some(stack) = host.extract_item(dimension, np, direction(cube::opposite(d)), from, t.pull).filter(|s| s.count > 0) {
+            if let Some(stack) = host.extract_item(dimension, np, direction(cube::opposite(d)), from, t.pull).filter(|s| s.count() > 0) {
                 e.items[slot] = Some(stack);
                 transit[slot] = Transit::fresh(Some(d), Some(np));
                 break;
@@ -188,19 +190,19 @@ fn pull(host: &mut dyn Host, e: &mut ModBlockEntity, pos: Pos, t: &Tier, sides: 
 
 /// Sets each arm's block state: a side that is on and has a transporter or an
 /// inventory beyond it.
-fn show_arms(host: &mut dyn Host, pos: Pos, sides: &Sides) {
+fn show_arms(host: &mut dyn ServerHost, pos: Pos, sides: &Sides) {
     for dir in 0..6 {
         let block = host.block(offset(pos, dir));
         let on = sides.connection[dir] != Connection::None
             && (transporter::tier_of(&block).is_some() || transporter::is_inventory_block(&block));
         let want = if on { "true" } else { "false" };
         if host.block_property(pos, cube::DIR_NAMES[dir]).as_deref() != Some(want) {
-            host.set_block_property(pos, cube::DIR_NAMES[dir], want);
+            host.set_block_property_at(pos, cube::DIR_NAMES[dir], want);
         }
     }
 }
 
-pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, t: &'static Tier) {
+pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, t: &'static Tier) {
     let pos = event.pos;
     let sides = read_sides(&event.entity.nbt);
     show_arms(host, pos, &sides);
@@ -234,7 +236,7 @@ pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, t: &'s
                 }
             }
             Action::Deliver(d) => {
-                let rest = world.host.insert_item(offset(pos, d), direction(cube::opposite(d)), stack.clone()).filter(|s| s.count > 0);
+                let rest = world.host.insert_item(offset(pos, d), direction(cube::opposite(d)), stack.clone()).filter(|s| s.count() > 0);
                 if let Some(rest) = rest {
                     e.items[i] = Some(rest);
                     transporter::refused(&mut transit[i], action, Some(pos));
@@ -257,7 +259,7 @@ fn side_of(face: [i32; 3]) -> Option<usize> {
 /// cycles the connection of the side clicked (normal, push, pull, none), which
 /// stands in for the Configurator, not in this repository yet. True when the
 /// click was ours.
-pub(super) fn right_click(host: &mut dyn Host, pos: Pos, face: [i32; 3], t: &Tier) -> bool {
+pub(super) fn right_click(host: &mut dyn ServerHost, pos: Pos, face: [i32; 3], t: &Tier) -> bool {
     if host.held().is_some() {
         return false;
     }

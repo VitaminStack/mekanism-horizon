@@ -8,7 +8,9 @@
 //! output port refills its buffer from it and offers the energy to the Mekanism
 //! blocks beside it (`give`); cables and other mods' blocks use the buffer itself.
 
-use mod_api::{BlockEntityTickEvent, Compound, Host, ModEnergyBuffer, ScreenDrawEvent, Tag};
+use mod_api::{ClientHost, Compound, ModEnergyBuffer, ServerHost, Tag};
+
+use crate::compat::{BlockEntityTickEvent, HostExt, ScreenDrawEvent, ServerExt};
 
 use super::dynamic_tanks::{read_long, write_long};
 use super::induction::{self as ind, Totals};
@@ -95,7 +97,7 @@ pub(super) fn master_tick(nbt: &Compound, data: &mut Vec<i32>, is_port: bool) {
 }
 
 /// A port's tick: trade with the master.
-pub(super) fn member_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, master: [i32; 3]) {
+pub(super) fn member_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, master: [i32; 3]) {
     if &*event.entity.id != ind::PORT || master == event.pos {
         return;
     }
@@ -135,7 +137,7 @@ pub(super) fn energy_buffer() -> ModEnergyBuffer {
     }
 }
 
-pub(super) fn draw(host: &dyn Host, event: &mut ScreenDrawEvent) {
+pub(super) fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent) {
     let [x, y] = event.origin;
     let data = event.data;
     let title = host.screen_title().unwrap_or_else(|| "Induction Matrix".to_owned());

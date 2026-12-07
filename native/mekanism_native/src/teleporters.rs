@@ -27,9 +27,11 @@ use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use mod_api::{
-    BlockEntityTickEvent, Compound, Flow, Host, InventoryTickEvent, ItemBarEvent, ItemStack, ModContainer,
-    ModEnergyBuffer, NativeScreen, ScreenDrawEvent, Tag, Text,
+    ClientHost, Compound, Flow, Host, InventoryTickEvent, ItemBarEvent, ItemStack, ModContainer, ModEnergyBuffer,
+    PlayerRef, ServerHost, Tag, Text,
 };
+
+use crate::compat::{self, BlockEntityTickEvent, HostExt, NativeScreen, ScreenDrawEvent, ServerExt, ServerPlayer};
 
 use crate::frequency::{self as freq, Choice, Error, Identity, Kind as FKind, Member, Pos, Registry};
 use crate::teleporter::{self, Frame, Gate, Status};
@@ -112,7 +114,7 @@ pub(super) fn now_ms() -> u64 {
 
 /// Runs `f` on the state of the world the host serves, then saves it if due. `f` must not call
 /// the host (the lock is held), so it works on what the caller fetched before.
-pub(super) fn with<R>(host: &mut dyn Host, f: impl FnOnce(&mut State, u64) -> R) -> R {
+pub(super) fn with<R>(host: &dyn ServerHost, f: impl FnOnce(&mut State, u64) -> R) -> R {
     let dir = host.world_dir();
     let now = now_ms();
     let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
@@ -128,7 +130,7 @@ pub(super) fn with<R>(host: &mut dyn Host, f: impl FnOnce(&mut State, u64) -> R)
 
 /// The world saved its chunks (`world_saved`): write the registry of that world now, so both
 /// are the same tick's snapshot.
-pub(super) fn save(host: &dyn Host) {
+pub(super) fn save(host: &dyn ServerHost) {
     let dir = host.world_dir();
     let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(state) = guard.as_mut().filter(|s| s.dir == dir) {
@@ -199,7 +201,7 @@ pub(super) fn panel_data(nbt: &Compound, kind: FKind) -> [i32; 4] {
 
 /// A panel button: previous/next channel and the mode only change the selection; Set creates the
 /// selected frequency if it does not exist and binds the block to it; Delete removes it.
-pub(super) fn panel_button(host: &mut dyn Host, nbt: &mut Compound, kind: FKind, id: i32) {
+pub(super) fn panel_button(host: &mut dyn ServerHost, nbt: &mut Compound, kind: FKind, id: i32) {
     let sel = selection(nbt);
     if !matches!(id, freq::BUTTON_SET | freq::BUTTON_DELETE) {
         write_selection(nbt, sel.press(id));
@@ -233,7 +235,7 @@ pub(super) fn panel_button(host: &mut dyn Host, nbt: &mut Compound, kind: FKind,
 }
 
 /// The panel's buttons and labels, drawn on a screen of 176 px width; `y` is the title row.
-pub(super) fn draw_panel(host: &dyn Host, event: &mut ScreenDrawEvent, kind_name: &str) {
+pub(super) fn draw_panel(host: &dyn ClientHost, event: &mut ScreenDrawEvent, kind_name: &str) {
     let [x, y] = event.origin;
     let d = |i: usize| event.data.get(i).copied().unwrap_or(0);
     let (channel, public, bound_channel, bound_public) = (d(0), d(1) != 0, d(2), d(3) != 0);
@@ -295,10 +297,11 @@ pub(super) fn screen() -> NativeScreen {
         inventory_x: 8.0,
         own_labels: true,
         own_background: false,
+        ..Default::default()
     }
 }
 
-pub(super) fn draw(host: &dyn Host, event: &mut ScreenDrawEvent) {
+pub(super) fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent) {
     let [x, y] = event.origin;
     let title = host.screen_title().unwrap_or_else(|| "Teleporter".to_owned());
     host.text(event.batch, &title, [x + 8.0, y + 6.0], 0x404040, false);
@@ -319,7 +322,7 @@ pub(super) fn draw(host: &dyn Host, event: &mut ScreenDrawEvent) {
 
 /// One teleporter tick (`TileEntityTeleporter.onUpdateServer`): find the frame, register as
 /// active on the bound frequency and work out the status.
-pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent) {
+pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) {
     let pos = event.pos;
     let dimension = host.dimension().to_owned();
     let id = bound(&event.entity.nbt, FKind::Teleporter);
@@ -354,7 +357,7 @@ pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent) {
 }
 
 /// A teleporter was broken or replaced.
-pub(super) fn forget(host: &mut dyn Host, pos: Pos) {
+pub(super) fn forget(host: &mut dyn ServerHost, pos: Pos) {
     let member = Member::new(host.dimension(), pos);
     with(host, |s, _| {
         s.registry.forget(&member);
@@ -363,11 +366,34 @@ pub(super) fn forget(host: &mut dyn Host, pos: Pos) {
     });
 }
 
-/// `TileEntityTeleporter.teleport` for the acting player: if they stand in the bounds of a ready
-/// teleporter and have not just arrived there, pay from that teleporter and send them to the
-/// closest active teleporter on its frequency.
-pub(super) fn player_tick(host: &mut dyn Host) {
-    let Some(p) = host.acting_player() else { return };
+/// A snapshot of `p` (the old `NativeServerPlayer`), as `compat` takes it for the acting player.
+pub(super) fn snapshot(host: &dyn Host, p: PlayerRef) -> ServerPlayer {
+    let e = p.entity();
+    let rotation = e.rotation(host).unwrap_or([0.0, 0.0]);
+    ServerPlayer {
+        uuid: p.uuid(),
+        name: p.name(host).unwrap_or_default(),
+        permission: p.permission_level(host).unwrap_or(0),
+        dimension: p.dimension(host).map(|d| d.to_string()).unwrap_or_default(),
+        position: e.position(host).unwrap_or([0.0; 3]),
+        game_mode: p.game_mode(host).map_or(0, |m| m as i32),
+        health: host.living(e).and_then(|l| l.health(host)).unwrap_or(0.0),
+        yaw: rotation[0],
+        pitch: rotation[1],
+        entity_id: e.id(),
+    }
+}
+
+/// `TileEntityTeleporter.teleport` for `player` (`player_tick_post`, server): if they stand in the
+/// bounds of a ready teleporter and have not just arrived there, pay from that teleporter and send
+/// them to the closest active teleporter on its frequency.
+pub(super) fn player_tick(host: &mut dyn ServerHost, player: PlayerRef) {
+    // pin-move: the old hook ticked living players only; `player_tick_post` also ticks the death
+    // screen, so a player known to have no health left is skipped (health stands in for "living").
+    if host.living(player.entity()).and_then(|l| l.health(&*host)).is_some_and(|h| h <= 0.0) {
+        return;
+    }
+    let p = snapshot(&*host, player);
     let dimension = p.dimension.to_string();
     let plan = with(host, |s, now| {
         let here: Vec<Member> = s.dests.keys().filter(|m| m.dimension == dimension).cloned().collect();
@@ -423,6 +449,8 @@ type Edit = Box<dyn FnOnce(&dyn Host, &mut ItemStack) + Send>;
 
 /// Changes of a player's main-hand stack, applied in their next `inventory_tick`: the use hooks
 /// give the stack by reference and `carried_stack` works only there (as `items.rs`).
+/// TODO(pin-move): `ItemPlace::PlayerHand` / `PlayerRef::set_inventory_slot` can now write the hand
+/// directly from `use_portable`, without this queue.
 static PENDING: Mutex<BTreeMap<u128, Vec<Edit>>> = Mutex::new(BTreeMap::new());
 
 /// SNBT of the tags an item keeps in `custom_data`; any other kind is left out.
@@ -445,22 +473,24 @@ fn snbt(tag: &Tag) -> Option<String> {
 
 /// `stack` with its custom data after `change`: rebuilt from SNBT, as `items.rs` does.
 fn edit_data(host: &dyn Host, stack: &mut ItemStack, change: impl FnOnce(&mut Compound)) {
-    let mut data = stack.custom_data().cloned().unwrap_or_default();
+    let mut data = compat::custom_data(stack).unwrap_or_default();
     change(&mut data);
     let Some(data) = snbt(&Tag::Compound(data)) else { return };
-    let text = format!("{{id:{:?},count:{},components:{{{CUSTOM_DATA:?}:{data}}}}}", &*stack.item, stack.count);
+    let text = format!("{{id:{:?},count:{},components:{{{CUSTOM_DATA:?}:{data}}}}}", compat::item_id(host, stack), stack.count());
     if let Some(next) = host.item_from_snbt(&text) {
         *stack = next;
     }
 }
 
-fn edit_held(host: &mut dyn Host, change: impl FnOnce(&dyn Host, &mut ItemStack) + Send + 'static) {
+fn edit_held(host: &mut dyn ServerHost, change: impl FnOnce(&dyn Host, &mut ItemStack) + Send + 'static) {
     let Some(player) = host.acting_player() else { return };
     PENDING.lock().unwrap_or_else(|e| e.into_inner()).entry(player.uuid).or_default().push(Box::new(change));
 }
 
 /// Apply the queued changes to the main-hand stack.
-pub(super) fn inventory_tick(host: &mut dyn Host, event: &InventoryTickEvent) {
+/// pin-move: this hook now hears only this package's items, so the queue waits while the main
+/// hand holds another mod's item (the old hook applied it to any held stack on the next tick).
+pub(super) fn inventory_tick(host: &mut dyn ServerHost, event: &mut InventoryTickEvent) {
     if !event.selected {
         return;
     }
@@ -469,18 +499,17 @@ pub(super) fn inventory_tick(host: &mut dyn Host, event: &InventoryTickEvent) {
     if edits.is_empty() {
         return;
     }
-    let Some(mut stack) = host.carried_stack(event.slot).cloned() else { return };
+    let Some(mut stack) = host.carried(event.slot) else { return };
     for edit in edits {
         edit(&*host, &mut stack);
     }
-    if let Some(slot) = host.carried_stack(event.slot) {
-        *slot = stack;
-    }
+    host.set_carried(event.slot, Some(stack));
 }
 
 /// The item's channel and mode.
 fn item_choice(stack: &ItemStack) -> Choice {
-    let Some(d) = stack.custom_data() else { return Choice::default() };
+    let Some(d) = compat::custom_data(stack) else { return Choice::default() };
+    let d = &d;
     let channel = read_energy(d, ITEM_CHANNEL);
     Choice {
         channel: u8::try_from(channel).ok().filter(|c| (1..=freq::CHANNELS).contains(c)).unwrap_or(1),
@@ -489,7 +518,7 @@ fn item_choice(stack: &ItemStack) -> Choice {
 }
 
 fn item_energy(stack: &ItemStack) -> i32 {
-    stack.custom_data().map_or(0, |d| read_energy(d, ITEM_ENERGY))
+    compat::custom_data(stack).map_or(0, |d| read_energy(&d, ITEM_ENERGY))
 }
 
 fn mode_name(public: bool) -> &'static str {
@@ -499,7 +528,7 @@ fn mode_name(public: bool) -> &'static str {
 /// Using the item in the air: sneaking steps through the channels (public 1 to 16, then
 /// private 1 to 16), else it teleports to the closest teleporter on its frequency. Horizon's
 /// `open_menu` is LAN-only, so there is no frequency screen for the item.
-pub(super) fn use_portable(host: &mut dyn Host, stack: &ItemStack) -> Flow {
+pub(super) fn use_portable(host: &mut dyn ServerHost, stack: &ItemStack) -> Flow {
     let Some(p) = host.acting_player() else { return Flow::Continue };
     let choice = item_choice(stack);
     if host.sneaking() {
@@ -528,7 +557,7 @@ pub(super) fn use_portable(host: &mut dyn Host, stack: &ItemStack) -> Flow {
         let target = to.as_ref().and_then(|t| s.dests.get(t).cloned());
         (s.registry.get(&id).is_some(), to.zip(target))
     });
-    let say = |host: &mut dyn Host, text: String| host.action_bar(p.uuid, Text::literal(text));
+    let say = |host: &mut dyn ServerHost, text: String| host.action_bar(p.uuid, Text::literal(text));
     if !exists {
         say(host, format!("No {} frequency {} exists: set it on a Teleporter", mode_name(choice.public), choice.channel));
         return Flow::Cancel;
@@ -579,7 +608,8 @@ pub(super) fn tooltip(stack: &ItemStack) -> Vec<(Text, u32)> {
 }
 
 pub(super) fn bar(event: &mut ItemBarEvent<'_>) {
-    if &*event.stack.item != PORTABLE {
+    // `item_bar` hands no host here: the id comes from the registry table (`compat::item_id_hostless`).
+    if compat::item_id_hostless(event.stack) != Some(PORTABLE) {
         return;
     }
     let fill = (item_energy(event.stack) as f32 / teleporter::PORTABLE_CAPACITY as f32).clamp(0.0, 1.0);

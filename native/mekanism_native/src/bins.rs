@@ -13,9 +13,11 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use mod_api::{
-    BlockEntityDraw, BlockEntityTickEvent, Compound, Direction, DisplayContext, Host, ItemStack, ModBlockEntity,
-    ModContainer, Tag, Text,
+    BlockEntityDrawContext, ClientHost, Compound, Direction, Host, ItemDisplayContext, ItemStack, ModContainer,
+    ServerHost, Tag, Text,
 };
+
+use crate::compat::{self, BlockEntityTickEvent, HostExt, ModBlockEntity, ServerExt};
 
 use crate::bin::{self, Contents, Tier};
 use crate::{cube, facing, key, offset, read_energy, write_int};
@@ -83,16 +85,36 @@ fn write(nbt: &mut Compound, c: &Contents) {
     }
 }
 
+/// The id of the item a stack holds, without a host (`accepts` gets none, and the
+/// `change_mod_block_entity` closures cannot reach theirs). Empty for an unknown key.
+fn id_of(stack: &ItemStack) -> String {
+    compat::item_id_hostless(stack).unwrap_or_default().to_owned()
+}
+
+/// A plain stack of `item`, without a host (the window is refilled inside
+/// `change_mod_block_entity`, whose closure cannot reach the host).
+/// TODO(pin-move): `mod_api::__private::item_key` is the hidden host-free id -> `ItemKey` lookup;
+/// a public one (or a host in the closure) would replace it.
+fn plain_stack(item: &str, count: u32) -> Option<ItemStack> {
+    ItemStack::new(mod_api::__private::item_key(item)?, count)
+}
+
+/// A stack the bin can keep: plain and undamaged.
+fn storable(stack: &ItemStack) -> bool {
+    bin::storable(stack.damage(), stack.components().is_some())
+}
+
 /// Both slots exist, and the window's stack goes back into the count.
 fn open(e: &mut ModBlockEntity, t: &Tier) -> Contents {
     e.items.resize(bin::SLOTS, None);
     let mut c = read(&e.nbt, t);
     if let Some(w) = e.items[bin::WINDOW].take() {
+        let id = id_of(&w);
         if c.item.is_none() {
-            c.item = Some(w.item.to_string());
+            c.item = Some(id.clone());
         }
-        if !t.creative && c.item.as_deref() == Some(&*w.item) {
-            c.count = (c.count + w.count as i32).min(t.capacity);
+        if !t.creative && c.item.as_deref() == Some(id.as_str()) {
+            c.count = (c.count + w.count() as i32).min(t.capacity);
         }
     }
     // Emptied by a hopper since the last tick: an unlocked bin forgets its type.
@@ -104,11 +126,13 @@ fn open(e: &mut ModBlockEntity, t: &Tier) -> Contents {
 
 /// The count refills the window to one stack and everything is saved.
 fn close(e: &mut ModBlockEntity, t: &Tier, mut c: Contents, max_stack: u32) {
-    if let Some(item) = c.item.clone() {
+    // pin-move: the old `ItemStack::new` took any id; an id with no item key now leaves the
+    // window empty and the whole count in the NBT, instead of losing what was taken out.
+    if let Some((item, mut window)) = c.item.clone().and_then(|i| plain_stack(&i, 1).map(|s| (i, s))) {
         let n = bin::refill(0, max_stack);
         let taken = c.extract(t, n);
-        if taken > 0 {
-            e.items[bin::WINDOW] = Some(ItemStack::new(&item, taken));
+        if taken > 0 && window.set_count(taken).is_ok() {
+            e.items[bin::WINDOW] = Some(window);
             // The window keeps the type, the saved NBT too (the client draws it from there).
             c.item = Some(item);
         }
@@ -117,14 +141,14 @@ fn close(e: &mut ModBlockEntity, t: &Tier, mut c: Contents, max_stack: u32) {
 }
 
 fn max_stack(host: &dyn Host, item: &str) -> u32 {
-    host.max_stack_size(item).unwrap_or(64).max(1)
+    host.max_stack(item).unwrap_or(64).max(1)
 }
 
 /// The stack size of the bin's item, for refilling the window.
 fn stack_size_of(host: &dyn Host, e: &ModBlockEntity, t: &Tier) -> u32 {
     read(&e.nbt, t)
         .item
-        .or_else(|| e.items.get(bin::WINDOW).and_then(|s| s.as_ref()).map(|s| s.item.to_string()))
+        .or_else(|| e.items.get(bin::WINDOW).and_then(|s| s.as_ref()).map(id_of))
         .map_or(64, |item| max_stack(host, &item))
 }
 
@@ -147,30 +171,31 @@ pub(super) fn container() -> ModContainer {
 /// A hopper puts only an item the bin keeps, plain, into the input slot.
 pub(super) fn accepts(t: &Tier, e: &ModBlockEntity, slot: usize, stack: &ItemStack) -> bool {
     slot == bin::INPUT
-        && bin::storable(stack.damage, stack.extra.is_some())
-        && open_view(e, t).accepts(&stack.item)
+        && storable(stack)
+        && open_view(e, t).accepts(&id_of(stack))
 }
 
 /// What the bin holds including the window, which keeps the type while the count is empty.
 fn open_view(e: &ModBlockEntity, t: &Tier) -> Contents {
     let mut c = read(&e.nbt, t);
     if c.item.is_none() {
-        c.item = e.items.get(bin::WINDOW).and_then(|s| s.as_ref()).map(|s| s.item.to_string());
+        c.item = e.items.get(bin::WINDOW).and_then(|s| s.as_ref()).map(id_of);
     }
     c
 }
 
 /// One bin tick: the input goes into the count, the window is refilled and
 /// an active bin pushes the window into the block below every half second.
-pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, t: &Tier) {
+pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, t: &Tier) {
     let pos = event.pos;
     let size = stack_size_of(host, event.entity, t);
     let e = &mut *event.entity;
     let mut c = open(e, t);
     if let Some(stack) = e.items[bin::INPUT].take() {
-        if bin::storable(stack.damage, stack.extra.is_some()) && c.accepts(&stack.item) {
-            let moved = c.insert(t, &stack.item, stack.count);
-            let used = if t.creative { stack.count } else { moved };
+        let id = compat::item_id(host, &stack);
+        if storable(&stack) && c.accepts(&id) {
+            let moved = c.insert(t, &id, stack.count());
+            let used = if t.creative { stack.count() } else { moved };
             e.items[bin::INPUT] = crate::shrink(&stack, used);
         } else {
             e.items[bin::INPUT] = Some(stack);
@@ -196,7 +221,7 @@ pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, t: &Ti
     });
     if due && let Some(stack) = e.items[bin::WINDOW].take() {
         let rest = host.insert_item(offset(pos, cube::DOWN), Direction::Up, stack);
-        e.items[bin::WINDOW] = rest.filter(|s| s.count > 0);
+        e.items[bin::WINDOW] = rest.filter(|s| s.count() > 0);
     }
 }
 
@@ -205,12 +230,12 @@ fn is_front(host: &dyn Host, pos: [i32; 3], face: [i32; 3]) -> bool {
     cube::OFFSETS[facing(host, pos)] == face
 }
 
-fn click_sound(host: &mut dyn Host, pos: [i32; 3]) {
+fn click_sound(host: &mut dyn ServerHost, pos: [i32; 3]) {
     let at = [pos[0] as f64 + 0.5, pos[1] as f64 + 0.5, pos[2] as f64 + 0.5];
     host.play_sound(CLICK, at, SOUND_BLOCKS, 0.3, 1.0);
 }
 
-fn say(host: &mut dyn Host, line: String) {
+fn say(host: &mut dyn ServerHost, line: String) {
     if let Some(p) = host.acting_player() {
         host.action_bar(p.uuid, Text::literal(line));
     }
@@ -219,7 +244,7 @@ fn say(host: &mut dyn Host, line: String) {
 /// Right click on a bin (`BlockBin.useItemOn`): the held stack goes in at the
 /// front; sneaking with an empty hand locks the type there, and switches the
 /// auto-eject on or off on the other sides. Always takes the click: bins have no screen.
-pub(super) fn right_click(host: &mut dyn Host, pos: [i32; 3], face: [i32; 3], t: &'static Tier) {
+pub(super) fn right_click(host: &mut dyn ServerHost, pos: [i32; 3], face: [i32; 3], t: &'static Tier) {
     let front = is_front(host, pos, face);
     let held = host.held();
     let bin_size = size_at(host, pos, t);
@@ -241,7 +266,7 @@ pub(super) fn right_click(host: &mut dyn Host, pos: [i32; 3], face: [i32; 3], t:
             }
         } else {
             let want = if host.block_property(pos, "active").as_deref() == Some("true") { "false" } else { "true" };
-            host.set_block_property(pos, "active", want);
+            host.set_block_property_at(pos, "active", want);
             click_sound(host, pos);
         }
         return;
@@ -280,7 +305,7 @@ pub(super) fn right_click(host: &mut dyn Host, pos: [i32; 3], face: [i32; 3], t:
 
 /// Left click on the front takes one item, a stack when sneaking
 /// (`BlockBin.attack`); the block is still attacked as usual.
-pub(super) fn left_click(host: &mut dyn Host, pos: [i32; 3], face: [i32; 3], t: &'static Tier) {
+pub(super) fn left_click(host: &mut dyn ServerHost, pos: [i32; 3], face: [i32; 3], t: &'static Tier) {
     if !is_front(host, pos, face) {
         return;
     }
@@ -306,7 +331,7 @@ pub(super) fn left_click(host: &mut dyn Host, pos: [i32; 3], face: [i32; 3], t: 
 
 /// What a bin about to break holds, remembered for its drop; the window is
 /// emptied so the container's own drop does not repeat it.
-pub(super) fn broken(host: &mut dyn Host, pos: [i32; 3], t: &'static Tier) {
+pub(super) fn broken(host: &mut dyn ServerHost, pos: [i32; 3], t: &'static Tier) {
     let mut held = Contents::default();
     host.change_mod_block_entity(pos, &mut |m| {
         held = open(m, t);
@@ -321,10 +346,17 @@ pub(super) fn broken(host: &mut dyn Host, pos: [i32; 3], t: &'static Tier) {
 pub(super) fn fill_drops(host: &dyn Host, dimension: &str, pos: [i32; 3], drops: &mut [ItemStack]) {
     let Some(c) = with_map(&BROKEN, |m| m.remove(&(dimension.to_owned(), pos))) else { return };
     let Some(item) = c.item.as_deref() else { return };
-    for drop in drops.iter_mut().filter(|d| bin::tier_of(&d.item).is_some()) {
+    for drop in drops.iter_mut() {
+        let id = compat::item_id(host, drop);
+        if bin::tier_of(&id).is_none() {
+            continue;
+        }
         let snbt = format!(
             "{{id:\"{}\",count:{},components:{{\"minecraft:custom_data\":{{{ITEM}:\"{item}\",{COUNT}:{},{LOCK}:{}b}}}}}}",
-            drop.item, drop.count, c.count, c.locked as i32
+            id,
+            drop.count(),
+            c.count,
+            c.locked as i32
         );
         if let Some(stack) = host.item_from_snbt(&snbt) {
             *drop = stack;
@@ -333,10 +365,10 @@ pub(super) fn fill_drops(host: &dyn Host, dimension: &str, pos: [i32; 3], drops:
 }
 
 /// Placing a bin item restores what it carries.
-pub(super) fn place(host: &mut dyn Host, dimension: &str, pos: [i32; 3], stack: &ItemStack, t: &'static Tier) {
+pub(super) fn place(host: &mut dyn ServerHost, dimension: &str, pos: [i32; 3], stack: &ItemStack, t: &'static Tier) {
     with_map(&BROKEN, |m| m.remove(&(dimension.to_owned(), pos)));
-    let Some(data) = stack.custom_data() else { return };
-    let c = read(data, t);
+    let Some(data) = compat::custom_data(stack) else { return };
+    let c = read(&data, t);
     if c.item.is_none() {
         return;
     }
@@ -351,8 +383,8 @@ pub(super) fn place(host: &mut dyn Host, dimension: &str, pos: [i32; 3], stack: 
 }
 
 /// A bin item's contents, for its tooltip.
-pub(super) fn tooltip(stack: &ItemStack, t: &Tier) -> (Text, u32) {
-    let c = stack.custom_data().map_or_else(Contents::default, |d| read(d, t));
+pub(super) fn tooltip(_host: &dyn Host, stack: &ItemStack, t: &Tier) -> (Text, u32) {
+    let c = compat::custom_data(stack).map_or_else(Contents::default, |d| read(&d, t));
     let cap = if t.creative { "Infinite".to_owned() } else { format!("{} items", t.capacity) };
     (Text::literal(format!("{} (capacity {cap})", bin::label(t, &c, 0))), 0xFF_AAAAAA)
 }
@@ -361,7 +393,7 @@ pub(super) fn tooltip(stack: &ItemStack, t: &Tier) -> (Text, u32) {
 pub(super) fn update_tag(e: &ModBlockEntity, t: &Tier) -> Compound {
     let mut c = read(&e.nbt, t);
     if let (Some(w), false) = (e.items.get(bin::WINDOW).and_then(|s| s.as_ref()), t.creative) {
-        c.count = (c.count + w.count as i32).min(t.capacity);
+        c.count = (c.count + w.count() as i32).min(t.capacity);
     }
     let mut tag = Compound::new();
     write(&mut tag, &c);
@@ -370,7 +402,7 @@ pub(super) fn update_tag(e: &ModBlockEntity, t: &Tier) -> Compound {
 
 /// Item and count on the front, as Mekanism's `RenderBin` shows them: the item
 /// above, its count below. Kept until the block entity changes.
-pub(super) fn draw_front(host: &dyn Host, nbt: &Compound, pos: [i32; 3], draw: &mut BlockEntityDraw, t: &Tier) {
+pub(super) fn draw_front(host: &dyn ClientHost, nbt: &Compound, pos: [i32; 3], draw: &mut dyn BlockEntityDrawContext, t: &Tier) {
     let c = read(nbt, t);
     let Some(item) = c.item.as_deref() else { return };
     draw.push();
@@ -379,7 +411,9 @@ pub(super) fn draw_front(host: &dyn Host, nbt: &Compound, pos: [i32; 3], draw: &
     draw.push();
     draw.translate([0.5, 0.62, 1.02]);
     draw.scale([0.6, 0.6, 0.02]);
-    host.draw_item(draw, &ItemStack::new(item, 1), DisplayContext::Fixed, None, 0);
+    if let Some(stack) = compat::stack_of(host, item, 1) {
+        draw.item(&stack, ItemDisplayContext::Fixed, None, 0);
+    }
     draw.pop();
     draw.push();
     let shown = bin::short_count(bin::front_count(t, c.count));
@@ -388,7 +422,8 @@ pub(super) fn draw_front(host: &dyn Host, nbt: &Compound, pos: [i32; 3], draw: &
     draw.scale([1.0 / 48.0, -1.0 / 48.0, 1.0 / 48.0]);
     // Centred by an estimate of six font pixels a glyph.
     let width = shown.chars().count() as f32 * 6.0;
-    host.draw_text(draw, &text, [-width / 2.0, 0.0], 0xFFFFFF, false, 0x000000);
+    // The old outline 0 meant none; `Some(0)` would ring the glyphs black. The colour stays 0xRRGGBB.
+    let _ = draw.text(&text, [-width / 2.0, 0.0], 0xFFFFFF, false, None);
     draw.pop();
     draw.pop();
     draw.keep();

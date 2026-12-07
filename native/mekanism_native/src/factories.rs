@@ -8,9 +8,9 @@
 //! buffers. The processes run in order each tick, so the earlier ones get the
 //! shared energy first, as Mekanism's `TileEntityFactory.onUpdateServer` does.
 
-use mod_api::{
-    BlockEntityTickEvent, Compound, Host, ItemStack, ModBlockEntity, ModContainer, NativeScreen, ScreenDrawEvent, Tag,
-};
+use mod_api::{ClientHost, Compound, Host, ItemStack, ModContainer, ServerHost, Tag};
+
+use crate::compat::{BlockEntityTickEvent, HostExt, ModBlockEntity, NativeScreen, ScreenDrawEvent, ServerExt};
 
 use super::factory::{self, Factory};
 use super::machine::{self, Tank};
@@ -54,13 +54,13 @@ fn read_tank(nbt: &Compound, f: &Factory) -> Option<Tank> {
 
 /// Whether process `i`'s input matches `r`: the stack, the shared extra input and the tank's chemical, as
 /// `process::tick` tests them.
-fn matches(f: &Factory, r: &Recipe, input: &ItemStack, shared: Option<&ItemStack>, tank: Option<Tank>) -> bool {
+fn matches(host: &dyn Host, f: &Factory, r: &Recipe, input: &ItemStack, shared: Option<&ItemStack>, tank: Option<Tank>) -> bool {
     let base = f.base();
-    r.input.test(input)
-        && input.count >= r.count
+    r.input.test(host, input)
+        && input.count() >= r.count
         && r.chemical_output.is_none()
         && r.extra.as_ref().is_none_or(|(ingredient, n)| {
-            base.extra.is_some() && shared.is_some_and(|s| ingredient.test(s) && s.count >= *n)
+            base.extra.is_some() && shared.is_some_and(|s| ingredient.test(host, s) && s.count() >= *n)
         })
         && r.chemical.as_ref().is_none_or(|c| match (base.buffer.and_then(|b| b.type_index(&c.id)), tank) {
             // A per-tick chemical is waited for; one used at the end must be there.
@@ -71,7 +71,7 @@ fn matches(f: &Factory, r: &Recipe, input: &ItemStack, shared: Option<&ItemStack
 }
 
 /// One tick of the factory. Returns whether any process ran, for the loop sound.
-pub fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, f: &Factory, recipes: &mut Recipes) -> bool {
+pub fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, f: &Factory, recipes: &mut Recipes) -> bool {
     let (pos, base, slots) = (event.pos, f.base(), f.slots());
     let entity = &*event.entity;
     let mut items: Vec<Option<ItemStack>> = entity.items.clone();
@@ -87,7 +87,7 @@ pub fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, f: &Factory, 
             let fill = recipes
                 .conversion(host)
                 .iter()
-                .filter(|c| c.input.test(stack))
+                .filter(|c| c.input.test(host, stack))
                 .find_map(|c| b.type_index(&c.chemical).map(|kind| (kind, c.amount)));
             if let Some((kind, amount)) = fill {
                 if t.fits(kind, amount, max) {
@@ -105,7 +105,7 @@ pub fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, f: &Factory, 
         let shared = slots.shared.filter(|_| base.extra.is_some()).and_then(|s| items[s].as_ref());
         let recipe = items[input_slot]
             .as_ref()
-            .and_then(|input| list.iter().find(|r| matches(f, r, input, shared, tank)));
+            .and_then(|input| list.iter().find(|r| matches(host, f, r, input, shared, tank)));
         // Room for every output: the secondary in full, whatever its chance.
         let out = recipe.and_then(|r| r.output.as_ref()).map(|o| merged(host, items[output_slot].as_ref(), o));
         let second = recipe.and_then(|r| r.secondary.as_ref()).map(|(s, chance)| {
@@ -150,7 +150,7 @@ pub fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, f: &Factory, 
     // The model lights up while running; set the property only on change.
     let want = if active { "true" } else { "false" };
     if host.block_property(pos, "active").is_some_and(|have| have != want) {
-        host.set_block_property(pos, "active", want);
+        host.set_block_property_at(pos, "active", want);
     }
     // Write only what changed: each write marks the entity changed.
     let facing = facing(host, pos);
@@ -204,12 +204,13 @@ pub fn screen(f: &Factory) -> NativeScreen {
         inventory_x,
         own_labels: true,
         own_background: false,
+        ..Default::default()
     }
 }
 
 /// The screen in Mekanism's layout (`GuiFactory`): a progress arrow under each input, the energy
 /// gauge right, and with a chemical tank its bar and dump button under the slots.
-pub fn draw(host: &dyn Host, event: &mut ScreenDrawEvent, f: &Factory) {
+pub fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent, f: &Factory) {
     let [x, y] = event.origin;
     let d = |i: usize| event.data.get(i).copied().unwrap_or(0);
     let title = host.screen_title().unwrap_or_else(|| f.name());
@@ -322,7 +323,7 @@ fn upgraded(old: &ModBlockEntity, from_machine: Option<&'static machine::Machine
 /// Right click with a Tier Installer on a machine (basic installer) or a factory (the next tier's):
 /// the block becomes the next factory, in the same facing, with its contents, and the installer is
 /// used up outside creative mode (`ItemTierInstaller.useOn`). Returns whether it did.
-pub fn install(host: &mut dyn Host, pos: [i32; 3], installer: &str) -> bool {
+pub fn install(host: &mut dyn ServerHost, pos: [i32; 3], installer: &str) -> bool {
     let Some(tier) = installer_tier(installer) else { return false };
     let Some(old) = host.mod_block_entity(pos) else { return false };
     let block = host.block(pos);
@@ -347,7 +348,7 @@ pub fn install(host: &mut dyn Host, pos: [i32; 3], installer: &str) -> bool {
         }
         return false;
     }
-    host.set_block_property(pos, "facing", facing);
+    host.set_block_property_at(pos, "facing", facing);
     host.change_mod_block_entity(pos, &mut |m| {
         m.items = items.clone();
         m.nbt = nbt.clone();

@@ -6,7 +6,9 @@
 //! (`mekanism_owner`) and the checks run in `right_click_block` and
 //! `destroy_block`. The container reaches no side, so hoppers cannot see it.
 
-use mod_api::{Host, ItemStack, ModContainer, Tag};
+use mod_api::{ItemStack, ModContainer, ServerHost, Tag};
+
+use crate::compat::ServerExt;
 
 use crate::storage;
 use crate::key;
@@ -24,7 +26,7 @@ pub(super) fn container() -> ModContainer {
 }
 
 /// The placer becomes the owner.
-pub(super) fn place(host: &mut dyn Host, pos: [i32; 3], _stack: &ItemStack) {
+pub(super) fn place(host: &mut dyn ServerHost, pos: [i32; 3], _stack: &ItemStack) {
     let Some(player) = host.acting_player() else { return };
     host.change_mod_block_entity(pos, &mut |m| {
         if !storage::is_storage(&m.id) {
@@ -38,6 +40,6 @@ pub(super) fn place(host: &mut dyn Host, pos: [i32; 3], _stack: &ItemStack) {
 
 /// Whether the acting player may use the block at `pos`; tells them when not. Private
 /// unless the owner's Security Desk says otherwise (`securities.rs`).
-pub(super) fn allowed(host: &mut dyn Host, pos: [i32; 3]) -> bool {
+pub(super) fn allowed(host: &mut dyn ServerHost, pos: [i32; 3]) -> bool {
     crate::securities::allowed(host, pos)
 }

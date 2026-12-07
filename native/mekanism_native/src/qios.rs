@@ -23,9 +23,10 @@
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 
-use mod_api::{
-    BlockEntityTickEvent, Compound, ContainerAcceptsEvent, Direction, Flow, Host, ItemStack, LevelHost,
-    MenuButtonEvent, ModContainer, NativeScreen, ScreenDrawEvent, Tag,
+use mod_api::{BlockState, ClientHost, Compound, Direction, Flow, Host, ItemStack, LevelHost, ModContainer, ServerHost, Tag};
+
+use crate::compat::{
+    self, BlockEntityTickEvent, ContainerAcceptsEvent, HostExt, MenuButtonEvent, NativeScreen, ScreenDrawEvent, ServerExt,
 };
 
 use crate::entangloporter::{plain_kind, stack_of};
@@ -136,7 +137,8 @@ pub fn container(part: Part) -> ModContainer {
 /// The Drive Array takes only drives; the buffer slot takes nothing from players.
 pub fn accepts(event: &ContainerAcceptsEvent<'_>, part: Part) -> Flow {
     let refuse = match part {
-        Part::DriveArray => qio::drive_tier(&event.stack.item).is_none(),
+        // `can_place_item` hands no host: the id comes from the registry table.
+        Part::DriveArray => compat::item_id_hostless(event.stack).and_then(qio::drive_tier).is_none(),
         Part::Importer | Part::Exporter => event.slot == BUFFER,
         _ => false,
     };
@@ -154,7 +156,16 @@ pub fn screen(part: Part) -> NativeScreen {
         ),
         Part::RedstoneAdapter => (228.0, 146.0, vec![Some([8.0, 100.0])]),
     };
-    NativeScreen { width: 176.0, height, slots, inventory_y, inventory_x: 8.0, own_labels: true, own_background: false }
+    NativeScreen {
+        width: 176.0,
+        height,
+        slots,
+        inventory_y,
+        inventory_x: 8.0,
+        own_labels: true,
+        own_background: false,
+        ..Default::default()
+    }
 }
 
 // --- the network: the drives of the bound frequency's loaded drive arrays ---
@@ -165,9 +176,8 @@ fn same(a: &Identity, b: &Identity) -> bool {
 }
 
 fn read_drive(tier: &'static qio::DriveTier, stack: &ItemStack) -> Drive {
-    let pairs = stack
-        .custom_data()
-        .and_then(|d| match d.get(&key(d, ITEMS)) {
+    let pairs = compat::custom_data(stack)
+        .and_then(|d| match d.get(&key(&d, ITEMS)) {
             Some(Tag::Compound(c)) => Some(
                 c.iter()
                     .filter_map(|(k, v)| {
@@ -206,7 +216,7 @@ struct Net {
 }
 
 /// The network of the frequency `nbt` is bound to, if it is bound to an existing one.
-fn open(host: &mut dyn Host, nbt: &Compound) -> Option<Net> {
+fn open(host: &mut dyn ServerHost, nbt: &Compound) -> Option<Net> {
     let id = tp::bound(nbt, FKind::Qio)?;
     let members = tp::with(host, |s, now| {
         s.registry.get(&id)?;
@@ -218,12 +228,12 @@ fn open(host: &mut dyn Host, nbt: &Compound) -> Option<Net> {
     for m in members.into_iter().filter(|m| m.dimension == dimension) {
         // The registry lags behind a broken or rebound array: check the block itself.
         let Some(e) = host.mod_block_entity(m.pos) else { continue };
-        if &*e.id != DRIVE_ARRAY || !tp::bound(&e.nbt, FKind::Qio).is_some_and(|b| same(&b, &id)) {
+        if e.id != DRIVE_ARRAY || !tp::bound(&e.nbt, FKind::Qio).is_some_and(|b| same(&b, &id)) {
             continue;
         }
         for (slot, stack) in e.items.iter().enumerate().take(qio::DRIVE_SLOTS) {
             let Some(stack) = stack else { continue };
-            let Some(tier) = qio::drive_tier(&stack.item) else { continue };
+            let Some(tier) = qio::drive_tier(&compat::item_id(&*host, stack)) else { continue };
             net.drives.push(read_drive(tier, stack));
             at.push((m.pos, slot));
         }
@@ -232,16 +242,16 @@ fn open(host: &mut dyn Host, nbt: &Compound) -> Option<Net> {
 }
 
 /// Writes back every drive that changed.
-fn store(host: &mut dyn Host, n: &Net) {
+fn store(host: &mut dyn ServerHost, n: &Net) {
     for (i, drive) in n.net.drives.iter().enumerate() {
         if *drive == n.before.drives[i] {
             continue;
         }
         let Some(stack) = drive_stack(host, drive) else { continue };
         let (pos, slot) = n.at[i];
-        let item = drive.tier.item;
+        // `stack` is a stack of `drive.tier.item`.
         host.change_mod_block_entity(pos, &mut |m| {
-            let holds = m.items.get(slot).and_then(|s| s.as_ref()).is_some_and(|s| &*s.item == item);
+            let holds = m.items.get(slot).and_then(|s| s.as_ref()).is_some_and(|s| s.same_item(&stack));
             if holds {
                 m.items[slot] = Some(stack.clone());
             }
@@ -252,8 +262,8 @@ fn store(host: &mut dyn Host, n: &Net) {
 /// Puts `stack` into the network; what did not fit.
 fn absorb(host: &dyn Host, n: &mut Net, stack: ItemStack) -> Option<ItemStack> {
     let Some(id) = plain_kind(host, &stack) else { return Some(stack) };
-    let put = n.net.insert(&id, u64::from(stack.count)) as u32;
-    (put < stack.count).then(|| ItemStack { count: stack.count - put, ..stack })
+    let put = n.net.insert(&id, u64::from(stack.count())) as u32;
+    stack.shrink(put)
 }
 
 fn stats(net: Option<&Network>) -> Vec<i32> {
@@ -274,7 +284,7 @@ fn ensure_slots(event: &mut BlockEntityTickEvent, part: Part) {
     }
 }
 
-pub fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, part: Part) {
+pub fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, part: Part) {
     ensure_slots(event, part);
     let mut data = tp::panel_data(&event.entity.nbt, FKind::Qio).to_vec();
     match part {
@@ -290,7 +300,7 @@ pub fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, part: Part) {
                     .items
                     .iter()
                     .flatten()
-                    .filter_map(|s| qio::drive_tier(&s.item).map(|t| read_drive(t, s)))
+                    .filter_map(|s| qio::drive_tier(&compat::item_id(&*host, s)).map(|t| read_drive(t, s)))
                     .collect(),
             };
             data.extend(stats(Some(&own)));
@@ -314,19 +324,19 @@ pub fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, part: Part) {
 }
 
 /// The block's `active` property (its online/emitting model); whether it changed.
-fn set_active(host: &mut dyn Host, pos: [i32; 3], on: bool) -> bool {
+fn set_active(host: &mut dyn ServerHost, pos: [i32; 3], on: bool) -> bool {
     let want = if on { "true" } else { "false" };
     if host.block_property(pos, "active").as_deref() == Some(want) {
         return false;
     }
-    host.set_block_property(pos, "active", want);
+    host.set_block_property_at(pos, "active", want);
     true
 }
 
 // --- Dashboard ---
 
 /// Data: panel (4), page, pages, then `stats` (12).
-fn dashboard(host: &mut dyn Host, event: &mut BlockEntityTickEvent, data: &mut Vec<i32>) {
+fn dashboard(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, data: &mut Vec<i32>) {
     let Some(mut n) = open(host, &event.entity.nbt) else {
         data.extend([0, 1]);
         data.extend(stats(None));
@@ -342,7 +352,7 @@ fn dashboard(host: &mut dyn Host, event: &mut BlockEntityTickEvent, data: &mut V
     let page = (read_energy(&event.entity.nbt, PAGE).max(0) as usize).min(pages - 1);
     let free: Vec<usize> = (0..VIEW).filter(|&i| event.entity.items[i].is_none()).collect();
     for ((id, _), slot) in list.iter().skip(page * VIEW).take(VIEW).zip(free) {
-        let max = host.max_stack_size(id).map_or(64, u64::from);
+        let max = host.max_stack(id).map_or(64, u64::from);
         let got = n.net.extract(id, max);
         match stack_of(host, id, got as i64, &[]) {
             Some(stack) if got > 0 => event.entity.items[slot] = Some(stack),
@@ -367,8 +377,8 @@ fn without_filter(nbt: &Compound, part: Part) -> bool {
     }
 }
 
-fn filters(items: &[Option<ItemStack>]) -> Vec<String> {
-    items.iter().take(FILTERS).flatten().map(|s| s.item.to_string()).collect()
+fn filters(host: &dyn Host, items: &[Option<ItemStack>]) -> Vec<String> {
+    items.iter().take(FILTERS).flatten().map(|s| compat::item_id(host, s)).collect()
 }
 
 /// The inventory behind the block (`worldPosition.relative(direction.getOpposite())`) and its
@@ -380,8 +390,8 @@ fn back(host: &dyn Host, pos: [i32; 3]) -> ([i32; 3], Direction) {
 
 /// `TileEntityQIOImporter.tryImport`, one type per transfer: the buffer first, else the last
 /// slot of the inventory behind that has anything, up to `transit` items.
-fn import(host: &mut dyn Host, event: &mut BlockEntityTickEvent, without: bool) {
-    let filters = filters(&event.entity.items);
+fn import(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, without: bool) {
+    let filters = filters(&*host, &event.entity.items);
     let (at, face) = back(host, event.pos);
     if let Some(stack) = event.entity.items[BUFFER].take() {
         let passes = plain_kind(host, &stack).is_some_and(|id| qio::passes(&filters, without, &id));
@@ -393,7 +403,7 @@ fn import(host: &mut dyn Host, event: &mut BlockEntityTickEvent, without: bool) 
             }
             None => host.insert_item(at, face, stack),
         };
-        event.entity.items[BUFFER] = rest.filter(|s| s.count > 0);
+        event.entity.items[BUFFER] = rest.filter(|s| s.count() > 0);
         return;
     }
     let Some(mut n) = open(host, &event.entity.nbt) else { return };
@@ -403,11 +413,11 @@ fn import(host: &mut dyn Host, event: &mut BlockEntityTickEvent, without: bool) 
     let (max_count, _) = qio::transit(0);
     let dimension = host.dimension().to_owned();
     for slot in (0..SCAN_SLOTS).rev() {
-        let Some(stack) = host.extract_item(&dimension, at, face, slot, max_count).filter(|s| s.count > 0) else { continue };
+        let Some(stack) = host.extract_item(&dimension, at, face, slot, max_count).filter(|s| s.count() > 0) else { continue };
         let passes = plain_kind(host, &stack).is_some_and(|id| qio::passes(&filters, without, &id));
         let rest = if passes { absorb(host, &mut n, stack) } else { Some(stack) };
         // What the network refused goes back; what the inventory refuses waits in the buffer.
-        let left = rest.and_then(|r| host.insert_item(at, face, r)).filter(|s| s.count > 0);
+        let left = rest.and_then(|r| host.insert_item(at, face, r)).filter(|s| s.count() > 0);
         if left.is_some() {
             event.entity.items[BUFFER] = left;
             break;
@@ -422,24 +432,24 @@ fn import(host: &mut dyn Host, event: &mut BlockEntityTickEvent, without: bool) 
 /// `TileEntityQIOExporter`, one type per transfer: the buffer first, else the first filtered (or,
 /// without filters and with the switch on, the most stored) type, up to `transit` items and one
 /// stack. What the inventory refuses goes back to the network, else into the buffer.
-fn export(host: &mut dyn Host, event: &mut BlockEntityTickEvent, without: bool) {
-    let filters = filters(&event.entity.items);
+fn export(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, without: bool) {
+    let filters = filters(&*host, &event.entity.items);
     let (at, face) = back(host, event.pos);
     if let Some(stack) = event.entity.items[BUFFER].take() {
-        event.entity.items[BUFFER] = host.insert_item(at, face, stack).filter(|s| s.count > 0);
+        event.entity.items[BUFFER] = host.insert_item(at, face, stack).filter(|s| s.count() > 0);
         return;
     }
     let Some(mut n) = open(host, &event.entity.nbt) else { return };
     let (max_count, _) = qio::transit(0);
     let next = {
-        let host: &dyn Host = host;
-        qio::export_next(&n.net, &filters, without, u64::from(max_count), |id| host.max_stack_size(id).map_or(64, u64::from))
+        let host: &dyn Host = &*host;
+        qio::export_next(&n.net, &filters, without, u64::from(max_count), |id| host.max_stack(id).map_or(64, u64::from))
     };
     let Some((id, count)) = next else { return };
     let got = n.net.extract(&id, count);
     match stack_of(host, &id, got as i64, &[]) {
         Some(stack) => {
-            if let Some(rest) = host.insert_item(at, face, stack).filter(|s| s.count > 0) {
+            if let Some(rest) = host.insert_item(at, face, stack).filter(|s| s.count() > 0) {
                 event.entity.items[BUFFER] = absorb(host, &mut n, rest);
             }
         }
@@ -453,10 +463,10 @@ fn export(host: &mut dyn Host, event: &mut BlockEntityTickEvent, without: bool) 
 // --- Redstone Adapter ---
 
 /// Data: panel (4), threshold (3), inverted, stored (3), emitting.
-fn adapter(host: &mut dyn Host, event: &mut BlockEntityTickEvent, data: &mut Vec<i32>) {
+fn adapter(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, data: &mut Vec<i32>) {
     let threshold = read_energy(&event.entity.nbt, THRESHOLD).max(0) as u64;
     let inverted = read_energy(&event.entity.nbt, INVERTED) != 0;
-    let target = event.entity.items[0].as_ref().map(|s| s.item.to_string());
+    let target = event.entity.items[0].as_ref().map(|s| compat::item_id(&*host, s));
     let stored = match (&target, open(host, &event.entity.nbt)) {
         (Some(id), Some(n)) => n.net.stored(id),
         _ => 0,
@@ -481,7 +491,7 @@ static EMITTING: Mutex<BTreeSet<[i32; 3]>> = Mutex::new(BTreeSet::new());
 
 /// Whether the block `state` at `pos` is an emitting Redstone Adapter: an adapter emits there and
 /// the state's `active` is true (which also rules out another block in another dimension).
-pub fn emitting(level: &dyn LevelHost, pos: [i32; 3], state: mod_api::BlockStateId) -> bool {
+pub fn emitting(level: &dyn LevelHost, pos: [i32; 3], state: BlockState) -> bool {
     level.state_with_property(state, "active", "true") == Some(state)
         && EMITTING.lock().unwrap_or_else(|e| e.into_inner()).contains(&pos)
 }
@@ -503,7 +513,7 @@ pub fn click(part: Part, at: [f32; 2]) -> Option<i32> {
     }
 }
 
-pub fn button(host: &mut dyn Host, event: &mut MenuButtonEvent, part: Part) {
+pub fn button(host: &mut dyn ServerHost, event: &mut MenuButtonEvent, part: Part) {
     let pages = event.entity.data.get(5).copied().unwrap_or(1).max(1);
     let nbt = &mut event.entity.nbt;
     match event.id {
@@ -551,7 +561,7 @@ fn stats_lines(d: &[i32]) -> [String; 2] {
     ]
 }
 
-pub fn draw(host: &dyn Host, event: &mut ScreenDrawEvent, part: Part) {
+pub fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent, part: Part) {
     let [x, y] = event.origin;
     let fallback = match part {
         Part::DriveArray => "QIO Drive Array",
@@ -601,7 +611,7 @@ pub fn draw(host: &dyn Host, event: &mut ScreenDrawEvent, part: Part) {
 
 /// A broken Drive Array leaves the network (its drives drop with their contents); a broken
 /// Dashboard first gives its window back, so only what the network has no room for drops.
-pub fn destroy(host: &mut dyn Host, pos: [i32; 3]) {
+pub fn destroy(host: &mut dyn ServerHost, pos: [i32; 3]) {
     let Some(entity) = host.mod_block_entity(pos) else { return };
     match find(&entity.id) {
         Some(Part::DriveArray) => tp::forget(host, pos),

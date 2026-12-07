@@ -23,9 +23,9 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use mod_api::{
-    BlockEntityTickEvent, Compound, Direction, EquipmentSlot, Flow, Host, ItemStack, ModFluidTanks, Tag, Text,
-};
+use mod_api::{Compound, Direction, EquipmentSlot, Flow, Host, ItemStack, ModFluidTanks, PlayerRef, ServerHost, Tag, Text};
+
+use crate::compat::{self, BlockEntityTickEvent, HostExt, ServerExt};
 
 use crate::radiation::{self as rad, World};
 use crate::{chemicals, cube, key, offset, read_energy, tank, tanks, write_int};
@@ -103,7 +103,7 @@ impl State {
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 
 /// Runs `f` on the radiation of the world the host serves. `f` must not call the host.
-fn with<R>(host: &dyn Host, f: impl FnOnce(&mut State) -> R) -> R {
+fn with<R>(host: &dyn ServerHost, f: impl FnOnce(&mut State) -> R) -> R {
     let dir = host.world_dir();
     let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
     if guard.as_ref().is_none_or(|s| s.dir != dir) {
@@ -116,7 +116,7 @@ fn with<R>(host: &dyn Host, f: impl FnOnce(&mut State) -> R) -> R {
 }
 
 /// The world saved its chunks: write the radiation of that world now.
-pub fn save(host: &dyn Host) {
+pub fn save(host: &mut dyn ServerHost) {
     let dir = host.world_dir();
     let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(state) = guard.as_mut().filter(|s| s.dir == dir) {
@@ -125,7 +125,7 @@ pub fn save(host: &dyn Host) {
 }
 
 /// The start of a running server tick: sources decay about once a second.
-pub fn server_tick(host: &dyn Host) {
+pub fn server_tick(host: &mut dyn ServerHost) {
     if host.world_dir().is_none() {
         return;
     }
@@ -145,13 +145,29 @@ fn worn_shielding(host: &dyn Host, uuid: u128) -> f64 {
     [EquipmentSlot::Head, EquipmentSlot::Chest, EquipmentSlot::Legs, EquipmentSlot::Feet]
         .into_iter()
         .filter_map(|slot| host.player_equipment(uuid, slot))
-        .map(|stack| rad::shielding(&stack.item))
+        .map(|stack| rad::shielding(&compat::item_id(host, &stack)))
         .sum()
 }
 
-/// Once a tick for every player: exposure, decay and the dose's effects.
-pub fn player_tick(host: &mut dyn Host) {
-    let Some(p) = host.acting_player() else { return };
+/// The ticking player as the old acting-player snapshot (`compat`'s private `snapshot_player`,
+/// reduced to the fields used here).
+fn snapshot(host: &dyn Host, p: PlayerRef) -> compat::ServerPlayer {
+    let e = p.entity();
+    compat::ServerPlayer {
+        uuid: p.uuid(),
+        dimension: p.dimension(host).map(|d| d.to_string()).unwrap_or_default(),
+        position: e.position(host).unwrap_or([0.0; 3]),
+        game_mode: p.game_mode(host).map_or(0, |m| m as i32),
+        health: host.living(e).and_then(|l| l.health(host)).unwrap_or(0.0),
+        entity_id: e.id(),
+        ..Default::default()
+    }
+}
+
+/// Once a tick for every player (`player_tick_post`, server side, for `player`): exposure, decay
+/// and the dose's effects.
+pub fn player_tick(host: &mut dyn ServerHost, player: PlayerRef) {
+    let p = snapshot(&*host, player);
     // `MekanismUtils.isPlayingMode`: survival and adventure.
     let playing = matches!(p.game_mode, 0 | 2) && p.health > 0.0;
     let at = block_of(p.position);
@@ -186,18 +202,26 @@ pub fn player_tick(host: &mut dyn Host) {
 }
 
 /// Death resets the dose to the baseline.
-pub fn player_died(host: &dyn Host, uuid: u128) {
+pub fn player_died(host: &mut dyn ServerHost, uuid: u128) {
     with(host, |s| s.world.set_dose(uuid, rad::BASELINE));
 }
 
+/// The old `Text::colored`: a literal in the 0xRRGGBB colour.
+fn colored(s: impl Into<String>, color: u32) -> Text {
+    let mut style = mod_api::text::TextStyle::default();
+    style.color = Some(format!("#{:06X}", color & 0xFF_FFFF));
+    Text::literal(s).with_style(style)
+}
+
 fn exposure_line(label: &str, value: String, color: u32) -> Text {
-    Text::colored(format!("{label}: "), 0xAAAAAA).append(Text::colored(value, color))
+    colored(format!("{label}: "), 0xAAAAAA).append(colored(value, color))
 }
 
 /// Dosimeter (`ItemDosimeter.use`): the user's dose; Geiger Counter (`ItemGeigerCounter.use`): the
 /// level where they stand. Sneaking passes, as upstream.
-pub fn use_item(host: &mut dyn Host, stack: &ItemStack) -> Flow {
-    let item = &*stack.item;
+pub fn use_item(host: &mut dyn ServerHost, stack: &ItemStack) -> Flow {
+    let item_id = compat::item_id(&*host, stack);
+    let item = item_id.as_str();
     if item != rad::DOSIMETER && item != rad::GEIGER_COUNTER {
         return Flow::Continue;
     }
@@ -254,7 +278,7 @@ fn all_fluids(nbt: &Compound) -> Vec<(String, i32)> {
 /// (`dumpRadiation`). Creative tanks keep theirs (`shouldDumpRadiation`); shared frequency and
 /// multiblock contents are not the broken block's. Returns whether anything was let out, so the
 /// caller drops the block without it.
-pub fn broken(host: &mut dyn Host, pos: [i32; 3], id: &str, nbt: &Compound, shared: bool) -> bool {
+pub fn broken(host: &mut dyn ServerHost, pos: [i32; 3], id: &str, nbt: &Compound, shared: bool) -> bool {
     if shared || tank::tier_of(id).is_some_and(|t| t.creative) {
         return false;
     }
@@ -269,11 +293,13 @@ pub fn broken(host: &mut dyn Host, pos: [i32; 3], id: &str, nbt: &Compound, shar
 
 /// The barrel's one tank, on its top and bottom only (`RelativeSide.TOP`, `BOTTOM`).
 pub fn fluids(b: Block) -> Option<ModFluidTanks> {
-    (b == Block::WasteBarrel).then(|| ModFluidTanks {
-        tanks: vec![rad::BARREL_CAPACITY],
-        faces: std::array::from_fn(|d| if d == cube::UP || d == cube::DOWN { vec![0] } else { Vec::new() }),
-        inputs: vec![0],
-        outputs: vec![0],
+    (b == Block::WasteBarrel).then(|| {
+        compat::fluid_tanks(
+            vec![rad::BARREL_CAPACITY],
+            std::array::from_fn(|d| if d == cube::UP || d == cube::DOWN { vec![0] } else { Vec::new() }),
+            vec![0],
+            vec![0],
+        )
     })
 }
 
@@ -286,7 +312,7 @@ fn read_int(nbt: &Compound, name: &'static str) -> i32 {
     read_energy(nbt, name)
 }
 
-pub fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, b: Block) {
+pub fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, b: Block) {
     match b {
         Block::DebugSource => {
             let id = chemicals::chemical(rad::DEBUG_CHEMICAL);
@@ -300,7 +326,7 @@ pub fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, b: Block) {
 
 /// `TileEntityRadioactiveWasteBarrel.onUpdateServer`: decay, then, when active, push everything
 /// the block below takes into it through its top.
-fn barrel_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent) {
+fn barrel_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) {
     let (fluid, amount) = tanks::read_fluid(&event.entity.nbt);
     let process = read_int(&event.entity.nbt, BARREL_PROCESS);
     let (mut amount, process) = rad::barrel_tick(fluid.as_deref(), amount, process);
@@ -309,7 +335,7 @@ fn barrel_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent) {
         let left = host.fluid_insert(offset(event.pos, cube::DOWN), Direction::ALL[cube::UP], id, amount);
         amount = left.clamp(0, amount);
     }
-    let e = &mut *event.entity;
+    let e = &mut **event.entity; // one DerefMut to the fields
     tanks::write_fluid(&mut e.nbt, fluid.as_deref(), amount);
     if read_int(&e.nbt, BARREL_PROCESS) != process {
         write_int(&mut e.nbt, BARREL_PROCESS, process);
@@ -320,7 +346,7 @@ fn barrel_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent) {
 /// (`onSneakRightClick`), with an empty hand it tells what it holds (`BlockRadioactiveWasteBarrel`).
 /// Anything else held is the item's (placing a block against the barrel). Returns whether the
 /// click was the barrel's.
-pub fn right_click(host: &mut dyn Host, pos: [i32; 3], b: Block) -> bool {
+pub fn right_click(host: &mut dyn ServerHost, pos: [i32; 3], b: Block) -> bool {
     if b != Block::WasteBarrel || !host.sneaking() {
         return false;
     }
@@ -341,7 +367,7 @@ pub fn right_click(host: &mut dyn Host, pos: [i32; 3], b: Block) -> bool {
     }
     let (fluid, amount) = tanks::read_fluid(&entity.nbt);
     let line = match fluid.as_deref() {
-        Some(f) if amount > 0 => Text::colored(
+        Some(f) if amount > 0 => colored(
             format!(
                 "{}: {amount} mB ({:.2}%)",
                 chemicals::name(f),
@@ -349,7 +375,7 @@ pub fn right_click(host: &mut dyn Host, pos: [i32; 3], b: Block) -> bool {
             ),
             0xFFA160,
         ),
-        _ => Text::colored("No chemical", 0xAAAAAA),
+        _ => colored("No chemical", 0xAAAAAA),
     };
     host.tell(p.uuid, line);
     true

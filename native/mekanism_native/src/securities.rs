@@ -12,13 +12,12 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use mod_api::{
-    BlockEntityTickEvent, Compound, Flow, Host, HudBatch, MenuButtonEvent, ModContainer, NativeCommand, NativeScreen,
-    ScreenDrawEvent, Tag, Text,
-};
+use mod_api::{ClientHost, Command, Compound, DrawContext, Flow, Host, ModContainer, PlayerRef, ServerHost, Tag, Text};
+
+use crate::compat::{BlockEntityTickEvent, HostExt, MenuButtonEvent, NativeScreen, ScreenDrawEvent, ServerExt};
 
 use crate::security::{self, Mode, Registry};
-use crate::{generator, generators, key, special, storage};
+use crate::{generator, generators, key, special, storage, teleporters};
 
 pub(super) const OWNER: &str = "mekanism_owner";
 pub(super) const OWNER_NAME: &str = "mekanism_owner_name";
@@ -35,7 +34,7 @@ struct State {
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 
 /// Runs `f` on the records of the world the host serves; writes them if `f` says they changed.
-fn with<R>(host: &dyn Host, f: impl FnOnce(&mut Registry) -> (R, bool)) -> R {
+fn with<R>(host: &dyn ServerHost, f: impl FnOnce(&mut Registry) -> (R, bool)) -> R {
     let dir = host.world_dir();
     let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
     if guard.as_ref().is_none_or(|s| s.dir != dir) {
@@ -56,7 +55,7 @@ fn with<R>(host: &dyn Host, f: impl FnOnce(&mut Registry) -> (R, bool)) -> R {
     out
 }
 
-fn record(host: &dyn Host, owner: u128) -> Option<security::Record> {
+fn record(host: &dyn ServerHost, owner: u128) -> Option<security::Record> {
     with(host, |r| (r.get(owner).cloned(), false))
 }
 
@@ -71,7 +70,7 @@ pub(super) fn owner(nbt: &Compound) -> Option<(u128, String)> {
 }
 
 /// The placer becomes the owner of the block entity at `pos` (if it has none yet).
-pub(super) fn stamp(host: &mut dyn Host, pos: [i32; 3]) {
+pub(super) fn stamp(host: &mut dyn ServerHost, pos: [i32; 3]) {
     let Some(player) = host.acting_player() else { return };
     host.change_mod_block_entity(pos, &mut |m| {
         if owner(&m.nbt).is_some() {
@@ -95,7 +94,7 @@ fn main_pos(host: &dyn Host, pos: [i32; 3]) -> [i32; 3] {
 
 /// Whether the acting player may use or break the block at `pos`; tells them when not.
 /// Blocks without an owner (and calls without a player) are always allowed.
-pub(super) fn allowed(host: &mut dyn Host, pos: [i32; 3]) -> bool {
+pub(super) fn allowed(host: &mut dyn ServerHost, pos: [i32; 3]) -> bool {
     let main = main_pos(host, pos);
     let Some(entity) = host.mod_block_entity(main) else { return true };
     let Some((owner, name)) = owner(&entity.nbt) else { return true };
@@ -113,7 +112,7 @@ pub(super) fn allowed(host: &mut dyn Host, pos: [i32; 3]) -> bool {
 // --- the Security Desk ---
 
 /// Only the desk's owner (or an operator) opens it, as `GuiSecurityDesk` only lets the owner edit.
-pub(super) fn may_open_desk(host: &mut dyn Host, pos: [i32; 3]) -> bool {
+pub(super) fn may_open_desk(host: &mut dyn ServerHost, pos: [i32; 3]) -> bool {
     let Some(entity) = host.mod_block_entity(pos) else { return true };
     let Some((owner, name)) = owner(&entity.nbt) else { return true };
     let Some(player) = host.acting_player() else { return true };
@@ -143,11 +142,12 @@ pub(super) fn screen() -> NativeScreen {
         inventory_x: 8.0,
         own_labels: true,
         own_background: false,
+        ..Default::default()
     }
 }
 
 /// The menu data: the owner's mode and how many players they trust.
-pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent) {
+pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) {
     let rec = owner(&event.entity.nbt).and_then(|(o, _)| record(host, o)).unwrap_or_default();
     let data = vec![rec.mode.code(), rec.trusted.len().min(i32::MAX as usize) as i32];
     if event.entity.data != data {
@@ -161,9 +161,10 @@ pub(super) fn click(at: [f32; 2]) -> Option<i32> {
 
 /// A press on the server: the mode buttons set the owner's mode, List tells the trusted players.
 /// Checked again here: only the owner or an operator.
-pub(super) fn button(host: &mut dyn Host, event: &mut MenuButtonEvent) {
+pub(super) fn button(host: &mut dyn ServerHost, event: &mut MenuButtonEvent) {
     let Some((owner, _)) = owner(&event.entity.nbt) else { return };
-    let Some(player) = host.acting_player() else { return };
+    // The clicking player comes with the event now (it was the acting player).
+    let Some(player) = host.player(event.player).map(|p| teleporters::snapshot(&*host, p)) else { return };
     if player.uuid != owner && player.permission < 2 {
         return;
     }
@@ -175,7 +176,7 @@ pub(super) fn button(host: &mut dyn Host, event: &mut MenuButtonEvent) {
     }
 }
 
-fn list(host: &mut dyn Host, to: u128, owner: u128) {
+fn list(host: &mut dyn ServerHost, to: u128, owner: u128) {
     let rec = record(host, owner).unwrap_or_default();
     host.tell(to, Text::literal(format!("Security: {}, {} trusted", rec.mode.name(), rec.trusted.len())));
     for (_, name) in rec.trusted {
@@ -183,10 +184,10 @@ fn list(host: &mut dyn Host, to: u128, owner: u128) {
     }
 }
 
-pub(super) fn draw(host: &dyn Host, event: &mut ScreenDrawEvent) {
+pub(super) fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent) {
     let [x, y] = event.origin;
     let d = |i: usize| event.data.get(i).copied().unwrap_or(0);
-    let batch: &mut HudBatch = &mut *event.batch;
+    let batch: &mut dyn DrawContext = &mut *event.batch;
     let title = host.screen_title().unwrap_or_else(|| "Security Desk".to_owned());
     host.text(batch, &title, [x + 8.0, y + 6.0], 0x404040, false);
     host.text(batch, "Security mode for all your blocks:", [x + 8.0, y + 19.0], 0x404040, false);
@@ -214,15 +215,17 @@ pub(super) fn draw(host: &dyn Host, event: &mut ScreenDrawEvent) {
 
 // --- `/mekanism_security`: the desk's trusted list (Horizon's mod screens have no text entry) ---
 
-pub(super) fn register_commands(commands: &mut Vec<NativeCommand>) {
-    commands.push(NativeCommand::new(&format!("{COMMAND} trust <player:player>")));
-    commands.push(NativeCommand::new(&format!("{COMMAND} untrust <player:word>")));
-    commands.push(NativeCommand::new(&format!("{COMMAND} list")));
+pub(super) fn register_commands(commands: &mut Vec<Command>) {
+    commands.push(Command::new(&format!("{COMMAND} trust <player:player>")));
+    commands.push(Command::new(&format!("{COMMAND} untrust <player:word>")));
+    commands.push(Command::new(&format!("{COMMAND} list")));
 }
 
-/// Runs `/mekanism_security ...` for the acting player, on their own record.
-pub(super) fn perform_command(host: &mut dyn Host, player: u128, command: &str) -> Flow {
-    let mut words = command.split_whitespace();
+/// Runs `/mekanism_security ...` for the player who typed it, on their own record. `raw` is the
+/// line without its slash, before parsing (`registered_player_command`).
+pub(super) fn perform_command(host: &mut dyn ServerHost, player: PlayerRef, raw: &str) -> Flow {
+    let player = player.uuid();
+    let mut words = raw.split_whitespace();
     if words.next() != Some(COMMAND) {
         return Flow::Continue;
     }

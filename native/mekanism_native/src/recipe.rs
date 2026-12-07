@@ -47,6 +47,8 @@ use std::collections::HashMap;
 use mod_api::serde_json::Value;
 use mod_api::{Host, Ingredient, ItemStack};
 
+use crate::compat::HostExt;
+
 use super::chemicals;
 use super::infuser;
 
@@ -78,7 +80,7 @@ pub struct Recipe {
 /// An item ingredient with its count (`{ingredient, count}`), count 1 by default.
 fn sized(host: &dyn Host, j: &Value) -> Option<(Ingredient, u32)> {
     let count = j["count"].as_u64().map_or(Some(1), |c| u32::try_from(c).ok().filter(|&c| c > 0))?;
-    Some((host.recipe_ingredient(&j["ingredient"])?, count))
+    Some((host.recipe_ingredient_json(&j["ingredient"])?, count))
 }
 
 /// An optional field: absent is `Some(None)`, present but unreadable is `None`.
@@ -99,10 +101,10 @@ impl Recipe {
         })?;
         let main = if j["output"].is_null() { &j["main_output"] } else { &j["output"] };
         let chemical_output = if main["amount"].is_number() { Some(chemical_stack(main)?) } else { None };
-        let output = if chemical_output.is_some() { None } else { optional(main, |o| host.recipe_result(o))? };
+        let output = if chemical_output.is_some() { None } else { optional(main, |o| host.recipe_result_json(o))? };
         let secondary = optional(&j["secondary_output"], |o| {
             let chance = j["secondary_chance"].as_f64().filter(|c| *c > 0.0 && *c <= 1.0)?;
-            Some((host.recipe_result(o)?, chance))
+            Some((host.recipe_result_json(o)?, chance))
         })?;
         if output.is_none() && secondary.is_none() && chemical_output.is_none() {
             return None;
@@ -184,7 +186,7 @@ pub struct Crystal {
 
 impl Crystal {
     fn parse(host: &dyn Host, j: &Value) -> Option<Self> {
-        Some(Crystal { chemical: chemical_ingredient(&j["input"])?, output: host.recipe_result(&j["output"])? })
+        Some(Crystal { chemical: chemical_ingredient(&j["input"])?, output: host.recipe_result_json(&j["output"])? })
     }
 }
 
@@ -206,7 +208,7 @@ pub struct Reaction {
 impl Reaction {
     fn parse(host: &dyn Host, j: &Value) -> Option<Self> {
         let (item, count) = sized(host, &j["item_input"])?;
-        let item_output = optional(&j["output"]["item"], |o| host.recipe_result(o))?;
+        let item_output = optional(&j["output"]["item"], |o| host.recipe_result_json(o))?;
         let chemical_output = optional(&j["output"]["chemical"], chemical_stack)?;
         if item_output.is_none() && chemical_output.is_none() {
             return None;
@@ -300,7 +302,7 @@ pub struct Conversion {
 impl Conversion {
     fn parse(host: &dyn Host, j: &Value) -> Option<Self> {
         Some(Conversion {
-            input: host.recipe_ingredient(&j["input"]["ingredient"])?,
+            input: host.recipe_ingredient_json(&j["input"]["ingredient"])?,
             chemical: j["output"]["id"].as_str()?.to_owned(),
             amount: positive(&j["output"]["amount"])?,
         })
@@ -328,6 +330,8 @@ impl<T> Default for Table<T> {
 impl<T> Table<T> {
     fn refresh(&mut self, host: &dyn Host, kind: &str, parse: fn(&dyn Host, &Value) -> Option<T>) -> &[T] {
         let all = host.recipes_of_type(kind);
+        // TODO(pin-move): `recipes_of_type` hands out the game's cached `Arc` now; keeping it and
+        // comparing with `Arc::ptr_eq` would rule out a freed table's address coming back after `/reload`.
         let key = [all.as_ptr() as usize, all.len()];
         if key != self.key {
             self.key = key;

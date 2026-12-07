@@ -18,7 +18,9 @@
 //! The six boolean block states `down`..`east` show an arm to every
 //! neighbour the block joins; they are set from the tick.
 
-use mod_api::{BlockEntityTickEvent, Direction, Host, ModEnergyBuffer, ModFluidTanks, Tag};
+use mod_api::{Direction, ModEnergyBuffer, ModFluidTanks, ServerHost, Tag};
+
+use crate::compat::{self, BlockEntityTickEvent, HostExt, ServerExt};
 
 use super::{acceptor, boiler, boilers, cube, energy, generator, generators, give, induction, key, offset, read_energy, tank, tanks, transmitter, write_int, ENERGY};
 use transmitter::{Cell, Kind, Link, Neighbour, Port, Tier};
@@ -33,12 +35,7 @@ fn direction(dir: usize) -> Direction {
 /// One tank of the tier's capacity, reached from every side; neighbours may
 /// fill it but not empty it (a pipe moves its own contents).
 pub(super) fn fluids(t: &Tier) -> ModFluidTanks {
-    ModFluidTanks {
-        tanks: vec![t.capacity],
-        faces: std::array::from_fn(|_| vec![0]),
-        inputs: vec![0],
-        outputs: Vec::new(),
-    }
+    compat::fluid_tanks(vec![t.capacity], std::array::from_fn(|_| vec![0]), vec![0], Vec::new())
 }
 
 /// A cable's buffer: its tier's capacity, any amount in on every side, nothing
@@ -55,7 +52,7 @@ pub(super) fn energy_buffer(t: &Tier) -> Option<ModEnergyBuffer> {
 
 /// Whether the neighbour at `dir` gets an arm: another transmitter of the
 /// kind, a block with a tank (pipes and tubes) or a Heat Generator (conductors).
-fn connects(host: &dyn Host, pos: [i32; 3], dir: usize, t: &Tier) -> bool {
+fn connects(host: &mut dyn ServerHost, pos: [i32; 3], dir: usize, t: &Tier) -> bool {
     let np = offset(pos, dir);
     let block = host.block(np);
     if t.joins(&block) {
@@ -66,27 +63,28 @@ fn connects(host: &dyn Host, pos: [i32; 3], dir: usize, t: &Tier) -> bool {
         // Cubes, machines and pumps: what `energy::acceptor` knows; and Induction Ports.
         Kind::Cable => block == induction::PORT || energy::acceptor(&block, &[0; 3]).is_some(),
         Kind::Pipe | Kind::Tube => {
+            let dimension = host.dimension();
             // A tank of the other family (a fluid tank next to a tube) gets no arm.
             tank::tier_of(&block).is_none_or(|b| Some(b.family) == t.family())
                 && host
-                    .fluid_tanks(host.dimension(), np, direction(cube::opposite(dir)))
+                    .fluid_tanks(dimension, np, direction(cube::opposite(dir)))
                     .is_some_and(|tanks| !tanks.is_empty())
         }
     }
 }
 
 /// Sets each arm's block state, only where it changed.
-fn show_arms(host: &mut dyn Host, pos: [i32; 3], t: &Tier) {
+fn show_arms(host: &mut dyn ServerHost, pos: [i32; 3], t: &Tier) {
     for dir in 0..6 {
         let want = if connects(host, pos, dir, t) { "true" } else { "false" };
         if host.block_property(pos, cube::DIR_NAMES[dir]).as_deref() != Some(want) {
-            host.set_block_property(pos, cube::DIR_NAMES[dir], want);
+            host.set_block_property_at(pos, cube::DIR_NAMES[dir], want);
         }
     }
 }
 
 /// One tick of any of the three kinds.
-pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, t: &Tier) {
+pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, t: &Tier) {
     show_arms(host, event.pos, t);
     match t.kind {
         Kind::Conductor => heat_tick(host, event, t),
@@ -96,7 +94,7 @@ pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, t: &Ti
 }
 
 /// Offers the buffer to the emptier neighbours (`transmitter::push_plan`).
-fn push_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, t: &Tier) {
+fn push_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, t: &Tier) {
     let pos = event.pos;
     let (fluid, amount) = tanks::read_fluid(&event.entity.nbt);
     let Some(id) = fluid.filter(|_| amount > 0) else { return };
@@ -127,7 +125,7 @@ fn push_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, t: &Tier) {
 /// Pushes the cable's energy out: first to end points, then levelling into
 /// neighbouring cables. Neighbours are read as they are now and given to
 /// through `give`, which answers what they really took; only that leaves.
-fn energy_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, t: &Tier) {
+fn energy_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, t: &Tier) {
     let pos = event.pos;
     let stored = read_energy(&event.entity.nbt, ENERGY).clamp(0, t.capacity);
     // Saved amounts outside the buffer (a lower tier's capacity) are clamped once.
@@ -162,7 +160,7 @@ fn write_heat(nbt: &mut mod_api::Compound, heat: f64) {
 /// `ITileHeatHandler.simulate` for one conductor: heat to each warmer-than-the-
 /// neighbour side (conductors and Heat Generators; a generator that is warmer
 /// than the conductor warms it too), then the loss to the air.
-fn heat_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, t: &Tier) {
+fn heat_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, t: &Tier) {
     let pos = event.pos;
     let ambient = generator::ambient_temp(generator::climate(host.biome(pos).as_deref()).0 as f64);
     let mut cell = Cell::conductor(t, generators::read_double(&event.entity.nbt, HEAT), ambient);

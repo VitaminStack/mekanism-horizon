@@ -7,9 +7,9 @@
 
 use std::sync::Mutex;
 
-use mod_api::{
-    BlockEntityTickEvent, Flow, Host, ModContainer, ModEnergyBuffer, NativeScreen, ScreenDrawEvent, Text,
-};
+use mod_api::{ClientHost, Flow, Host, ModContainer, ModEnergyBuffer, ServerHost, Text};
+
+use crate::compat::{BlockEntityTickEvent, HostExt, NativeScreen, ScreenDrawEvent, ServerExt};
 
 use crate::seismic::{self, Vibrators};
 use crate::{generators, read_energy, teleporters, write_int, ENERGY};
@@ -51,11 +51,12 @@ pub(super) fn screen() -> NativeScreen {
         inventory_x: 8.0,
         own_labels: true,
         own_background: false,
+        ..Default::default()
     }
 }
 
 /// `GuiSeismicVibrator`: "Vibrating" or "Idle" and the energy bar.
-pub(super) fn draw(host: &dyn Host, event: &mut ScreenDrawEvent) {
+pub(super) fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent) {
     let [x, y] = event.origin;
     let d = |i: usize| event.data.get(i).copied().unwrap_or(0);
     let title = host.screen_title().unwrap_or_else(|| "Seismic Vibrator".to_owned());
@@ -71,7 +72,7 @@ pub(super) fn draw(host: &dyn Host, event: &mut ScreenDrawEvent) {
 }
 
 /// `TileEntitySeismicVibrator.onUpdateServer`: active while it can take its whole usage.
-pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent) {
+pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) {
     let stored = read_energy(&event.entity.nbt, ENERGY).clamp(0, seismic::CAPACITY);
     let (energy, active) = seismic::run(stored);
     let dimension = host.dimension().to_owned();
@@ -91,7 +92,7 @@ pub(super) fn broken(host: &dyn Host, pos: [i32; 3]) {
 }
 
 /// `ItemSeismicReader.use`: the column below the player, if a vibrator works in their chunk.
-pub(super) fn use_reader(host: &mut dyn Host) -> Flow {
+pub(super) fn use_reader(host: &mut dyn ServerHost) -> Flow {
     let Some(player) = host.acting_player() else { return Flow::Continue };
     let feet = seismic::block_pos(player.position);
     let chunk = (seismic::chunk(feet[0]), seismic::chunk(feet[2]));

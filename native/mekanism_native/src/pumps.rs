@@ -10,9 +10,10 @@
 //! `fluid_insert`, as `tanks.rs` does.
 
 use mod_api::{
-    BlockEntityTickEvent, Compound, Direction, GameRuleValue, Host, LevelRef, ModContainer, ModEnergyBuffer,
-    ModFluidTanks, NativeScreen, ScreenDrawEvent, Tag,
+    ClientHost, Compound, Direction, GameRuleValue, LevelRef, ModContainer, ModEnergyBuffer, ModFluidTanks, ServerHost, Tag,
 };
+
+use crate::compat::{self, BlockEntityTickEvent, HostExt, NativeScreen, ScreenDrawEvent, ServerExt};
 
 use super::{chemicals, cube, facing, gauge, key, offset, pump, read_energy, tanks, write_int, ENERGY};
 use pump::{Cell, Liquid, Pos};
@@ -37,12 +38,12 @@ pub(super) fn name(plenisher: bool) -> &'static str {
 pub(super) fn fluids(plenisher: bool) -> ModFluidTanks {
     let mut faces: [Vec<usize>; 6] = std::array::from_fn(|_| Vec::new());
     faces[cube::UP] = vec![0];
-    ModFluidTanks {
-        tanks: vec![pump::TANK],
+    compat::fluid_tanks(
+        vec![pump::TANK],
         faces,
-        inputs: if plenisher { vec![0] } else { Vec::new() },
-        outputs: if plenisher { Vec::new() } else { vec![0] },
-    }
+        if plenisher { vec![0] } else { Vec::new() },
+        if plenisher { Vec::new() } else { vec![0] },
+    )
 }
 
 /// One hidden placeholder slot; there are no item slots.
@@ -76,6 +77,7 @@ pub(super) fn screen() -> NativeScreen {
         inventory_x: 8.0,
         own_labels: true,
         own_background: false,
+        ..Default::default()
     }
 }
 
@@ -98,7 +100,7 @@ fn write_list<'a>(nbt: &mut Compound, name: &'static str, list: impl Iterator<It
 
 /// The world as the pump and plenisher see it: the entity's own level.
 struct World<'a> {
-    host: &'a mut dyn Host,
+    host: &'a mut dyn ServerHost,
     level: LevelRef,
     dimension: String,
 }
@@ -139,7 +141,7 @@ impl pump::PumpWorld for World<'_> {
             Liquid::Lava => ("lava_source_conversion", false),
         };
         match self.level.game_rule(&*self.host, rule) {
-            Some(GameRuleValue::Bool(b)) => b,
+            Ok(Some(GameRuleValue::Bool(b))) => b,
             _ => default,
         }
     }
@@ -200,7 +202,7 @@ fn shuffler(seed: u64) -> impl FnMut(&mut Vec<Pos>) {
 
 /// One tick of a pump or plenisher: run `pump::Pump::tick` / `Plenisher::tick`
 /// on the saved state, push the pump's fluid up, write everything back.
-pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, plenisher: bool) {
+pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, plenisher: bool) {
     let pos = event.pos;
     let dimension = host.dimension().to_owned();
     let Some(level) = host.level(&dimension) else { return };
@@ -248,7 +250,7 @@ pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, plenis
         }
     }
 
-    let e = &mut *event.entity;
+    let e = &mut **event.entity; // one DerefMut to the fields
     write_int(&mut e.nbt, ENERGY, energy);
     write_int(&mut e.nbt, OPERATING, operating);
     tanks::write_fluid(&mut e.nbt, tank.id.as_deref(), tank.amount);
@@ -279,7 +281,7 @@ enum Saved {
 }
 
 /// The screen: Mekanism's layout (gauge left, status screen, energy bar right).
-pub(super) fn draw(host: &dyn Host, event: &mut ScreenDrawEvent, plenisher: bool) {
+pub(super) fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent, plenisher: bool) {
     let [x, y] = event.origin;
     let d = |i: usize| event.data.get(i).copied().unwrap_or(0);
     let title = host.screen_title().unwrap_or_else(|| name(plenisher).to_owned());

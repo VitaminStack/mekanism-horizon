@@ -8,9 +8,9 @@
 //! trades with the master each tick, so pipes and tubes connect to valves.
 //! Every member mirrors the master's menu data, so any casing opens the screen.
 
-use mod_api::{
-    BlockEntityTickEvent, Compound, Direction, Host, ModContainer, ModFluidTanks, NativeScreen, ScreenDrawEvent, Tag,
-};
+use mod_api::{ClientHost, Compound, Direction, ModContainer, ModFluidTanks, ServerHost, Tag};
+
+use crate::compat::{self, BlockEntityTickEvent, HostExt, NativeScreen, ScreenDrawEvent, ServerExt};
 
 use super::dynamic_tank::{self as dt, Mode, Stored};
 use super::multiblock::Structure;
@@ -137,7 +137,7 @@ pub(super) fn master_tick(nbt: &Compound, data: &mut Vec<i32>) {
 }
 
 /// A valve's tick: trade with the master, and in `Empty` mode push into neighbours.
-pub(super) fn member_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, master: [i32; 3]) {
+pub(super) fn member_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, master: [i32; 3]) {
     if &*event.entity.id != dt::VALVE || master == event.pos {
         return;
     }
@@ -171,12 +171,7 @@ pub(super) fn member_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent,
 
 /// The valve's buffer tank, reached from every side.
 pub(super) fn fluids() -> ModFluidTanks {
-    ModFluidTanks {
-        tanks: vec![dt::BUFFER],
-        faces: std::array::from_fn(|_| vec![0]),
-        inputs: vec![0],
-        outputs: vec![0],
-    }
+    compat::fluid_tanks(vec![dt::BUFFER], std::array::from_fn(|_| vec![0]), vec![0], vec![0])
 }
 
 /// One hidden placeholder slot; the edit mode is a button.
@@ -194,7 +189,7 @@ pub(super) fn screen() -> NativeScreen {
     tanks::screen()
 }
 
-pub(super) fn draw(host: &dyn Host, event: &mut ScreenDrawEvent) {
+pub(super) fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent) {
     let [x, y] = event.origin;
     let data = event.data;
     let title = host.screen_title().unwrap_or_else(|| "Dynamic Tank".to_owned());
@@ -227,7 +222,7 @@ pub(super) fn draw(host: &dyn Host, event: &mut ScreenDrawEvent) {
 }
 
 /// The edit mode button changes the master's mode.
-pub(super) fn button(host: &mut dyn Host, pos: [i32; 3], nbt: &mut Compound, id: i32) {
+pub(super) fn button(host: &mut dyn ServerHost, pos: [i32; 3], nbt: &mut Compound, id: i32) {
     let forward = match id {
         dt::BUTTON_MODE_NEXT => true,
         dt::BUTTON_MODE_PREV => false,

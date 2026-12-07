@@ -18,9 +18,9 @@
 //! forms around it adds up the caches of all its members (`multiblock::merge_stored`).
 //! Breaking the master by hand passes its contents to a neighbouring member first.
 
-use mod_api::{
-    BlockEntityTickEvent, Compound, Host, ModContainer, ModEnergyBuffer, ModFluidTanks, NativeScreen, ScreenDrawEvent, Tag,
-};
+use mod_api::{ClientHost, Compound, Host, ModContainer, ModEnergyBuffer, ModFluidTanks, ServerHost, Tag};
+
+use crate::compat::{BlockEntityTickEvent, HostExt, NativeScreen, ScreenDrawEvent, ServerExt};
 
 use super::multiblock::{self, Cell, Def, Outcome, Pos, Structure, Type};
 use super::induction::{self, Totals};
@@ -66,29 +66,29 @@ fn claims(nbt: &Compound, pos: Pos) -> bool {
     }
 }
 
-fn set_formed(host: &mut dyn Host, pos: Pos, on: bool) {
+fn set_formed(host: &mut dyn ServerHost, pos: Pos, on: bool) {
     let want = if on { "true" } else { "false" };
     if host.block_property(pos, "formed").as_deref() != Some(want) {
-        host.set_block_property(pos, "formed", want);
+        host.set_block_property_at(pos, "formed", want);
     }
     // The evaporation controller shows `active` while formed (`setActive(isFormed())`).
     if host.block(pos) == evaporation::CONTROLLER && host.block_property(pos, "active").as_deref() != Some(want) {
-        host.set_block_property(pos, "active", want);
+        host.set_block_property_at(pos, "active", want);
     }
 }
 
-fn is_loaded(host: &mut dyn Host, pos: Pos) -> bool {
+fn is_loaded(host: &dyn Host, pos: Pos) -> bool {
     let dimension = host.dimension().to_owned();
     host.level(&dimension).is_some_and(|l| l.is_loaded(&*host, pos))
 }
 
-pub(super) fn game_time(host: &mut dyn Host) -> i64 {
+pub(super) fn game_time(host: &dyn Host) -> i64 {
     let dimension = host.dimension().to_owned();
     host.level(&dimension).and_then(|l| l.game_time(&*host)).unwrap_or(0)
 }
 
 /// Validate the structure `seed` is part of, reading the world through `host`.
-fn validate(host: &mut dyn Host, def: &Def, seed: Pos) -> Outcome {
+fn validate(host: &mut dyn ServerHost, def: &Def, seed: Pos) -> Outcome {
     let dimension = host.dimension().to_owned();
     let Some(level) = host.level(&dimension) else { return Outcome::Unloaded };
     let host: &dyn Host = &*host;
@@ -152,7 +152,7 @@ fn link(nbt: &mut Compound, def: &Def, s: &Structure, master: Pos, here: Pos, me
 
 /// Link all members of `s` to its master and give it their merged contents. `own` is the
 /// block entity whose tick is running (its changes must go through the tick's own copy).
-fn form(host: &mut dyn Host, def: &Def, s: &Structure, mut own: Option<(Pos, &mut Compound)>) {
+fn form(host: &mut dyn ServerHost, def: &Def, s: &Structure, mut own: Option<(Pos, &mut Compound)>) {
     let members: Vec<Pos> = s.shell.iter().copied().filter(|&p| def.is_member(&host.block(p))).collect();
     let Some(master) = s.master(|p| members.contains(&p)) else { return };
     let parts: Vec<Compound> = members
@@ -188,7 +188,7 @@ fn unlink(nbt: &mut Compound) {
 }
 
 /// Try to form the structure `seed` belongs to. Returns whether one formed.
-fn try_form(host: &mut dyn Host, def: &Def, seed: Pos, own: Option<(Pos, &mut Compound)>) -> bool {
+fn try_form(host: &mut dyn ServerHost, def: &Def, seed: Pos, own: Option<(Pos, &mut Compound)>) -> bool {
     match validate(host, def, seed) {
         Outcome::Formed(s) => {
             form(host, def, &s, own);
@@ -199,7 +199,7 @@ fn try_form(host: &mut dyn Host, def: &Def, seed: Pos, own: Option<(Pos, &mut Co
 }
 
 /// A member block was placed: form at once, joining or completing a structure.
-pub(super) fn placed(host: &mut dyn Host, pos: Pos, block: &str) {
+pub(super) fn placed(host: &mut dyn ServerHost, pos: Pos, block: &str) {
     if let Some(def) = find(block) {
         try_form(host, def, pos, None);
     }
@@ -208,7 +208,7 @@ pub(super) fn placed(host: &mut dyn Host, pos: Pos, block: &str) {
 /// A member block is about to be broken by a player: its contents (only the master has
 /// any, or a dissolved master's cache) go to a neighbouring member, which carries them
 /// to the next structure formed there.
-pub(super) fn broken(host: &mut dyn Host, pos: Pos, block: &str) {
+pub(super) fn broken(host: &mut dyn ServerHost, pos: Pos, block: &str) {
     let Some(def) = find(block) else { return };
     let Some(entity) = host.mod_block_entity(pos) else { return };
     let (stored, nbt) = match def.ty {
@@ -248,7 +248,7 @@ fn stagger(pos: Pos) -> i64 {
 }
 
 /// One tick of a member block.
-pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, def: &'static Def) {
+pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, def: &'static Def) {
     let pos = event.pos;
     let slot = (game_time(host) + stagger(pos)).rem_euclid(RETRY);
     match read_pos(&event.entity.nbt, MASTER) {
@@ -277,7 +277,7 @@ pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, def: &
     }
 }
 
-fn member_check(host: &mut dyn Host, event: &mut BlockEntityTickEvent, def: &Def, master: Pos) {
+fn member_check(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, def: &Def, master: Pos) {
     if !is_loaded(host, master) {
         return;
     }
@@ -310,7 +310,7 @@ fn member_check(host: &mut dyn Host, event: &mut BlockEntityTickEvent, def: &Def
     }
 }
 
-fn master_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, def: &'static Def, slot: i64) {
+fn master_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, def: &'static Def, slot: i64) {
     let pos = event.pos;
     if slot % MASTER_CHECK == 0 {
         match validate(host, def, pos) {
@@ -343,14 +343,16 @@ fn master_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, def: &'sta
         return;
     }
     if def.ty == Type::Boiler {
+        let is_valve = event.entity.id == boiler::VALVE;
         let entity = &mut **event.entity;
-        boilers::master_tick(host, pos, &mut entity.nbt, &mut entity.data, &*entity.id == boiler::VALVE);
+        boilers::master_tick(host, pos, &mut entity.nbt, &mut entity.data, is_valve);
         return;
     }
+    let is_port = event.entity.id == induction::PORT;
     let entity = &mut **event.entity; // one DerefMut to the fields, so nbt and data borrow apart
     match def.ty {
         Type::Tank => dynamic_tanks::master_tick(&entity.nbt, &mut entity.data),
-        Type::Matrix => inductions::master_tick(&entity.nbt, &mut entity.data, &*entity.id == induction::PORT),
+        Type::Matrix => inductions::master_tick(&entity.nbt, &mut entity.data, is_port),
         Type::Evaporation | Type::Boiler => {} // returned above
     }
 }
@@ -380,7 +382,7 @@ pub(super) fn energy(block: &str) -> Option<ModEnergyBuffer> {
     (block == induction::PORT).then(inductions::energy_buffer)
 }
 
-pub(super) fn draw(host: &dyn Host, event: &mut ScreenDrawEvent) {
+pub(super) fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent) {
     match find(event.block).map(|d| d.ty) {
         Some(Type::Boiler) => boilers::draw(host, event),
         Some(Type::Matrix) => inductions::draw(host, event),
@@ -406,7 +408,7 @@ pub(super) fn tooltip(block: &str, data: &[i32], at: [f32; 2]) -> Vec<String> {
     }
 }
 
-pub(super) fn button(host: &mut dyn Host, pos: Pos, nbt: &mut Compound, data: &mut Vec<i32>, id: i32) {
+pub(super) fn button(host: &mut dyn ServerHost, pos: Pos, nbt: &mut Compound, data: &mut Vec<i32>, id: i32) {
     match find(&host.block(pos)).map(|d| d.ty) {
         Some(Type::Boiler) => boilers::button(host, pos, nbt, data, id),
         Some(Type::Tank) => dynamic_tanks::button(host, pos, nbt, id),

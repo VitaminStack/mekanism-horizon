@@ -15,10 +15,9 @@
 //! all four), the item slot's own energy-in slot, and the 256,000,000 FE buffer reaching a
 //! neighbour in one go (a member shows 256,000 FE at a time, Horizon's energy is an `i32`).
 
-use mod_api::{
-    BlockEntityTickEvent, Compound, Host, ItemStack, ModContainer, ModEnergyBuffer, ModFluidTanks, NativeScreen,
-    ScreenDrawEvent, Tag,
-};
+use mod_api::{ClientHost, Compound, Host, ItemStack, ModContainer, ModEnergyBuffer, ModFluidTanks, ServerHost, Tag};
+
+use crate::compat::{self, BlockEntityTickEvent, HostExt, NativeScreen, ScreenDrawEvent, ServerExt};
 
 use crate::frequency::{self as freq, Kind as FKind, Tank, exchange};
 use crate::{ENERGY, chemicals, cube, key, read_energy, tank, write_int};
@@ -58,12 +57,12 @@ pub(super) fn energy_buffer() -> ModEnergyBuffer {
 
 /// Tank 0 takes fluids, tank 1 chemicals, from every side.
 pub(super) fn fluids() -> ModFluidTanks {
-    ModFluidTanks {
-        tanks: vec![freq::FLUID_WINDOW as i32, freq::CHEMICAL_WINDOW as i32],
-        faces: std::array::from_fn(|_| vec![0, 1]),
-        inputs: vec![0, 1],
-        outputs: vec![0, 1],
-    }
+    compat::fluid_tanks(
+        vec![freq::FLUID_WINDOW as i32, freq::CHEMICAL_WINDOW as i32],
+        std::array::from_fn(|_| vec![0, 1]),
+        vec![0, 1],
+        vec![0, 1],
+    )
 }
 
 /// Whether tank `index` takes `fluid`.
@@ -81,6 +80,7 @@ pub(super) fn screen() -> NativeScreen {
         inventory_x: 8.0,
         own_labels: true,
         own_background: false,
+        ..Default::default()
     }
 }
 
@@ -126,22 +126,30 @@ pub(super) fn write_tanks(nbt: &mut Compound, tanks: &[Tank; 2]) {
 
 /// The item id of a stack that carries nothing but its id and count.
 pub(super) fn plain_kind(host: &dyn Host, stack: &ItemStack) -> Option<String> {
-    let id: &str = &stack.item;
+    let id = compat::item_id(host, stack);
     let plain = host.item_from_snbt(&format!("{{id:{id:?},count:1}}"))?;
-    (plain.extra == stack.extra).then(|| id.to_owned())
+    plain.same_components(stack).then_some(id)
 }
 
 /// `count` of the item `id`, made from `template` (a stack of that item) or from the host.
 pub(super) fn stack_of(host: &dyn Host, id: &str, count: i64, templates: &[&ItemStack]) -> Option<ItemStack> {
     let count = u32::try_from(count).ok()?;
-    match templates.iter().find(|t| &*t.item == id) {
-        Some(t) => Some(ItemStack { count, ..(*t).clone() }),
+    // pin-move: a count of 0 makes no stack now (the old API had empty stacks of count 0).
+    if count == 0 {
+        return None;
+    }
+    match templates.iter().find(|t| compat::item_id(host, t) == id) {
+        Some(t) => {
+            let mut stack = (*t).clone();
+            stack.set_count(count).ok()?;
+            Some(stack)
+        }
         None => host.item_from_snbt(&format!("{{id:{id:?},count:{count}}}")),
     }
 }
 
 /// One member's tick: exchange with the pool, write the window back, report to the menu.
-pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent) {
+pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) {
     let id = tp::bound(&event.entity.nbt, FKind::Inventory);
     let mut energy = Tank::new(None, i64::from(read_energy(&event.entity.nbt, ENERGY)));
     let [mut fluid, mut chemical] = read_tanks(&event.entity.nbt);
@@ -153,7 +161,7 @@ pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent) {
     let slot_kind = slot.as_ref().and_then(|s| plain_kind(host, s));
     let slot_foreign = slot.is_some() && slot_kind.is_none();
     let mut item = match (&slot, &slot_kind) {
-        (Some(s), Some(k)) => Tank::new(Some(k.as_str()), i64::from(s.count)),
+        (Some(s), Some(k)) => Tank::new(Some(k.as_str()), i64::from(s.count())),
         _ => Tank::default(),
     };
     // The pool's item decides the stack limit, so ask the host before taking the lock.
@@ -165,7 +173,7 @@ pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent) {
     let limit = pool_item
         .as_deref()
         .or(slot_kind.as_deref())
-        .and_then(|k| host.max_stack_size(k))
+        .and_then(|k| host.max_stack(k))
         .map_or(64, i64::from);
 
     let before_item = (item.kind.clone(), item.amount);
@@ -231,13 +239,13 @@ pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent) {
 /// A broken (or about to be broken) entangloporter gives its window back to the pool; its own
 /// buffers are then emptied so a cancelled break does not count them twice. Its item slot
 /// drops with the block.
-pub(super) fn broken(host: &mut dyn Host, pos: [i32; 3]) {
+pub(super) fn broken(host: &mut dyn ServerHost, pos: [i32; 3]) {
     give_back(host, pos, false);
 }
 
 /// `chunk_unload`: the members in the chunk give their whole window back, the item too, so the
 /// loaded members still reach it. Their chunk is saved with empty windows.
-pub(super) fn unloaded(host: &mut dyn Host, dimension: &str, chunk: [i32; 2]) {
+pub(super) fn unloaded(host: &mut dyn ServerHost, dimension: &str, chunk: [i32; 2]) {
     let members = tp::with(host, |s, _| s.registry.members_in_chunk(FKind::Inventory, dimension, chunk));
     for (_, member) in members {
         give_back(host, member.pos, true);
@@ -247,7 +255,7 @@ pub(super) fn unloaded(host: &mut dyn Host, dimension: &str, chunk: [i32; 2]) {
 
 /// Moves the member's buffers at `pos` into its frequency's pool, and its item slot with
 /// `item` (a stack with components stays: the pool keeps ids only).
-fn give_back(host: &mut dyn Host, pos: [i32; 3], item: bool) {
+fn give_back(host: &mut dyn ServerHost, pos: [i32; 3], item: bool) {
     let Some(entity) = host.mod_block_entity(pos) else { return };
     let Some(id) = tp::bound(&entity.nbt, FKind::Inventory) else { return };
     let mut energy = Tank::new(None, i64::from(read_energy(&entity.nbt, ENERGY)));
@@ -255,10 +263,10 @@ fn give_back(host: &mut dyn Host, pos: [i32; 3], item: bool) {
     let slot = entity.items.first().cloned().flatten().filter(|_| item);
     let kind = slot.as_ref().and_then(|s| plain_kind(host, s));
     let mut stack = match (&slot, &kind) {
-        (Some(s), Some(k)) => Tank::new(Some(k.as_str()), i64::from(s.count)),
+        (Some(s), Some(k)) => Tank::new(Some(k.as_str()), i64::from(s.count())),
         _ => Tank::default(),
     };
-    let limit = kind.as_deref().and_then(|k| host.max_stack_size(k)).map_or(64, i64::from);
+    let limit = kind.as_deref().and_then(|k| host.max_stack(k)).map_or(64, i64::from);
     let found = tp::with(host, |s, _| {
         let Some(f) = s.registry.get_mut(&id) else { return false };
         let mut pool = Tank::new(None, f.shared.energy);
@@ -277,7 +285,11 @@ fn give_back(host: &mut dyn Host, pos: [i32; 3], item: bool) {
     }
     // What the pool had no room for stays in the slot.
     let left = match (&slot, &kind) {
-        (Some(s), Some(_)) if stack.amount > 0 => Some(ItemStack { count: stack.amount as u32, ..s.clone() }),
+        (Some(s), Some(_)) if stack.amount > 0 => {
+            let mut s = s.clone();
+            let _ = s.set_count(stack.amount as u32);
+            Some(s)
+        }
         (Some(_), Some(_)) => None,
         _ => slot.clone(),
     };
@@ -290,7 +302,7 @@ fn give_back(host: &mut dyn Host, pos: [i32; 3], item: bool) {
     });
 }
 
-pub(super) fn draw(host: &dyn Host, event: &mut ScreenDrawEvent) {
+pub(super) fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent) {
     let [x, y] = event.origin;
     let title = host.screen_title().unwrap_or_else(|| "Quantum Entangloporter".to_owned());
     host.text(event.batch, &title, [x + 8.0, y + 6.0], 0x404040, false);

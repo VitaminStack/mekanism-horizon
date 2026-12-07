@@ -11,9 +11,11 @@
 //! screen (`use_item_on` only hears clicks the block let through).
 
 use mod_api::{
-    BlockEntityDraw, BlockEntityTickEvent, Compound, Direction, Host, ItemStack, ModContainer,
-    ModFluidTanks, NativeFluidRenderOptions, NativeFluidStack, NativeScreen, ScreenDrawEvent, Tag, Text,
+    BlockEntityDrawContext, ClientHost, Compound, Direction, FluidBoxOptions, FluidStack, Host, ItemStack,
+    ModContainer, ModFluidTanks, ServerHost, Tag, Text,
 };
+
+use crate::compat::{self, BlockEntityTickEvent, HostExt, NativeScreen, ScreenDrawEvent, ServerExt};
 
 use super::{chemicals, cube, gauge, key, offset, read_energy, tank};
 
@@ -85,12 +87,7 @@ fn dir_of_normal(face: [i32; 3]) -> Option<usize> {
 
 /// One tank per tank block, reached from every side.
 pub(super) fn fluids(t: &tank::Tier) -> ModFluidTanks {
-    ModFluidTanks {
-        tanks: vec![t.capacity],
-        faces: std::array::from_fn(|_| vec![0]),
-        inputs: vec![0],
-        outputs: vec![0],
-    }
+    compat::fluid_tanks(vec![t.capacity], std::array::from_fn(|_| vec![0]), vec![0], vec![0])
 }
 
 /// One hidden placeholder slot; the mode is a button.
@@ -113,13 +110,14 @@ pub(super) fn screen() -> NativeScreen {
         inventory_x: 8.0,
         own_labels: true,
         own_background: false,
+        ..Default::default()
     }
 }
 
 /// One tank tick (`TileEntityFluidTank` / `TileEntityChemicalTank`): an
 /// active fluid tank pushes its transfer rate into the block below; a
 /// chemical tank dumps by its mode; a creative tank stays full.
-pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, t: &tank::Tier) {
+pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, t: &tank::Tier) {
     let pos = event.pos;
     let (fluid, mut amount) = read_fluid(&event.entity.nbt);
     let mode = read_byte(&event.entity.nbt, TANK_MODE) % tank::modes(t.family);
@@ -152,13 +150,13 @@ pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, t: &ta
     if t.family == tank::Family::Fluid {
         let want = if mode == 1 { "true" } else { "false" };
         if host.block_property(pos, "active").as_deref() != Some(want) {
-            host.set_block_property(pos, "active", want);
+            host.set_block_property_at(pos, "active", want);
         }
     }
 }
 
 /// The debug chemical source fills every neighbouring chemical tank.
-pub(super) fn debug_tick(host: &mut dyn Host, pos: [i32; 3]) {
+pub(super) fn debug_tick(host: &mut dyn ServerHost, pos: [i32; 3]) {
     let id = chemicals::chemical(DEBUG_CHEMICAL);
     for dir in 0..6 {
         host.fluid_insert(offset(pos, dir), direction(cube::opposite(dir)), &id, 1_000);
@@ -168,12 +166,13 @@ pub(super) fn debug_tick(host: &mut dyn Host, pos: [i32; 3]) {
 /// Water and lava buckets fill and empty fluid tanks (Mekanism's
 /// `BlockFluidTank` bucket handling); mod fluids have no buckets in Horizon.
 /// `item` is the main hand's. Returns whether the click was used.
-pub(super) fn use_bucket(host: &mut dyn Host, pos: [i32; 3], face: [i32; 3], item: &str, t: &tank::Tier) -> bool {
+pub(super) fn use_bucket(host: &mut dyn ServerHost, pos: [i32; 3], face: [i32; 3], item: &str, t: &tank::Tier) -> bool {
     if t.family != tank::Family::Fluid {
         return false;
     }
     let Some(dir) = dir_of_normal(face) else { return false };
     let face = direction(dir);
+    let dimension = host.dimension();
     let full = match item {
         "minecraft:water_bucket" => Some(chemicals::WATER),
         "minecraft:lava_bucket" => Some(chemicals::LAVA),
@@ -182,7 +181,7 @@ pub(super) fn use_bucket(host: &mut dyn Host, pos: [i32; 3], face: [i32; 3], ite
     if let Some(fluid) = full {
         // Whole bucket or nothing: check the room first.
         let room = host
-            .fluid_tanks(host.dimension(), pos, face)
+            .fluid_tanks(dimension, pos, face)
             .and_then(|tanks| tanks.into_iter().next())
             .map_or(0, |tk| match tk.fluid.as_deref() {
                 None => tk.capacity,
@@ -198,7 +197,7 @@ pub(super) fn use_bucket(host: &mut dyn Host, pos: [i32; 3], face: [i32; 3], ite
     }
     if item == "minecraft:bucket" {
         let held = host
-            .fluid_tanks(host.dimension(), pos, face)
+            .fluid_tanks(dimension, pos, face)
             .and_then(|tanks| tanks.into_iter().next())
             .and_then(|tk| Some((tk.fluid?, tk.amount)));
         let bucket = match held {
@@ -207,7 +206,7 @@ pub(super) fn use_bucket(host: &mut dyn Host, pos: [i32; 3], face: [i32; 3], ite
             _ => return false,
         };
         if host.take_items(item, 1) == 1 {
-            host.fluid_extract(host.dimension(), pos, face, 1_000);
+            host.fluid_extract(dimension, pos, face, 1_000);
             host.give_items(bucket, 1);
         }
         return true;
@@ -238,24 +237,24 @@ const INNER_MAX: f32 = 13.98 / 16.0;
 /// The fluid seen through a fluid tank's glass, as high as it is full
 /// (Mekanism's `RenderFluidTank`). Horizon's fluid box draws water and lava;
 /// other fluids are drawn as water in their own colour.
-pub(super) fn draw_contents(host: &dyn Host, nbt: &Compound, draw: &mut BlockEntityDraw, t: &tank::Tier) {
+pub(super) fn draw_contents(host: &dyn ClientHost, nbt: &Compound, draw: &mut dyn BlockEntityDrawContext, t: &tank::Tier) {
     let (Some(fluid), amount) = read_fluid(nbt) else { return };
     let fill = if t.creative { 1.0 } else { (amount as f32 / t.capacity as f32).clamp(0.0, 1.0) };
     let top = INNER_MIN + (INNER_MAX - INNER_MIN) * fill;
     let bounds = [INNER_MIN, INNER_MIN, INNER_MIN, INNER_MAX, top, INNER_MAX];
     let own = fluid == chemicals::WATER || fluid == chemicals::LAVA;
     let argb = (!own).then(|| chemicals::index(&fluid).and_then(chemicals::entry).map_or(0xFFFF_FFFF, |e| e.1));
-    let stack = NativeFluidStack {
-        fluid: if own { fluid } else { chemicals::WATER.to_owned() },
-        amount,
-        components: Compound::new(),
-    };
-    let options = NativeFluidRenderOptions { argb, render_bottom: true, uv_shrink_ratio: 4.0 / 2048.0 };
-    host.draw_fluid_box(draw, &stack, bounds, options);
+    let Some(key) = host.fluid_key(if own { &fluid } else { chemicals::WATER }) else { return };
+    let stack = FluidStack::new(key, amount.max(0) as u32);
+    let mut options = FluidBoxOptions::new(true, 4.0 / 2048.0);
+    if let Some(argb) = argb {
+        options = options.with_argb(argb);
+    }
+    let _ = draw.fluid_box(&stack, bounds, options);
 }
 
 /// A tank's screen: a gauge in the contents' colour, the amount and the mode button.
-pub(super) fn draw(host: &dyn Host, event: &mut ScreenDrawEvent, t: &tank::Tier) {
+pub(super) fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent, t: &tank::Tier) {
     let [x, y] = event.origin;
     let data = event.data;
     let title = host.screen_title().unwrap_or_else(|| "Tank".to_owned());
@@ -304,10 +303,15 @@ pub(super) fn contents(nbt: &Compound) -> Contents {
 /// into the item's custom data (creative tanks refill themselves).
 pub(super) fn fill_drops(host: &dyn Host, drops: &mut [ItemStack], (fluid, amount, mode): Contents) {
     let Some(id) = fluid.as_deref().filter(|_| amount > 0) else { return };
-    for drop in drops.iter_mut().filter(|d| tank::tier_of(&d.item).is_some()) {
+    for drop in drops.iter_mut() {
+        let item = compat::item_id(host, drop);
+        if tank::tier_of(&item).is_none() {
+            continue;
+        }
         let snbt = format!(
             "{{id:\"{}\",count:{},components:{{\"minecraft:custom_data\":{{{ITEM_FLUID}:\"{id}\",{ITEM_AMOUNT}:{amount},{TANK_MODE}:{mode}b}}}}}}",
-            drop.item, drop.count
+            item,
+            drop.count()
         );
         if let Some(stack) = host.item_from_snbt(&snbt) {
             *drop = stack;
@@ -316,8 +320,9 @@ pub(super) fn fill_drops(host: &dyn Host, drops: &mut [ItemStack], (fluid, amoun
 }
 
 /// Placing a tank item restores the contents and mode it carries.
-pub(super) fn place(host: &mut dyn Host, pos: [i32; 3], stack: &ItemStack, t: &tank::Tier) {
-    let Some(data) = stack.custom_data() else { return };
+pub(super) fn place(host: &mut dyn ServerHost, pos: [i32; 3], stack: &ItemStack, t: &tank::Tier) {
+    let Some(data) = compat::custom_data(stack) else { return };
+    let data = &data;
     let amount = read_energy(data, ITEM_AMOUNT).clamp(0, t.capacity);
     let fluid = match data.get(&key(data, ITEM_FLUID)) {
         Some(Tag::String(s)) => Some(s.to_string_lossy()),
@@ -335,7 +340,8 @@ pub(super) fn place(host: &mut dyn Host, pos: [i32; 3], stack: &ItemStack, t: &t
 
 /// A tank item's contents.
 pub(super) fn tooltip(stack: &ItemStack, t: &tank::Tier) -> (Text, u32) {
-    let data = stack.custom_data();
+    let data = compat::custom_data(stack);
+    let data = data.as_ref();
     let amount = data.map_or(0, |d| read_energy(d, ITEM_AMOUNT));
     let name = data
         .and_then(|d| match d.get(&key(d, ITEM_FLUID)) {

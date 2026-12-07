@@ -12,7 +12,9 @@
 //! and heat), so there is no cache to merge or hand over when blocks break:
 //! contents survive only in the controller.
 
-use mod_api::{BlockEntityTickEvent, Compound, Host, ModFluidTanks, ScreenDrawEvent, Tag};
+use mod_api::{ClientHost, Compound, Host, ModFluidTanks, ServerHost, Tag};
+
+use crate::compat::{self, BlockEntityTickEvent, HostExt, ScreenDrawEvent, ServerExt};
 
 use super::dynamic_tank::{self as dt, Mode, Stored};
 use super::dynamic_tanks::{read_long, write_long};
@@ -116,7 +118,7 @@ fn active_solars(host: &dyn Host, lo: [i32; 3], hi: [i32; 3]) -> u32 {
 }
 
 /// The controller's tick: environment, recipe, menu data.
-pub(super) fn master_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent) {
+pub(super) fn master_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) {
     let pos = event.pos;
     let biome = biome_temp(&*host, pos);
     let entity = &mut **event.entity; // one DerefMut to the fields, so nbt and data borrow apart
@@ -144,7 +146,7 @@ pub(super) fn master_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent)
 
 /// A block's or valve's tick: heat exchange with adjacent conductors (upstream
 /// `simulateAdjacent`; the controller does none), and a valve's tank exchange.
-pub(super) fn member_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, master: [i32; 3]) {
+pub(super) fn member_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, master: [i32; 3]) {
     let pos = event.pos;
     if master == pos {
         return;
@@ -209,15 +211,10 @@ pub(super) fn member_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent,
 
 /// A valve's two tanks, reached from every side: 0 takes input, 1 gives output.
 pub(super) fn fluids() -> ModFluidTanks {
-    ModFluidTanks {
-        tanks: vec![ev::BUFFER, ev::OUTPUT_BUFFER],
-        faces: std::array::from_fn(|_| vec![0, 1]),
-        inputs: vec![0],
-        outputs: vec![1],
-    }
+    compat::fluid_tanks(vec![ev::BUFFER, ev::OUTPUT_BUFFER], std::array::from_fn(|_| vec![0, 1]), vec![0], vec![1])
 }
 
-pub(super) fn draw(host: &dyn Host, event: &mut ScreenDrawEvent) {
+pub(super) fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent) {
     let [x, y] = event.origin;
     let data = event.data;
     let title = host.screen_title().unwrap_or_else(|| "Thermal Evaporation Controller".to_owned());

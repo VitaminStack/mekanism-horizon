@@ -11,10 +11,9 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 
-use mod_api::{
-    BlockEntityTickEvent, Compound, Direction, Host, HudBatch, ItemStack, MenuButtonEvent, ModContainer,
-    ModEnergyBuffer, NativeScreen, ScreenDrawEvent, Tag,
-};
+use mod_api::{ClientHost, Compound, Direction, DrawContext, Host, ItemStack, ModContainer, ModEnergyBuffer, ServerHost, Tag};
+
+use crate::compat::{self, BlockEntityTickEvent, HostExt, MenuButtonEvent, NativeScreen, ScreenDrawEvent, ServerExt};
 
 use crate::miner::{self, Action, Settings, State, View};
 use crate::{cube, facing, generator, generators, key, offset, read_energy, write_int, ENERGY};
@@ -76,6 +75,7 @@ pub(super) fn screen() -> NativeScreen {
         inventory_x: miner::INVENTORY_X,
         own_labels: true,
         own_background: false,
+        ..Default::default()
     }
 }
 
@@ -126,27 +126,24 @@ fn matches(host: &dyn Host, name: &str, filters: &[String], tag: Option<&str>) -
 /// Adds `stack` to the main slots (onto matching stacks first, then into empty slots); what
 /// did not fit comes back.
 fn store(host: &dyn Host, items: &mut [Option<ItemStack>], mut stack: ItemStack) -> Option<ItemStack> {
-    let max = host.max_stack_size(&stack.item).unwrap_or(64);
+    let max = host.max_stack(&compat::item_id(host, &stack)).unwrap_or(64);
     for slot in items[..miner::MAIN_SLOTS].iter_mut() {
         if let Some(have) = slot {
-            if have.item == stack.item && have.extra == stack.extra && have.count < max {
-                let n = (max - have.count).min(stack.count);
-                have.count += n;
-                stack.count -= n;
-                if stack.count == 0 {
-                    return None;
-                }
+            if have.is_stackable_with(&stack) && have.count() < max {
+                let n = (max - have.count()).min(stack.count());
+                let _ = have.set_count(have.count() + n);
+                // A stack is never empty now: all of it gone is `None`.
+                stack = stack.shrink(n)?;
             }
         }
     }
     for slot in items[..miner::MAIN_SLOTS].iter_mut() {
         if slot.is_none() {
-            let n = max.min(stack.count);
-            *slot = Some(ItemStack { count: n, ..stack.clone() });
-            stack.count -= n;
-            if stack.count == 0 {
-                return None;
-            }
+            let n = max.min(stack.count());
+            let mut part = stack.clone();
+            let _ = part.set_count(n);
+            *slot = Some(part);
+            stack = stack.shrink(n)?;
         }
     }
     Some(stack)
@@ -154,7 +151,7 @@ fn store(host: &dyn Host, items: &mut [Option<ItemStack>], mut stack: ItemStack)
 
 /// `tryMineBlock`: the next block of the queue that is still there and wanted, broken with the
 /// miner's tool; its drops go to the inventory.
-fn mine(host: &mut dyn Host, run: &mut Run, s: &Settings, pos: [i32; 3], items: &mut [Option<ItemStack>]) {
+fn mine(host: &mut dyn ServerHost, run: &mut Run, s: &Settings, pos: [i32; 3], items: &mut [Option<ItemStack>]) {
     let tool = host.item_from_snbt(if s.silk { SILK_TOOL } else { TOOL });
     let tag = s.tag.map(|t| miner::TAG_CHOICES[t]);
     for _ in 0..miner::MINE_LOOKS_PER_TICK {
@@ -177,7 +174,7 @@ fn mine(host: &mut dyn Host, run: &mut Run, s: &Settings, pos: [i32; 3], items: 
 }
 
 /// Auto eject: every ten ticks the stacks go into the container two blocks behind and one up.
-fn eject(host: &mut dyn Host, pos: [i32; 3], items: &mut [Option<ItemStack>]) {
+fn eject(host: &mut dyn ServerHost, pos: [i32; 3], items: &mut [Option<ItemStack>]) {
     let front = facing(host, pos);
     let back = cube::opposite(front);
     let target = offset(offset(offset(pos, cube::UP), back), back);
@@ -196,7 +193,7 @@ fn state_of(running: bool, run: &Run) -> State {
     }
 }
 
-pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent) {
+pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) {
     let pos = event.pos;
     let place = (host.dimension().to_owned(), pos);
     let (wmin, wmax) = world(host);
@@ -204,7 +201,7 @@ pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent) {
     s.fit(wmin, wmax);
     let mut items = event.entity.items.clone();
     items.resize(miner::SLOTS, None);
-    let filters: Vec<String> = items[miner::MAIN_SLOTS..].iter().flatten().map(|f| (*f.item).to_owned()).collect();
+    let filters: Vec<String> = items[miner::MAIN_SLOTS..].iter().flatten().map(|f| compat::item_id(&*host, f)).collect();
 
     // Taken out of the map while it runs: the host calls below may reach the hooks again.
     let mut run = RUNS.lock().unwrap().remove(&place).unwrap_or_default();
@@ -267,7 +264,7 @@ pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent) {
     // The model lights up while it mines; set the property only on change.
     let want = if active { "true" } else { "false" };
     if host.block_property(pos, "active").is_some_and(|have| have != want) {
-        host.set_block_property(pos, "active", want);
+        host.set_block_property_at(pos, "active", want);
     }
 
     let view = View {
@@ -328,15 +325,15 @@ pub(super) fn click(at: [f32; 2]) -> Option<i32> {
     miner::button_at(at)
 }
 
-pub(super) fn draw(host: &dyn Host, event: &mut ScreenDrawEvent) {
+pub(super) fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent) {
     let [x, y] = event.origin;
     let d = |i: usize| event.data.get(i).copied().unwrap_or(0);
     let flags = d(miner::DATA_FLAGS);
     let on = |bit: i32| flags & bit != 0;
-    let batch: &mut HudBatch = &mut *event.batch;
+    let batch: &mut dyn DrawContext = &mut *event.batch;
     let title = host.screen_title().unwrap_or_else(|| "Digital Miner".to_owned());
     host.text(batch, &title, [x + 8.0, y + 6.0], 0x404040, false);
-    let button = |batch: &mut HudBatch, rect: [f32; 4], color: u32, label: &str| {
+    let button = |batch: &mut dyn DrawContext, rect: [f32; 4], color: u32, label: &str| {
         let [bx, by, bw, bh] = [x + rect[0], y + rect[1], rect[2], rect[3]];
         host.fill(batch, [bx, by, bw, bh], 0xFF262A2F);
         host.fill(batch, [bx + 1.0, by + 1.0, bw - 2.0, bh - 2.0], color);
@@ -400,11 +397,11 @@ pub(super) fn main_of(host: &dyn Host, pos: [i32; 3]) -> Option<[i32; 3]> {
     miner::bounding_offsets()
         .into_iter()
         .map(|o| [pos[0] - o[0], pos[1] - o[1], pos[2] - o[2]])
-        .find(|&m| host.mod_block_entity(m).is_some_and(|e| &*e.id == miner::BLOCK))
+        .find(|&m| host.mod_block_entity(m).is_some_and(|e| e.id == miner::BLOCK))
 }
 
 /// A placement without room for the 17 bounding blocks is undone: the miner drops as an item.
-pub(super) fn place(host: &mut dyn Host, pos: [i32; 3]) {
+pub(super) fn place(host: &mut dyn ServerHost, pos: [i32; 3]) {
     let parts = parts(pos);
     if !parts.iter().all(|&p| generators::is_air(host, p)) {
         host.destroy_block(pos, None, false);
@@ -415,7 +412,7 @@ pub(super) fn place(host: &mut dyn Host, pos: [i32; 3]) {
 
 /// Breaking the miner takes its bounding blocks; breaking a bounding block breaks the miner
 /// (which drops, except for a player in creative mode). Whether `pos` was part of a miner.
-pub(super) fn destroy(host: &mut dyn Host, pos: [i32; 3]) -> bool {
+pub(super) fn destroy(host: &mut dyn ServerHost, pos: [i32; 3]) -> bool {
     let place = (host.dimension().to_owned(), pos);
     if host.block(pos) == generator::BOUNDING {
         let Some(main) = main_of(host, pos) else { return false };
@@ -426,7 +423,7 @@ pub(super) fn destroy(host: &mut dyn Host, pos: [i32; 3]) -> bool {
         let _ = host.destroy_block(main, None, creative);
         return true;
     }
-    if host.mod_block_entity(pos).is_some_and(|e| &*e.id == miner::BLOCK) {
+    if host.mod_block_entity(pos).is_some_and(|e| e.id == miner::BLOCK) {
         generators::set_parts(host, &parts(pos), "minecraft:air", Some(generator::BOUNDING));
         RUNS.lock().unwrap().remove(&place);
         return true;

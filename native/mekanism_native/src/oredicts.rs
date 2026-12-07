@@ -5,9 +5,10 @@
 //! `tag,output,enabled` entries joined by `;` (the names, so a changed tag table cannot
 //! move a filter). Unknown names are dropped on load.
 
-use mod_api::{
-    BlockEntityTickEvent, Compound, ContainerAcceptsEvent, Flow, Host, HudBatch, ItemStack, MenuButtonEvent, ModContainer,
-    NativeScreen, ScreenDrawEvent, Tag,
+use mod_api::{ClientHost, Compound, DrawContext, Flow, Host, ItemStack, ModContainer, ServerHost, Tag};
+
+use crate::compat::{
+    self, BlockEntityTickEvent, ContainerAcceptsEvent, HostExt, MenuButtonEvent, NativeScreen, ScreenDrawEvent,
 };
 
 use crate::oredict::{self, Filter};
@@ -62,29 +63,36 @@ pub(super) fn screen() -> NativeScreen {
         inventory_x: oredict::INVENTORY_X,
         own_labels: true,
         own_background: false,
+        ..Default::default()
     }
 }
 
 /// The output for `stack`: a filter's tag holds it by the table or by the game's own tag.
 fn result(host: &dyn Host, filters: &[Filter], stack: &ItemStack) -> Option<&'static str> {
+    let id = compat::item_id(host, stack);
     let mut has = |tag: usize| {
-        oredict::members(tag).contains(&&*stack.item)
+        oredict::members(tag).contains(&id.as_str())
             || host.server_item_in_tag(stack, oredict::tag_name(tag)).unwrap_or(false)
     };
     oredict::result(filters, &mut has)
 }
 
 /// A hopper puts in only what a filter works on.
-pub(super) fn accepts(host: &dyn Host, event: &ContainerAcceptsEvent<'_>) -> Flow {
+pub(super) fn accepts(event: &ContainerAcceptsEvent<'_>) -> Flow {
     if event.slot != oredict::SLOT_INPUT {
         return Flow::Continue;
     }
-    if result(host, &load(&event.entity.nbt), event.stack).is_some() { Flow::Continue } else { Flow::Cancel }
+    // pin-move: `can_place_item` has no host, so only the generated table (`oredict_tags`) is asked,
+    // not the game's tags: tag members a data pack adds are not seen in hopper input (the tick still
+    // converts them when a player puts them in).
+    let Some(id) = compat::item_id_hostless(event.stack) else { return Flow::Cancel };
+    let mut has = |tag: usize| oredict::members(tag).contains(&id);
+    if oredict::result(&load(&event.entity.nbt), &mut has).is_some() { Flow::Continue } else { Flow::Cancel }
 }
 
 /// `TileEntityOredictionificator.onUpdateServer`: all the input the output has room for,
 /// turned into the result, in one tick.
-pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent) {
+pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) {
     let filters = load(&event.entity.nbt);
     let mut items = event.entity.items.clone();
     items.resize(2, None);
@@ -92,17 +100,17 @@ pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent) {
     if let Some(input) = items[oredict::SLOT_INPUT].clone() {
         let wanted = result(host, &filters, &input);
         let made = wanted.and_then(|id| host.item_from_snbt(&format!("{{id:\"{id}\",count:1}}")));
-        if let Some(made) = made {
-            let max = host.max_stack_size(&made.item).unwrap_or(64);
+        if let Some(mut made) = made {
+            let max = host.max_stack_size(made.item()).unwrap_or(64);
             let have = items[oredict::SLOT_OUTPUT].as_ref();
             let room = match have {
                 None => max,
-                Some(h) if h.item == made.item && h.extra == made.extra => max.saturating_sub(h.count),
+                Some(h) if h.is_stackable_with(&made) => max.saturating_sub(h.count()),
                 Some(_) => 0,
             };
-            let n = input.count.min(room);
+            let n = input.count().min(room);
             if n > 0 {
-                let out = merged(host, have, &ItemStack { count: n, ..made });
+                let out = made.set_count(n).ok().and_then(|_| merged(host, have, &made));
                 if out.is_some() {
                     items[oredict::SLOT_OUTPUT] = out;
                     items[oredict::SLOT_INPUT] = shrink(&input, n);
@@ -132,7 +140,8 @@ pub(super) fn button(event: &mut MenuButtonEvent) {
         .items
         .get(oredict::SLOT_INPUT)
         .and_then(|s| s.as_ref())
-        .and_then(|s| oredict::tags_of(&s.item).next());
+        .and_then(|s| compat::item_id_hostless(s))
+        .and_then(|id| oredict::tags_of(id).next());
     if !oredict::apply(&mut filters, &mut scroll, action, suggest) {
         return;
     }
@@ -147,13 +156,13 @@ pub(super) fn click(at: [f32; 2], right: bool) -> Option<i32> {
 }
 
 /// Title, three filter rows (tag, output, on/off, delete), "New filter" and the progress arrow.
-pub(super) fn draw(host: &dyn Host, event: &mut ScreenDrawEvent) {
+pub(super) fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent) {
     let [x, y] = event.origin;
     let batch = &mut *event.batch;
     let title = host.screen_title().unwrap_or_else(|| "Oredictionificator".to_owned());
     host.text(batch, &title, [x + 8.0, y + 6.0], 0x404040, false);
     let at = |[rx, ry, w, h]: [f32; 4]| [x + rx, y + ry, w, h];
-    let button = |batch: &mut HudBatch, rect: [f32; 4], color: u32, label: &str| {
+    let button = |batch: &mut dyn DrawContext, rect: [f32; 4], color: u32, label: &str| {
         let [bx, by, bw, bh] = at(rect);
         host.fill(batch, [bx, by, bw, bh], 0xFF262A2F);
         host.fill(batch, [bx + 1.0, by + 1.0, bw - 2.0, bh - 2.0], color);

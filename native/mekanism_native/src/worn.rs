@@ -12,17 +12,18 @@
 //! hooks use up is booked in `costs` and paid at the next `inventory_tick` of the slot.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use mod_api::{
-    ArrowLooseEvent, ClientTickPostEvent, Compound, EntityShootBowEvent, EquipmentSlot, Flow, Host,
-    InventoryTickEvent, ItemStack, KeyCode, LivingBreatheEvent, LivingFallEvent, NetFromClientEvent,
-    NetFromServerEvent, OnUseTickEvent, Tag, Text, UseDurationEvent,
+    ArrowLooseEvent, ClientHost, ClientTickPostEvent, Compound, EntityShootBowEvent, EquipmentSlot, Flow, HostSide,
+    IPayloadContext, IPayloadHandler, InventoryTickEvent, ItemStack, LivingBreatheEvent, LivingFallEvent,
+    OnUseTickEvent, PayloadBytes, PayloadHandleError, PayloadId, PlayerRef, ServerHost, Tag, Text, UseDurationEvent,
 };
 
+use super::compat::{ClientExt, HostExt, ServerExt};
 use super::gear::{self, FlameMode, JetMode, RunnerMode};
-use super::items::{edit_data, energy_of, fluid_of, set_energy, set_fluid};
+use super::items::{edit_data, energy_of, fluid_of, item_of, rewrite_slot, set_energy, set_fluid, slot_stack};
 use super::key;
 
 const ITEM_MODE: &str = "mekanism_mode";
@@ -83,7 +84,7 @@ pub struct State {
 }
 
 fn mode_byte(stack: &ItemStack) -> Option<u8> {
-    stack.custom_data().and_then(|d| match d.get(&key(d, ITEM_MODE)) {
+    super::compat::custom_data(stack).and_then(|d| match d.get(&key(&d, ITEM_MODE)) {
         Some(Tag::Byte(b)) => Some(*b as u8),
         _ => None,
     })
@@ -107,7 +108,7 @@ pub fn chemical_of(item: &str) -> Option<&'static str> {
 
 impl State {
     /// The armour slots and the held bow and flamethrower, once a tick each.
-    pub fn inventory_tick(&self, host: &mut dyn Host, event: &InventoryTickEvent) {
+    pub fn inventory_tick(&self, host: &mut dyn ServerHost, event: &mut InventoryTickEvent<'_>) {
         let Some(player) = host.acting_player() else { return };
         let eid = player.entity_id as u32;
         if FEET.contains(&event.slot) {
@@ -119,20 +120,14 @@ impl State {
         }
     }
 
-    /// Mutate the stack in `slot` through a copy (`carried_stack` borrows the host).
-    fn rewrite(host: &mut dyn Host, slot: i32, change: impl FnOnce(&mut ItemStack)) {
-        let Some(mut stack) = host.carried_stack(slot).cloned() else { return };
-        change(&mut stack);
-        if let Some(target) = host.carried_stack(slot) {
-            *target = stack;
-        }
+    /// Mutate the stack in `slot` of player `uuid` in place (item and count stay).
+    fn rewrite(host: &mut dyn ServerHost, uuid: u128, slot: i32, change: impl FnOnce(&mut ItemStack)) {
+        rewrite_slot(host, uuid, slot, change);
     }
 
-    fn boots(&self, host: &mut dyn Host, uuid: u128, eid: u32, slot: i32) {
-        let worn = host
-            .carried_stack(slot)
-            .cloned()
-            .filter(|s| matches!(&*s.item, gear::FREE_RUNNERS | gear::FREE_RUNNERS_ARMORED));
+    fn boots(&self, host: &mut dyn ServerHost, uuid: u128, eid: u32, slot: i32) {
+        let worn = slot_stack(host, uuid, slot)
+            .filter(|s| matches!(item_of(s), gear::FREE_RUNNERS | gear::FREE_RUNNERS_ARMORED));
         let Some(stack) = worn else {
             self.boots_off(host, uuid, eid);
             return;
@@ -140,11 +135,11 @@ impl State {
         let owed = self.fall_cost.lock().unwrap().remove(&eid).unwrap_or(0);
         let energy = (energy_of(&stack) - owed).max(0);
         if owed > 0 {
-            Self::rewrite(host, slot, |s| set_energy(s, energy));
+            Self::rewrite(host, uuid, slot, |s| set_energy(s, energy));
         }
         let mode = RunnerMode::from_byte(mode_byte(&stack).unwrap_or(0));
         self.snap(eid, |s| s.boots = Some((mode, energy)));
-        let sneaking = host.entity(eid).and_then(|e| host.entity_is_shift_key_down(e)).unwrap_or(false);
+        let sneaking = host.entity(eid).and_then(|e| e.is_shift_key_down(&*host)).unwrap_or(false);
         let want = gear::step_height(mode, energy, sneaking);
         let base = host.attribute(uuid, "minecraft:step_height").map(|a| a.0);
         if base.is_some_and(|b| (b - want).abs() > 1e-6) {
@@ -154,21 +149,22 @@ impl State {
     }
 
     /// Free Runners taken off: the step height goes back. `inventory_tick` reaches only slots that
-    /// hold an item, so an emptied feet slot is noticed here, once a player tick.
-    pub fn player_tick(&self, host: &mut dyn Host) {
-        let Some(player) = host.acting_player() else { return };
-        if !self.stepped.lock().unwrap().contains(&player.uuid) {
+    /// hold an item, so an emptied feet slot is noticed here, once a player tick (server side, after
+    /// the player's tick, for `player`).
+    pub fn player_tick(&self, host: &mut dyn ServerHost, player: PlayerRef) {
+        let uuid = player.uuid();
+        if !self.stepped.lock().unwrap().contains(&uuid) {
             return;
         }
         let runners = FEET.iter().any(|&slot| {
-            host.carried_stack(slot).is_some_and(|s| matches!(&*s.item, gear::FREE_RUNNERS | gear::FREE_RUNNERS_ARMORED))
+            slot_stack(host, uuid, slot).is_some_and(|s| matches!(item_of(&s), gear::FREE_RUNNERS | gear::FREE_RUNNERS_ARMORED))
         });
         if !runners {
-            self.boots_off(host, player.uuid, player.entity_id as u32);
+            self.boots_off(host, uuid, player.entity().id());
         }
     }
 
-    fn boots_off(&self, host: &mut dyn Host, uuid: u128, eid: u32) {
+    fn boots_off(&self, host: &mut dyn ServerHost, uuid: u128, eid: u32) {
         self.snaps.lock().unwrap().entry(eid).and_modify(|s| s.boots = None);
         self.fall_cost.lock().unwrap().remove(&eid);
         if self.stepped.lock().unwrap().remove(&uuid) {
@@ -183,10 +179,10 @@ impl State {
         s.at = Instant::now();
     }
 
-    fn chest(&self, host: &mut dyn Host, uuid: u128, eid: u32, slot: i32) {
-        let stack = host.carried_stack(slot).cloned();
-        let item = stack.as_ref().map(|s| s.item.to_string()).unwrap_or_default();
-        match item.as_str() {
+    fn chest(&self, host: &mut dyn ServerHost, uuid: u128, eid: u32, slot: i32) {
+        let stack = slot_stack(host, uuid, slot);
+        let item = stack.as_ref().map_or("", item_of);
+        match item {
             gear::SCUBA_TANK => {
                 let stack = stack.unwrap();
                 let (fluid, oxygen) = fluid_of(&stack);
@@ -194,13 +190,13 @@ impl State {
                 let on = mode_byte(&stack).unwrap_or(1) != 0;
                 let mask = host
                     .player_equipment(uuid, EquipmentSlot::Head)
-                    .is_some_and(|m| &*m.item == gear::SCUBA_MASK);
+                    .is_some_and(|m| item_of(&m) == gear::SCUBA_MASK);
                 let active = gear::scuba_active(mask, oxygen, on);
                 self.snap(eid, |s| s.scuba = active);
                 if active {
-                    let air = host.entity(eid).and_then(|e| host.entity_air_supply(e)).unwrap_or(gear::MAX_AIR);
+                    let air = host.entity(eid).and_then(|e| e.air_supply(&*host)).unwrap_or(gear::MAX_AIR);
                     let used = gear::scuba_use(air, oxygen);
-                    Self::rewrite(host, slot, |s| set_fluid(s, Some(gear::OXYGEN), oxygen - used));
+                    Self::rewrite(host, uuid, slot, |s| set_fluid(s, Some(gear::OXYGEN), oxygen - used));
                 }
                 self.tell(host, uuid, None);
             }
@@ -215,7 +211,7 @@ impl State {
                     self.thrust_eid.lock().unwrap().insert(eid, Instant::now());
                     // Creative flight uses no fuel, as in Mekanism.
                     if host.acting_player().is_some_and(|p| p.game_mode != 1) {
-                        Self::rewrite(host, slot, |s| {
+                        Self::rewrite(host, uuid, slot, |s| {
                             set_fluid(s, Some(gear::HYDROGEN), fuel - gear::JET_FUEL_PER_TICK)
                         });
                     }
@@ -230,25 +226,27 @@ impl State {
     }
 
     /// Tell a player's client what the worn jetpack is, when it changes and every second.
-    fn tell(&self, host: &mut dyn Host, uuid: u128, now: Option<[u8; 2]>) {
+    fn tell(&self, host: &mut dyn ServerHost, uuid: u128, now: Option<[u8; 2]>) {
         let now = now.unwrap_or([255, 0]);
         let mut told = self.told.lock().unwrap();
         let due = told.get(&uuid).is_none_or(|(last, at)| *last != now || at.elapsed() > Duration::from_secs(1));
         if due && !(now[0] == 255 && !told.contains_key(&uuid)) {
             told.insert(uuid, (now, Instant::now()));
             drop(told);
-            let _ = host.net_send_to_player(uuid, STATE_CHANNEL, &now);
+            if let Some(p) = host.player(uuid) {
+                let _ = p.send_payload(host, &PayloadId(STATE_CHANNEL.into()), PayloadBytes(now.to_vec()));
+            }
         }
     }
 
     /// The main-hand stack: pay for bow shots and flamethrower fuel booked since the last tick.
-    fn held(&self, host: &mut dyn Host, uuid: u128, slot: i32) {
+    fn held(&self, host: &mut dyn ServerHost, uuid: u128, slot: i32) {
         let bow = self.bow_cost.lock().unwrap().remove(&uuid);
         let flame = self.flame_cost.lock().unwrap().remove(&uuid);
         if bow.is_none() && flame.is_none() {
             return;
         }
-        Self::rewrite(host, slot, |s| match &*s.item {
+        Self::rewrite(host, uuid, slot, |s| match item_of(s) {
             gear::ELECTRIC_BOW => {
                 if let Some(cost) = bow {
                     let energy = energy_of(s) - cost;
@@ -298,7 +296,7 @@ impl State {
 
     /// A bow that cannot pay for its shot does not release it.
     pub fn arrow_loose(&self, event: &mut ArrowLooseEvent<'_>) -> Flow {
-        if &*event.stack.item != gear::ELECTRIC_BOW {
+        if item_of(event.stack) != gear::ELECTRIC_BOW {
             return Flow::Continue;
         }
         let fire = mode_byte(event.stack).unwrap_or(0) != 0;
@@ -306,8 +304,8 @@ impl State {
     }
 
     /// An arrow left the bow: book its energy, and light it in fire mode.
-    pub fn entity_shoot_bow(&self, host: &mut dyn Host, event: &EntityShootBowEvent<'_>) {
-        let Some(held) = host.held_stack(event.player).filter(|h| &*h.item == gear::ELECTRIC_BOW) else { return };
+    pub fn entity_shoot_bow(&self, host: &mut dyn ServerHost, event: &mut EntityShootBowEvent<'_>) {
+        let Some(held) = host.held_stack(event.player).filter(|h| item_of(h) == gear::ELECTRIC_BOW) else { return };
         let fire = mode_byte(&held).unwrap_or(0) != 0;
         self.bow_cost.lock().unwrap().insert(event.player, gear::bow_cost(fire));
         if fire {
@@ -320,11 +318,11 @@ impl State {
 
     /// Sneaking with the item in hand changes its mode (Free Runners, Jetpack, Scuba Tank, Bow,
     /// Flamethrower). The armour pieces would otherwise equip themselves.
-    pub fn use_item(&self, host: &mut dyn Host, items: &super::items::State, stack: &ItemStack) -> Flow {
+    pub fn use_item(&self, host: &mut dyn ServerHost, items: &super::items::State, stack: &ItemStack) -> Flow {
         if !host.sneaking() {
             return Flow::Continue;
         }
-        let (next, name): (u8, String) = match &*stack.item {
+        let (next, name): (u8, String) = match item_of(stack) {
             gear::FREE_RUNNERS | gear::FREE_RUNNERS_ARMORED => {
                 let m = RunnerMode::from_byte(mode_byte(stack).unwrap_or(0)).next();
                 (m.byte(), format!("Free Runners: {}", m.name()))
@@ -349,7 +347,7 @@ impl State {
         };
         let Some(player) = host.acting_player() else { return Flow::Continue };
         host.action_bar(player.uuid, Text::literal(name));
-        items.edit_held(host, move |_, s| set_mode(s, next));
+        items.edit_held(host, move |s| set_mode(s, next));
         Flow::Cancel
     }
 }
@@ -359,23 +357,27 @@ impl State {
 impl State {
     /// A flamethrower is held down like a bow, and starts only with hydrogen.
     pub fn use_duration(&self, event: &mut UseDurationEvent<'_>) {
-        if &*event.stack.item == gear::FLAMETHROWER {
+        if item_of(event.stack) == gear::FLAMETHROWER {
             event.duration = FLAME_USE_TICKS;
         }
     }
 
-    pub fn can_start(&self, stack: &ItemStack) -> bool {
-        &*stack.item != gear::FLAMETHROWER || fluid_of(stack).1 >= gear::FLAME_FUEL_PER_TICK
+    pub fn can_start(&self, _host: &HostSide, stack: &ItemStack) -> bool {
+        item_of(stack) != gear::FLAMETHROWER || fluid_of(stack).1 >= gear::FLAME_FUEL_PER_TICK
     }
 
     /// Every tick of use: 1 mB of hydrogen, and every `FLAME_INTERVAL` ticks the flame's effect.
     ///
     /// Mekanism shoots an `EntityFlame` that flies 40 blocks; Horizon has no entity type to add,
     /// so the flame is a cone scanned from the player's eye (`gear::in_cone`).
-    pub fn on_use_tick(&self, host: &mut dyn Host, event: &OnUseTickEvent<'_>) {
-        if &*event.stack.item != gear::FLAMETHROWER || event.entity.is_some() {
+    pub fn on_use_tick(&self, host: HostSide, event: &mut OnUseTickEvent<'_>) {
+        if item_of(event.stack) != gear::FLAMETHROWER || event.entity.is_some() {
             return;
         }
+        let host = match host {
+            HostSide::Server(host) => host,
+            HostSide::Client(host) => return Self::flame_here(host, event),
+        };
         let Some(player) = host.acting_player() else { return };
         let owed = self.flame_cost.lock().unwrap().get(&player.uuid).copied().unwrap_or(0);
         if fluid_of(event.stack).1 - owed < gear::FLAME_FUEL_PER_TICK {
@@ -390,10 +392,11 @@ impl State {
         let mode = FlameMode::from_byte(mode_byte(event.stack).unwrap_or(0));
         let from = [player.position[0], player.position[1] + EYE, player.position[2]];
         let dir = gear::look(player.yaw, player.pitch);
-        host.flame_particle([from[0] + dir[0], from[1] + dir[1] - 0.2, from[2] + dir[2]], false);
         let dimension = host.dimension().to_owned();
         let own = player.entity_id as u32;
-        for (id, kind, at) in host.level_entities(&dimension) {
+        // The old `level_entities` listed the whole level; the cone below keeps only those within
+        // `FLAME_RANGE` of the eye (aimed 0.9 above the feet), all inside this box.
+        for (id, kind, at) in host.entities_near(from, gear::FLAME_RANGE + 1.0) {
             if id == own || kind == "minecraft:item" || kind == "minecraft:experience_orb" {
                 continue;
             }
@@ -412,8 +415,23 @@ impl State {
         }
     }
 
+    /// The flame's particle, drawn by the client of the player who uses the flamethrower.
+    // pin-move: fdc87ae drew it from the same hook on the game that ran the world (the host of a
+    // single-player or LAN game only, the client of a remote one had no acting player); the server
+    // has no particles now, so each client draws it for its own player, with the stack's fuel (the
+    // server's unpaid booking is not known here).
+    fn flame_here(host: &mut dyn ClientHost, event: &OnUseTickEvent<'_>) {
+        if fluid_of(event.stack).1 < gear::FLAME_FUEL_PER_TICK || event.remaining % gear::FLAME_INTERVAL != 0 {
+            return;
+        }
+        let Some(me) = ClientExt::local_player(&*host) else { return };
+        let from = [me.x, me.y + EYE, me.z];
+        let dir = gear::look(me.yaw, me.pitch);
+        host.flame_particle([from[0] + dir[0], from[1] + dir[1] - 0.2, from[2] + dir[2]], false);
+    }
+
     /// Inferno: the first free block along the flame next to a solid one catches fire.
-    fn ignite(host: &mut dyn Host, dimension: &str, from: [f64; 3], dir: [f64; 3]) {
+    fn ignite(host: &mut dyn ServerHost, dimension: &str, from: [f64; 3], dir: [f64; 3]) {
         let cell = |t: f64| [0, 1, 2].map(|i| (from[i] + dir[i] * t).floor() as i32);
         let mut before = cell(0.0);
         let mut t = 0.5;
@@ -437,28 +455,28 @@ impl State {
 
 impl State {
     /// The client's thrust message: one byte, 1 while the jetpack pushes.
-    pub fn net_from_client(&self, event: &NetFromClientEvent<'_>) {
-        if event.channel == THRUST_CHANNEL && event.data.first() == Some(&1) {
-            self.thrust.lock().unwrap().insert(event.player, Instant::now());
+    fn from_client(&self, player: u128, data: &[u8]) {
+        if data.first() == Some(&1) {
+            self.thrust.lock().unwrap().insert(player, Instant::now());
         }
     }
 
     /// The server's word on the worn jetpack: `[mode, has_fuel]`.
-    pub fn net_from_server(&self, event: &NetFromServerEvent<'_>) {
-        if event.channel != STATE_CHANNEL || event.data.len() < 2 {
+    fn from_server(&self, data: &[u8]) {
+        if data.len() < 2 {
             return;
         }
         let mut c = self.client.lock().unwrap();
-        c.mode = (event.data[0] != 255).then(|| JetMode::from_byte(event.data[0]));
-        c.fuel = event.data[1] != 0;
+        c.mode = (data[0] != 255).then(|| JetMode::from_byte(data[0]));
+        c.fuel = data[1] != 0;
         c.at = Some(Instant::now());
     }
 
     /// Mekanism moves the player on the server; Horizon's server cannot set a player's velocity
     /// (`entity_set_velocity` is refused for players), so the client does it: the velocity is
     /// estimated from the last two positions and `push_player` adds the difference.
-    pub fn client_tick_post(&self, host: &mut dyn Host, _event: &ClientTickPostEvent) {
-        let Some(me) = host.player() else { return };
+    pub fn client_tick_post(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {
+        let Some(me) = ClientExt::local_player(&*host) else { return };
         let here = [me.x, me.y, me.z];
         let mut c = self.client.lock().unwrap();
         let last = c.last.replace(here);
@@ -468,8 +486,8 @@ impl State {
             return;
         };
         let v = [here[0] - last[0], here[1] - last[1], here[2] - last[2]];
-        let ascending = host.is_key_down(KeyCode::Space);
-        let descending = host.is_key_down(KeyCode::ShiftLeft);
+        let ascending = host.is_key_down("key.keyboard.space");
+        let descending = host.is_key_down("key.keyboard.left.shift");
         // Standing still on the ground shows as no vertical change: the nearest thing to `onGround`.
         let on_ground = v[1].abs() < 1e-4;
         let active = gear::jet_active(mode, ascending, descending, on_ground);
@@ -486,9 +504,42 @@ impl State {
         if active && due {
             c.sent = Some(Instant::now());
             drop(c);
-            let _ = host.net_send_to_server(THRUST_CHANNEL, &[1]);
+            let _ = host.send_payload_to_server(&PayloadId(THRUST_CHANNEL.into()), PayloadBytes(vec![1]));
         } else {
             c.thrusting = active;
         }
     }
+}
+
+// --- the two channels -----------------------------------------------------------------------
+
+/// The thrust channel's receiver on the server.
+struct ThrustFromClient;
+
+impl IPayloadHandler for ThrustFromClient {
+    fn handle(&self, payload: PayloadBytes, context: &mut dyn IPayloadContext) -> Result<(), PayloadHandleError> {
+        // Bad bytes or no player are ignored, as the old receive hook did.
+        if let Ok(player) = context.player() {
+            crate::NATIVE.worn.from_client(player.uuid(), &payload.0);
+        }
+        Ok(())
+    }
+}
+
+/// The state channel's receiver on the client.
+struct StateFromServer;
+
+impl IPayloadHandler for StateFromServer {
+    fn handle(&self, payload: PayloadBytes, _context: &mut dyn IPayloadContext) -> Result<(), PayloadHandleError> {
+        crate::NATIVE.worn.from_server(&payload.0);
+        Ok(())
+    }
+}
+
+/// Declare the jetpack's channels (the old free-form `net_send_*` channels, same ids).
+pub fn register(r: &mut dyn mod_api::Registrar) {
+    let mut handlers = r.payload_handlers();
+    let mut payloads = handlers.registrar("1");
+    payloads.play_to_server(PayloadId(THRUST_CHANNEL.into()), Arc::new(ThrustFromClient));
+    payloads.play_to_client(PayloadId(STATE_CHANNEL.into()), Some(Arc::new(StateFromServer)));
 }

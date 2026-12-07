@@ -11,9 +11,9 @@
 //! into the blocks beside it. The master's biome ambient temperature is kept in
 //! `mekanism_mb_ambient` so the hooks without a host position can use it.
 
-use mod_api::{
-    BlockEntityTickEvent, Compound, Direction, Host, ModFluidTanks, ScreenDrawEvent, Tag,
-};
+use mod_api::{ClientHost, Compound, Direction, Host, ModFluidTanks, ServerHost, Tag};
+
+use crate::compat::{self, BlockEntityTickEvent, HostExt, ScreenDrawEvent, ServerExt};
 
 use super::boiler::{self as b, Boiler, Layout};
 use super::dynamic_tanks::{read_long, write_long};
@@ -138,7 +138,7 @@ pub(super) fn merge_with_layout(parts: &[Compound], l: &Layout) -> Compound {
 }
 
 /// The master's re-validation: the layout again (elements may have changed), and the elements' glow.
-pub(super) fn revalidated(host: &mut dyn Host, nbt: &mut Compound, s: &Structure) {
+pub(super) fn revalidated(host: &mut dyn ServerHost, nbt: &mut Compound, s: &Structure) {
     if let Ok(l) = layout(&*host, s) {
         write_layout(nbt, &l);
     }
@@ -164,11 +164,11 @@ pub(super) fn validated(nbt: &mut Compound, s: &Structure) {
 
 /// The elements glow while the boiler is at boiling temperature (upstream's `hotMap`).
 /// Set on re-validation, every 20 ticks.
-pub(super) fn show_elements(host: &mut dyn Host, nbt: &Compound, s: &Structure) {
+pub(super) fn show_elements(host: &mut dyn ServerHost, nbt: &Compound, s: &Structure) {
     let want = if read_boiler(nbt).hot() { "true" } else { "false" };
     for &p in &s.interior {
         if host.block(p) == b::ELEMENT && host.block_property(p, "active").as_deref() != Some(want) {
-            host.set_block_property(p, "active", want);
+            host.set_block_property_at(p, "active", want);
         }
     }
 }
@@ -190,7 +190,7 @@ pub(super) fn menu_data(nbt: &Compound, formed: bool, valve: Option<&Compound>) 
 
 /// The master's tick: environment loss and boiling (`BoilerMultiblockData.tick`),
 /// then its own screen data.
-pub(super) fn master_tick(host: &mut dyn Host, pos: [i32; 3], nbt: &mut Compound, data: &mut Vec<i32>, is_valve: bool) {
+pub(super) fn master_tick(host: &mut dyn ServerHost, pos: [i32; 3], nbt: &mut Compound, data: &mut Vec<i32>, is_valve: bool) {
     let amb = generator::ambient_temp(generator::climate(host.biome(pos).as_deref()).0 as f64);
     if read_f64(nbt, AMBIENT) != Some(amb) {
         write_f64(nbt, AMBIENT, amb);
@@ -209,7 +209,7 @@ pub(super) fn master_tick(host: &mut dyn Host, pos: [i32; 3], nbt: &mut Compound
 
 /// A valve's tick: trade its buffers with the master and, in output mode, push the
 /// steam buffer into the neighbours. (The master is the lowest corner, always a casing.)
-pub(super) fn member_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, master: [i32; 3]) {
+pub(super) fn member_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, master: [i32; 3]) {
     if &*event.entity.id != b::VALVE || master == event.pos {
         return;
     }
@@ -245,12 +245,7 @@ pub(super) fn member_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent,
 
 /// The valve's tanks: water in on every side, steam out on every side.
 pub(super) fn fluids() -> ModFluidTanks {
-    ModFluidTanks {
-        tanks: vec![b::BUFFER, b::BUFFER],
-        faces: std::array::from_fn(|_| vec![0, 1]),
-        inputs: vec![0],
-        outputs: vec![1],
-    }
+    compat::fluid_tanks(vec![b::BUFFER, b::BUFFER], std::array::from_fn(|_| vec![0, 1]), vec![0], vec![1])
 }
 
 /// The valve's water tank takes only water, its steam tank nothing from outside.
@@ -259,7 +254,7 @@ pub(super) fn accepts(block: &str, tank: u32, fluid: &str) -> bool {
 }
 
 /// The formed boiler a neighbour at `pos` belongs to: its master's position.
-pub(super) fn heat_master(host: &mut dyn Host, pos: [i32; 3]) -> Option<[i32; 3]> {
+pub(super) fn heat_master(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<[i32; 3]> {
     if !b::DEF.is_member(&host.block(pos)) {
         return None;
     }
@@ -281,7 +276,7 @@ pub(super) fn conduct(nbt: &mut Compound, cell: &mut super::transmitter::Cell) {
     }
 }
 
-pub(super) fn draw(host: &dyn Host, event: &mut ScreenDrawEvent) {
+pub(super) fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent) {
     let [x, y] = event.origin;
     let data = event.data;
     let title = host.screen_title().unwrap_or_else(|| "Thermoelectric Boiler".to_owned());
@@ -313,7 +308,7 @@ pub(super) fn button_at(block: &str, at: [f32; 2]) -> Option<i32> {
 }
 
 /// The valve toggles between input and output steam; block state `active` shows it.
-pub(super) fn button(host: &mut dyn Host, pos: [i32; 3], nbt: &mut Compound, data: &mut Vec<i32>, id: i32) {
+pub(super) fn button(host: &mut dyn ServerHost, pos: [i32; 3], nbt: &mut Compound, data: &mut Vec<i32>, id: i32) {
     if id != b::BUTTON_MODE || host.block(pos) != b::VALVE {
         return;
     }
@@ -323,5 +318,5 @@ pub(super) fn button(host: &mut dyn Host, pos: [i32; 3], nbt: &mut Compound, dat
     if let Some(slot) = data.get_mut(b::DATA_MODE) {
         *slot = next as i32;
     }
-    host.set_block_property(pos, "active", if next { "true" } else { "false" });
+    host.set_block_property_at(pos, "active", if next { "true" } else { "false" });
 }

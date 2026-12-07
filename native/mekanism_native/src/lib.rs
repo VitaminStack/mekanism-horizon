@@ -1301,6 +1301,14 @@ struct MekanismMod;
 #[mod_api::horizon_mod]
 impl Hooks for MekanismMod {
     fn register(&self, r: &mut dyn Registrar, _cx: &RegistrationContext) {
+        // Mekanism's fluids and chemicals live in the tanks by id (`mekanism:brine`, `mekanism:chemical/hydrogen`).
+        // The old game took any id string; 8a268c6 resolves only declared fluids (others stay unresolved
+        // and unreachable through `FLUIDS`), so each is declared as a tank-only fluid of the package.
+        for id in (2..).map_while(chemicals::id_at) {
+            if let Some(path) = id.strip_prefix("mekanism:") {
+                r.declare_fluid(path);
+            }
+        }
         for &block in content_ids::BLOCKS {
             let Some(kind) = kind(block) else { continue };
             let ty = r.block_entity_type(block).blocks(&[block]).build();

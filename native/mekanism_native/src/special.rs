@@ -3,9 +3,10 @@
 //! `seismics.rs`, `securities.rs`), so `lib.rs` stays one arm per hook. It also keeps the
 //! two-high blocks' bounding block (Seismic Vibrator, Security Desk: `AttributeHasBounding.ABOVE_ONLY`).
 
-use mod_api::{
-    BlockEntityTickEvent, ContainerAcceptsEvent, Flow, Host, MenuButtonEvent, ModContainer, ModEnergyBuffer,
-    NativeScreen, ScreenDrawEvent,
+use mod_api::{ClientHost, Flow, Host, ModContainer, ModEnergyBuffer, ServerHost};
+
+use crate::compat::{
+    BlockEntityTickEvent, ContainerAcceptsEvent, HostExt, MenuButtonEvent, NativeScreen, ScreenDrawEvent, ServerExt,
 };
 
 use crate::{generator, generators, miner, miners, oredicts, qios, securities, security, seismic, seismics};
@@ -62,7 +63,7 @@ pub fn screen(b: Block) -> NativeScreen {
     }
 }
 
-pub fn draw(host: &dyn Host, event: &mut ScreenDrawEvent, b: Block) {
+pub fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent, b: Block) {
     match b {
         Block::Oredictionificator => oredicts::draw(host, event),
         Block::DigitalMiner => miners::draw(host, event),
@@ -82,7 +83,7 @@ pub fn click(b: Block, at: [f32; 2], right: bool) -> Option<i32> {
     }
 }
 
-pub fn button(host: &mut dyn Host, event: &mut MenuButtonEvent, b: Block) {
+pub fn button(host: &mut dyn ServerHost, event: &mut MenuButtonEvent, b: Block) {
     match b {
         Block::Oredictionificator => oredicts::button(event),
         Block::DigitalMiner => miners::button(host, event),
@@ -92,7 +93,7 @@ pub fn button(host: &mut dyn Host, event: &mut MenuButtonEvent, b: Block) {
     }
 }
 
-pub fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, b: Block) {
+pub fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, b: Block) {
     match b {
         Block::Oredictionificator => oredicts::tick(host, event),
         Block::DigitalMiner => miners::tick(host, event),
@@ -102,16 +103,16 @@ pub fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, b: Block) {
     }
 }
 
-pub fn accepts(host: &dyn Host, event: &ContainerAcceptsEvent<'_>, b: Block) -> Flow {
+pub fn accepts(event: &ContainerAcceptsEvent<'_>, b: Block) -> Flow {
     match b {
-        Block::Oredictionificator => oredicts::accepts(host, event),
+        Block::Oredictionificator => oredicts::accepts(event),
         Block::DigitalMiner | Block::SeismicVibrator | Block::SecurityDesk => Flow::Continue,
         Block::Qio(p) => qios::accepts(event, p),
     }
 }
 
 /// A placed multiblock main block gets its bounding blocks.
-pub fn place_block(host: &mut dyn Host, item: &str, pos: [i32; 3]) -> bool {
+pub fn place_block(host: &mut dyn ServerHost, item: &str, pos: [i32; 3]) -> bool {
     if is_tall(item) {
         place_tall(host, pos);
         return true;
@@ -124,7 +125,7 @@ pub fn place_block(host: &mut dyn Host, item: &str, pos: [i32; 3]) -> bool {
 }
 
 /// Breaking a multiblock's main or bounding block; whether it was one of M08's.
-pub fn destroy_block(host: &mut dyn Host, pos: [i32; 3]) -> bool {
+pub fn destroy_block(host: &mut dyn ServerHost, pos: [i32; 3]) -> bool {
     qios::destroy(host, pos);
     miners::destroy(host, pos) || destroy_tall(host, pos)
 }
@@ -141,7 +142,7 @@ pub fn bounding_main(host: &dyn Host, pos: [i32; 3]) -> Option<[i32; 3]> {
 }
 
 /// Only its owner (or an operator) opens a Security Desk.
-pub fn may_open(host: &mut dyn Host, pos: [i32; 3], b: Block) -> bool {
+pub fn may_open(host: &mut dyn ServerHost, pos: [i32; 3], b: Block) -> bool {
     b != Block::SecurityDesk || securities::may_open_desk(host, pos)
 }
 
@@ -162,7 +163,7 @@ fn tall_main(host: &dyn Host, pos: [i32; 3]) -> Option<[i32; 3]> {
 }
 
 /// No room above: the block drops as an item, as the miner does.
-fn place_tall(host: &mut dyn Host, pos: [i32; 3]) {
+fn place_tall(host: &mut dyn ServerHost, pos: [i32; 3]) {
     if !generators::is_air(host, above(pos)) {
         host.destroy_block(pos, None, false);
         return;
@@ -172,7 +173,7 @@ fn place_tall(host: &mut dyn Host, pos: [i32; 3]) {
 
 /// Breaking the main block takes the top; breaking the top breaks the main block (which
 /// drops, except for a player in creative mode).
-fn destroy_tall(host: &mut dyn Host, pos: [i32; 3]) -> bool {
+fn destroy_tall(host: &mut dyn ServerHost, pos: [i32; 3]) -> bool {
     if let Some(main) = tall_main(host, pos) {
         seismics::broken(host, main);
         let creative = host.acting_player().is_some_and(|p| p.game_mode == 1);

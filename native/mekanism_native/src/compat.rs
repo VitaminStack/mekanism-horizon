@@ -435,7 +435,12 @@ pub trait ServerExt {
                 .filter(|_| amount > 0)
                 .and_then(|r| r.fluid().key())
                 .map(|k| k.id(&*host));
-            let capacity = res.as_ref().map_or(0, |r| cap.capacity(host, i, r) as i32);
+            // The new handler answers capacity per resource; an empty tank has none, so ask with water: a mod
+            // block's tank capacity does not depend on the fluid (the old call needed no fluid at all).
+            let probe = res.clone().or_else(|| {
+                host.fluid_key("minecraft:water").map(|k| mod_api::FluidResource::of(&mod_api::FluidStack::new(k, 1)))
+            });
+            let capacity = probe.as_ref().map_or(0, |r| cap.capacity(host, i, r) as i32);
             // TODO(pin-move): the new handler has no can_fill/can_drain; every tank counts as both.
             tanks.push(FluidTank { tank: i, fluid, amount, capacity, can_fill: true, can_drain: true });
         }

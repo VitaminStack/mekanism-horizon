@@ -1,15 +1,14 @@
 //! The host side of every processing machine in `machine::MACHINES`: its
 //! tick, container, screen and drawing, one implementation for all of them.
 
-use mod_api::{
-    BlockEntityTickEvent, Compound, Direction, Host, ItemStack, ModContainer, ModFluidTanks, NativeScreen,
-    ScreenDrawEvent, Tag,
-};
+use mod_api::{ClientHost, Compound, Direction, Host, ItemStack, ModContainer, ModFluidTanks, ServerHost, Tag};
+
+use crate::compat::{self, BlockEntityTickEvent, HostExt, NativeScreen, ScreenDrawEvent, ServerExt};
 
 use super::machine::{self, Buffer, Fluid, FluidTanks, Machine, Op, Tank};
 use super::recipe::{ChemicalInput, Reaction, Recipes};
 use super::upgrade::{self, Installed, Redstone, Upgrade};
-use super::{ENERGY, ITEM_ENERGY, PROGRESS, cube, facing, gauge, generator, infuser, item_buffer, items, key, merged, offset, read_energy, shrink, write_int};
+use super::{ENERGY, ITEM_ENERGY, PROGRESS, cube, facing, gauge, generator, infuser, item_buffer, key, merged, offset, read_energy, shrink, write_int};
 use super::chemicals;
 
 /// Block entity NBT of the M07 machine framework: installed upgrades by `Upgrade::index`, the redstone
@@ -31,8 +30,8 @@ pub fn installed(nbt: &Compound) -> Installed {
 fn manage_upgrades(host: &dyn Host, m: &Machine, items: &mut [Option<ItemStack>], up: &mut Installed, uninstall: i32) {
     let (Some(input), Some(output)) = (m.upgrade_slot(), m.upgrade_out_slot()) else { return };
     if let Some(stack) = &items[input] {
-        if let Some(kind) = Upgrade::from_item(&stack.item) {
-            let n = upgrade::room(up, kind).min(stack.count);
+        if let Some(kind) = Upgrade::from_item(&compat::item_id(host, stack)) {
+            let n = upgrade::room(up, kind).min(stack.count());
             if n > 0 {
                 up[kind.index()] += n;
                 items[input] = shrink(stack, n);
@@ -51,9 +50,12 @@ fn manage_upgrades(host: &dyn Host, m: &Machine, items: &mut [Option<ItemStack>]
                 up[kind.index()] -= 1;
             }
         }
-        Some(have) if &*have.item == kind.item() && have.count < host.max_stack_size(&have.item).unwrap_or(64) => {
-            items[output] = Some(ItemStack { count: have.count + 1, ..have.clone() });
-            up[kind.index()] -= 1;
+        Some(have) if compat::item_id(host, have) == kind.item() && have.count() < host.max_stack_size(have.item()).unwrap_or(64) => {
+            let mut more = have.clone();
+            if more.set_count(have.count() + 1).is_ok() {
+                items[output] = Some(more);
+                up[kind.index()] -= 1;
+            }
         }
         Some(_) => {}
     }
@@ -63,14 +65,15 @@ fn manage_upgrades(host: &dyn Host, m: &Machine, items: &mut [Option<ItemStack>]
 fn charge_from_slot(host: &dyn Host, m: &Machine, items: &mut [Option<ItemStack>], energy: &mut i32) {
     let Some(slot) = m.energy_slot() else { return };
     let Some(stack) = items[slot].as_mut() else { return };
-    let Some((_, rate)) = item_buffer(&stack.item) else { return };
-    let held = stack.custom_data().map_or(0, |d| read_energy(d, ITEM_ENERGY)).max(0);
+    let Some((_, rate)) = item_buffer(&compat::item_id(host, stack)) else { return };
+    let held = compat::custom_data(stack).map_or(0, |d| read_energy(&d, ITEM_ENERGY)).max(0);
     let moved = upgrade::charge(*energy, m.capacity(), held, rate);
     if moved > 0 {
         *energy += moved;
-        items::edit_data(stack, |d| {
-            d.insert(key(d, ITEM_ENERGY), Tag::Int(held - moved));
-        });
+        // The stack's custom data changed in place: its other components (enchantments) stay.
+        let mut d = compat::custom_data(stack).unwrap_or_default();
+        d.insert(key(&d, ITEM_ENERGY), Tag::Int(held - moved));
+        compat::set_custom_data(stack, d);
     }
 }
 
@@ -136,7 +139,7 @@ const EJECT_RATE: i32 = 1_024;
 /// Push the output tank into the neighbouring blocks' tanks; what they refuse
 /// stays. Mekanism's ejector does this by the side config, which is not ported:
 /// every side takes it.
-fn eject(host: &mut dyn Host, pos: [i32; 3], out: &mut Fluid) {
+fn eject(host: &mut dyn ServerHost, pos: [i32; 3], out: &mut Fluid) {
     let Some(id) = out.id.clone() else { return };
     let mut budget = EJECT_RATE.min(out.amount);
     for dir in 0..6 {
@@ -163,7 +166,7 @@ fn ejecting(m: &Machine, t: &FluidTanks, rotary_mode: bool) -> Vec<usize> {
 /// After the tick: eject the output tanks. Apart from `tick` because the host
 /// asks `accepts` of the neighbour meanwhile, which takes the recipe lock `tick`
 /// is called with.
-pub fn eject_output(host: &mut dyn Host, event: &mut BlockEntityTickEvent, m: &Machine) {
+pub fn eject_output(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, m: &Machine) {
     let Some(t) = m.tanks else { return };
     let pos = event.pos;
     let mut fluids = read_fluids(&event.entity.nbt, t.count());
@@ -316,7 +319,7 @@ fn reaction<'a>(
 ) -> Option<&'a Reaction> {
     let slot = m.input?;
     recipes.reacting(host, m.recipe).iter().find(|r| {
-        items[slot].as_ref().is_some_and(|s| r.item.test(s) && s.count >= r.count)
+        items[slot].as_ref().is_some_and(|s| r.item.test(host, s) && s.count() >= r.count)
             && fluids[0].has(&r.fluid.0, r.fluid.1)
             && fluids[1].has(&r.chemical.0, r.chemical.1)
     })
@@ -415,19 +418,20 @@ fn activate(host: &dyn Host, m: &Machine, t: &FluidTanks, recipes: &mut Recipes,
 /// The machine's tanks as Horizon's fluid tanks: from every side, the inputs
 /// take and the outputs give.
 pub fn fluids(t: &FluidTanks) -> ModFluidTanks {
-    ModFluidTanks {
-        tanks: t.tanks.iter().map(|t| t.max).collect(),
-        faces: std::array::from_fn(|_| (0..t.count()).collect()),
-        inputs: t.inputs.to_vec(),
-        outputs: t.outputs.to_vec(),
-    }
+    compat::fluid_tanks(
+        t.tanks.iter().map(|t| t.max).collect(),
+        std::array::from_fn(|_| (0..t.count()).collect()),
+        t.inputs.to_vec(),
+        t.outputs.to_vec(),
+    )
 }
 
 /// Whether tank `tank` takes `fluid`: what one of the machine's recipes uses
 /// as the input that tank holds. Output tanks take nothing from outside (the
 /// Rotary's two are both inputs: a chemical in the chemical tank, a fluid in
 /// the fluid tank).
-pub fn accepts(host: &dyn Host, m: &Machine, recipes: &mut Recipes, tank: usize, fluid: &str) -> bool {
+pub fn accepts(host: &mut dyn ServerHost, m: &Machine, recipes: &mut Recipes, tank: usize, fluid: &str) -> bool {
+    let host: &dyn Host = &*host;
     let chemical = chemicals::is_chemical(fluid);
     match m.op {
         // An item machine's input tank takes the chemicals its recipes use up (the Dissolution Chamber's
@@ -475,7 +479,7 @@ fn chemical_kind(m: &Machine, c: &ChemicalInput) -> Option<usize> {
 /// advances. Progress restarts when no recipe fits, and waits while the outputs
 /// have no room or the per-tick chemical runs short. Returns whether it is
 /// running, for its loop sound.
-pub fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, m: &Machine, recipes: &mut Recipes) -> bool {
+pub fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, m: &Machine, recipes: &mut Recipes) -> bool {
     let pos = event.pos;
     let entity = &*event.entity;
     let base = m;
@@ -506,7 +510,7 @@ pub fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, m: &Machine, 
             let fill = recipes
                 .conversion(host)
                 .iter()
-                .filter(|c| c.input.test(stack))
+                .filter(|c| c.input.test(host, stack))
                 .find_map(|c| b.type_index(&c.chemical).map(|kind| (kind, c.amount)));
             if let Some((kind, amount)) = fill {
                 if t.fits(kind, amount, b.max) {
@@ -518,14 +522,15 @@ pub fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, m: &Machine, 
     }
 
     let chem_tank = m.chemical_tank();
+    let h: &dyn Host = &*host;
     let extra = |n: u32, test: &dyn Fn(&ItemStack) -> bool| {
-        m.extra.and_then(|e| items[e].as_ref()).is_some_and(|s| test(s) && s.count >= n)
+        m.extra.and_then(|e| items[e].as_ref()).is_some_and(|s| test(s) && s.count() >= n)
     };
     let recipe = m.input.filter(|_| m.op == Op::Item).and_then(|slot| items[slot].as_ref()).and_then(|input| {
-        recipes.processing(host, m.recipe).iter().find(|r| {
-            r.input.test(input)
-                && input.count >= r.count
-                && r.extra.as_ref().is_none_or(|(ingredient, n)| extra(*n, &|s| ingredient.test(s)))
+        recipes.processing(h, m.recipe).iter().find(|r| {
+            r.input.test(h, input)
+                && input.count() >= r.count
+                && r.extra.as_ref().is_none_or(|(ingredient, n)| extra(*n, &|s| ingredient.test(h, s)))
                 && r.chemical.as_ref().is_none_or(|c| match (chemical_kind(m, c), tank) {
                     // A per-tick chemical is waited for; one used at the end must be there.
                     (Some(kind), Some(t)) if c.per_tick => t.takes(kind),
@@ -625,7 +630,7 @@ pub fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, m: &Machine, 
     // The model lights up while running; set the property only on change.
     let want = if active { "true" } else { "false" };
     if host.block_property(pos, "active").is_some_and(|have| have != want) {
-        host.set_block_property(pos, "active", want);
+        host.set_block_property_at(pos, "active", want);
     }
     // A reaction's progress is shown as a share of the recipe's duration, in percent of `m.ticks`.
     let shown = match m.op {
@@ -708,13 +713,14 @@ pub fn screen(m: &Machine) -> NativeScreen {
         inventory_x: 8.0,
         own_labels: true,
         own_background: false,
+        ..Default::default()
     }
 }
 
 /// The screen in Mekanism's layout: progress bar between input and output,
 /// energy gauge right; with a chemical buffer, its gauge (and the infuser's
 /// dump button). Amounts are in the tooltips (`machine::tooltip`).
-pub fn draw(host: &dyn Host, event: &mut ScreenDrawEvent, m: &Machine) {
+pub fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent, m: &Machine) {
     let [x, y] = event.origin;
     let d = |i: usize| event.data.get(i).copied().unwrap_or(0);
     let (energy, progress) = (d(machine::DATA_ENERGY), d(machine::DATA_PROGRESS));
@@ -770,9 +776,9 @@ pub fn draw(host: &dyn Host, event: &mut ScreenDrawEvent, m: &Machine) {
 }
 
 /// The redstone button and the installed upgrades, which are also the buttons that take one out.
-fn draw_controls(host: &dyn Host, event: &mut ScreenDrawEvent, m: &Machine, installed: &Installed, [x, y]: [f32; 2]) {
+fn draw_controls(host: &dyn ClientHost, event: &mut ScreenDrawEvent, m: &Machine, installed: &Installed, [x, y]: [f32; 2]) {
     let mode = Redstone::from_index(event.data.get(m.data_redstone()).copied().unwrap_or(0));
-    let button = |host: &dyn Host, event: &mut ScreenDrawEvent, [rx, ry, w, h]: [f32; 4], label: &str| {
+    let button = |host: &dyn ClientHost, event: &mut ScreenDrawEvent, [rx, ry, w, h]: [f32; 4], label: &str| {
         host.fill(event.batch, [x + rx, y + ry, w, h], 0xFF262A2F);
         host.fill(event.batch, [x + rx + 1.0, y + ry + 1.0, w - 2.0, h - 2.0], 0xFF4A6FA5);
         host.text(event.batch, label, [x + rx + 3.0, y + ry + 1.0], 0xFFFFFF, true);
