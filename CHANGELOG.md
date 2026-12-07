@@ -19,6 +19,10 @@ Built in session `w3-content-parity`, not tested in game; details in `docs/sessi
 - Fix: textures of a composite model's children were not followed, so the active Smelting Factory front (`block/factory/smelting/smelting_factory_front_active`) was missing.
 - Extra plain models of registered blocks that upstream selects in code (`EXTRA_MODELS`: QIO drive slots, lit Redstone Adapter, Pigment Mixer and Seismic Vibrator shafts, Digital Miner holiday screens, Thermal Evaporation block 4); nothing selects them yet.
 
+### Wave 3: Industrial Turbine and Fission Reactor logic (M09, M10)
+- `turbine.rs` and `fission.rs`: host-free simulation logic from upstream 26.3 with source paths and lines: structure postchecks on top of `multiblock::validate`, turbine steam flow, blades/coils/vents/dispersers/condensers, energy output and dumping; fission fuel burn, waste, water and sodium coolant, environment loss, damage and meltdown, burn rate limits, logic adapter modes. 25 unit tests in `logic/energy`.
+- Logic built and unit-tested, not wired to Horizon (no host glue, no hooks, no content); wiring after the Horizon pin move. Details: `docs/sessions/w3-turbine-fission-logic.md`.
+
 ### Horizon requests checked against the source (2026-12-07)
 - `docs/HORIZON_REQUESTS.md`: each request checked against Horizon `fdc87ae`/`99bd965` and the generated native trait. Still missing: 1 (vanilla recipes), 2 (sides per block entity), 3 (mod fluids). Not needed: 4 (Electric Bow: `release_using` + `Host::summon`), 6 (Obsidian TNT: `summon` of primed TNT with `explosion_power`). 5 (entities) mostly not needed, 7 narrowed to the block entity's last NBT on removal.
 - Horizon moved from GitHub to [GitLab](https://gitlab.com/horizon-rust/horizon). Checked again at HEAD `8a268c6` (2026-12-07): requests 1, 2, 3 and 7 are solved there (`recipes_of_type` for vanilla types, capabilities per `BlockSide`, content fluids with world block and bucket, hook `pre_remove_side_effects`). Nothing needs to be sent; the blocker is now the pin to `fdc87ae` and the reorganised mod API (new TODO item in M00).

@@ -88,6 +88,12 @@ pub mod evaporation;
 /// Thermoelectric Boiler (M09).
 #[path = "../../../native/mekanism_native/api/src/boiler.rs"]
 pub mod boiler;
+/// Industrial Turbine simulation logic (M09), not wired to Horizon yet.
+#[path = "../../../native/mekanism_native/api/src/turbine.rs"]
+pub mod turbine;
+/// Fission Reactor simulation logic (M10), not wired to Horizon yet.
+#[path = "../../../native/mekanism_native/api/src/fission.rs"]
+pub mod fission;
 /// Frequency registry and shared buffers (M08).
 #[path = "../../../native/mekanism_native/api/src/frequency.rs"]
 pub mod frequency;
