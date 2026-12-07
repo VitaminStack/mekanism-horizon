@@ -707,6 +707,22 @@ block('formulaic_assemblicator', 'minecraft:barrel', 3.5, 16.0, extra=MACHINE_ST
 SPECIAL_IDS.append('formulaic_assemblicator')
 item('crafting_formula', stack=1)
 # --- end M08 ---
+# --- M08 QIO (native/.../qio.rs and qios.rs): BlockTile strength 3.5 / 16, no energy. Menus: drive
+# array 12 drive slots, data = frequency panel (4) + items/capacity/types/type capacity (4 x 3);
+# dashboard 27 window slots, data = panel + page, pages + the same totals; importer/exporter 9 filter
+# slots + a buffer, data = panel + "without filter"; redstone adapter 1 target slot, data = panel +
+# threshold (3), inverted, stored (3), emitting.
+for drive in ('base', 'hyper_dense', 'time_dilating', 'supermassive'):
+    item(f'qio_drive_{drive}', stack=1)
+QIO_MENUS = {'qio_drive_array': (12, 16), 'qio_dashboard': (27, 18), 'qio_importer': (10, 5),
+             'qio_exporter': (10, 5), 'qio_redstone_adapter': (1, 12)}
+for qid, (qslots, qdata) in QIO_MENUS.items():
+    # `active`: online (bound to an existing frequency); on the adapter: emitting.
+    block(qid, 'minecraft:barrel', 3.5, 16.0, extra={'state_properties': {'active': {'type': 'boolean'}},
+                                                    'default_state': {'facing': 'north', 'active': 'false'}})
+    SPECIAL_IDS.append(qid)
+    put(f'data/{NS}/horizon/menu/{qid}.json', {'slots': qslots, 'data_slots': qdata, 'results': []})
+# --- end M08 QIO ---
 
 # Base tag for hand-written blocks; import_upstream.py merges Mekanism's own tags into it.
 put('data/minecraft/tags/block/mineable/pickaxe.json',

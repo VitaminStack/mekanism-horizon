@@ -227,3 +227,6 @@ mod tests {
 /// Radiation: sources, doses, Hazmat shielding, Radioactive Waste Barrel (M10).
 #[path = "../../../native/mekanism_native/api/src/radiation.rs"]
 pub mod radiation;
+/// QIO drives, network and rules (M08).
+#[path = "../../../native/mekanism_native/api/src/qio.rs"]
+pub mod qio;

@@ -7,12 +7,14 @@ use horizon_client::mod_api::{
     NativeScreen, ScreenDrawEvent,
 };
 
-use crate::{miner, miners, oredicts};
+use crate::{miner, miners, oredicts, qios};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Block {
     Oredictionificator,
     DigitalMiner,
+    /// A QIO block (`qios.rs`).
+    Qio(qios::Part),
 }
 
 pub const OREDICTIONIFICATOR: &str = "mekanism:oredictionificator";
@@ -21,7 +23,7 @@ pub fn find(block: &str) -> Option<Block> {
     match block {
         OREDICTIONIFICATOR => Some(Block::Oredictionificator),
         miner::BLOCK => Some(Block::DigitalMiner),
-        _ => None,
+        _ => qios::find(block).map(Block::Qio),
     }
 }
 
@@ -29,14 +31,16 @@ pub fn container(b: Block) -> ModContainer {
     match b {
         Block::Oredictionificator => oredicts::container(),
         Block::DigitalMiner => miners::container(),
+        Block::Qio(p) => qios::container(p),
     }
 }
 
-/// Only the miner holds energy (the Oredictionificator uses none).
+/// Only the miner holds energy (the Oredictionificator and QIO use none).
 pub fn energy_buffer(b: Block) -> Option<ModEnergyBuffer> {
     match b {
         Block::Oredictionificator => None,
         Block::DigitalMiner => Some(miners::energy_buffer()),
+        Block::Qio(_) => None,
     }
 }
 
@@ -44,6 +48,7 @@ pub fn screen(b: Block) -> NativeScreen {
     match b {
         Block::Oredictionificator => oredicts::screen(),
         Block::DigitalMiner => miners::screen(),
+        Block::Qio(p) => qios::screen(p),
     }
 }
 
@@ -51,6 +56,7 @@ pub fn draw(host: &dyn Host, event: &mut ScreenDrawEvent, b: Block) {
     match b {
         Block::Oredictionificator => oredicts::draw(host, event),
         Block::DigitalMiner => miners::draw(host, event),
+        Block::Qio(p) => qios::draw(host, event, p),
     }
 }
 
@@ -58,13 +64,15 @@ pub fn click(b: Block, at: [f32; 2], right: bool) -> Option<i32> {
     match b {
         Block::Oredictionificator => oredicts::click(at, right),
         Block::DigitalMiner => miners::click(at),
+        Block::Qio(p) => qios::click(p, at),
     }
 }
 
-pub fn button(host: &dyn Host, event: &mut MenuButtonEvent, b: Block) {
+pub fn button(host: &mut dyn Host, event: &mut MenuButtonEvent, b: Block) {
     match b {
         Block::Oredictionificator => oredicts::button(event),
         Block::DigitalMiner => miners::button(host, event),
+        Block::Qio(p) => qios::button(host, event, p),
     }
 }
 
@@ -72,6 +80,7 @@ pub fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent, b: Block) {
     match b {
         Block::Oredictionificator => oredicts::tick(host, event),
         Block::DigitalMiner => miners::tick(host, event),
+        Block::Qio(p) => qios::tick(host, event, p),
     }
 }
 
@@ -79,6 +88,7 @@ pub fn accepts(host: &dyn Host, event: &ContainerAcceptsEvent<'_>, b: Block) -> 
     match b {
         Block::Oredictionificator => oredicts::accepts(host, event),
         Block::DigitalMiner => Flow::Continue,
+        Block::Qio(p) => qios::accepts(event, p),
     }
 }
 
@@ -93,6 +103,7 @@ pub fn place_block(host: &mut dyn Host, item: &str, pos: [i32; 3]) -> bool {
 
 /// Breaking a multiblock's main or bounding block; whether it was one of M08's.
 pub fn destroy_block(host: &mut dyn Host, pos: [i32; 3]) -> bool {
+    qios::destroy(host, pos);
     miners::destroy(host, pos)
 }
 
