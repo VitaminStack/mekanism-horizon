@@ -3,102 +3,106 @@
 //! `cube` is the native mod's own side-config and transfer module, included by
 //! path so its tests run here without building Horizon.
 
-#[path = "../../../native/mekanism_native/api/src/cube.rs"]
+#[path = "../../../native/mekanism_native/src/cube.rs"]
 pub mod cube;
 
 /// The Metallurgic Infuser's Horizon-free part (buffer, operation, menu data).
-#[path = "../../../native/mekanism_native/api/src/infuser.rs"]
+#[path = "../../../native/mekanism_native/src/infuser.rs"]
 pub mod infuser;
 
 /// The electric machines' table and operation.
-#[path = "../../../native/mekanism_native/api/src/machine.rs"]
+#[path = "../../../native/mekanism_native/src/machine.rs"]
 pub mod machine;
 
 /// Upgrades, the energy slot and redstone control (M05/M07).
-#[path = "../../../native/mekanism_native/api/src/upgrade.rs"]
+#[path = "../../../native/mekanism_native/src/upgrade.rs"]
 pub mod upgrade;
 /// Factories: tier and type tables, slot layout, shared energy, upgrades.
-#[path = "../../../native/mekanism_native/api/src/factory.rs"]
+#[path = "../../../native/mekanism_native/src/factory.rs"]
 pub mod factory;
 
 /// What takes energy from a neighbouring Mekanism block, and how much.
-#[path = "../../../native/mekanism_native/api/src/energy.rs"]
+#[path = "../../../native/mekanism_native/src/energy.rs"]
 pub mod energy;
 
 /// Heat and Solar Generator logic (M04).
-#[path = "../../../native/mekanism_native/api/src/generator.rs"]
+#[path = "../../../native/mekanism_native/src/generator.rs"]
 pub mod generator;
 
 /// Fluids, chemicals and the tanks (M06).
-#[path = "../../../native/mekanism_native/api/src/chemicals.rs"]
+#[path = "../../../native/mekanism_native/src/chemicals.rs"]
 pub mod chemicals;
-#[path = "../../../native/mekanism_native/api/src/tank.rs"]
+#[path = "../../../native/mekanism_native/src/tank.rs"]
 pub mod tank;
 /// Electric Pump and Fluidic Plenisher rules (M06).
-#[path = "../../../native/mekanism_native/api/src/pump.rs"]
+#[path = "../../../native/mekanism_native/src/pump.rs"]
 pub mod pump;
 
 /// Mechanical Pipes, Pressurized Tubes and Thermodynamic Conductors (M06).
-#[path = "../../../native/mekanism_native/api/src/transmitter.rs"]
+#[path = "../../../native/mekanism_native/src/transmitter.rs"]
 pub mod transmitter;
 
 /// Logistical, Restrictive and Diversion Transporters (M08).
-#[path = "../../../native/mekanism_native/api/src/transporter.rs"]
+#[path = "../../../native/mekanism_native/src/transporter.rs"]
 pub mod transporter;
 
 /// Canteen, Gauge Dropper and Atomic Disassembler rules (M11).
-#[path = "../../../native/mekanism_native/api/src/gear.rs"]
+#[path = "../../../native/mekanism_native/src/gear.rs"]
 pub mod gear;
 /// Bins (M08).
-#[path = "../../../native/mekanism_native/api/src/bin.rs"]
+#[path = "../../../native/mekanism_native/src/bin.rs"]
 pub mod bin;
 
 /// Oredictionificator rules and its generated tag table (M08).
-#[path = "../../../native/mekanism_native/api/src/oredict_tags.rs"]
+#[path = "../../../native/mekanism_native/src/oredict_tags.rs"]
 pub mod oredict_tags;
-#[path = "../../../native/mekanism_native/api/src/oredict.rs"]
+#[path = "../../../native/mekanism_native/src/oredict.rs"]
 pub mod oredict;
 
+/// Formulaic Assemblicator layout, buttons and stock control map (M05/M11).
+#[path = "../../../native/mekanism_native/src/assemblicator.rs"]
+pub mod assemblicator;
+
 /// Digital Miner rules (M08).
-#[path = "../../../native/mekanism_native/api/src/miner.rs"]
+#[path = "../../../native/mekanism_native/src/miner.rs"]
 pub mod miner;
 /// Seismic Vibrator and Seismic Reader (M08).
-#[path = "../../../native/mekanism_native/api/src/seismic.rs"]
+#[path = "../../../native/mekanism_native/src/seismic.rs"]
 pub mod seismic;
 /// Security: owners, modes, trusted lists, Security Desk (M08).
-#[path = "../../../native/mekanism_native/api/src/security.rs"]
+#[path = "../../../native/mekanism_native/src/security.rs"]
 pub mod security;
 
 /// Personal Chest and Personal Barrel (M08).
-#[path = "../../../native/mekanism_native/api/src/storage.rs"]
+#[path = "../../../native/mekanism_native/src/storage.rs"]
 pub mod storage;
 
 /// General multiblock structure validation (M09).
-#[path = "../../../native/mekanism_native/api/src/multiblock.rs"]
+#[path = "../../../native/mekanism_native/src/multiblock.rs"]
 pub mod multiblock;
 /// Dynamic Tank, Dynamic Valve and Structural Glass (M09).
-#[path = "../../../native/mekanism_native/api/src/dynamic_tank.rs"]
+#[path = "../../../native/mekanism_native/src/dynamic_tank.rs"]
 pub mod dynamic_tank;
 /// Induction Matrix (M09).
-#[path = "../../../native/mekanism_native/api/src/induction.rs"]
+#[path = "../../../native/mekanism_native/src/induction.rs"]
 pub mod induction;
 /// Thermal Evaporation Plant (M09).
-#[path = "../../../native/mekanism_native/api/src/evaporation.rs"]
+#[path = "../../../native/mekanism_native/src/evaporation.rs"]
 pub mod evaporation;
 /// Thermoelectric Boiler (M09).
-#[path = "../../../native/mekanism_native/api/src/boiler.rs"]
+#[path = "../../../native/mekanism_native/src/boiler.rs"]
 pub mod boiler;
 /// Industrial Turbine simulation logic (M09), not wired to Horizon yet.
-#[path = "../../../native/mekanism_native/api/src/turbine.rs"]
+#[path = "../../../native/mekanism_native/src/turbine.rs"]
 pub mod turbine;
 /// Fission Reactor simulation logic (M10), not wired to Horizon yet.
-#[path = "../../../native/mekanism_native/api/src/fission.rs"]
+#[path = "../../../native/mekanism_native/src/fission.rs"]
 pub mod fission;
 /// Frequency registry and shared buffers (M08).
-#[path = "../../../native/mekanism_native/api/src/frequency.rs"]
+#[path = "../../../native/mekanism_native/src/frequency.rs"]
 pub mod frequency;
 /// Teleporter cost, frame and status rules (M08).
-#[path = "../../../native/mekanism_native/api/src/teleporter.rs"]
+#[path = "../../../native/mekanism_native/src/teleporter.rs"]
 pub mod teleporter;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -237,8 +241,11 @@ mod tests {
 }
 
 /// Radiation: sources, doses, Hazmat shielding, Radioactive Waste Barrel (M10).
-#[path = "../../../native/mekanism_native/api/src/radiation.rs"]
+#[path = "../../../native/mekanism_native/src/radiation.rs"]
 pub mod radiation;
 /// QIO drives, network and rules (M08).
-#[path = "../../../native/mekanism_native/api/src/qio.rs"]
+#[path = "../../../native/mekanism_native/src/qio.rs"]
 pub mod qio;
+/// Side configuration and Configurator modes (Wave 4, sided I/O).
+#[path = "../../../native/mekanism_native/src/sideconfig.rs"]
+pub mod sideconfig;

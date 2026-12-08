@@ -11,7 +11,7 @@ Check of 10.11.2026 (TODO M13: "check license, copyright and asset attribution b
 | `content/mekanismgenerators/LICENSE-MEKANISM` | identical (checked with `cmp`) | present |
 | `content/mekanismtools/LICENSE-MEKANISM` | identical | present |
 | `content/mekanismadditions/LICENSE-MEKANISM` | identical | present |
-| `logic/energy/Cargo.toml`, `native/mekanism_native/api/Cargo.toml` | `license = "MIT"` | present |
+| `logic/energy/Cargo.toml`, `native/mekanism_native/Cargo.toml` | `license = "MIT"` | present |
 
 Mekanism is under the MIT license, so passing on code, textures, models and sounds from it is allowed, as long as the copyright notice and license text go with them. The four `LICENSE-MEKANISM` files are in the source folder of each content mod.
 

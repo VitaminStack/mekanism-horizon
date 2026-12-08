@@ -6,14 +6,15 @@ this table: every item tag of the content mods whose path starts with one of Mek
 `validOredictionificatorFilters` prefixes (`GeneralConfig`: `c:` + `ingots/`, `ores/`, `dusts/`,
 `nuggets/`, `storage_blocks/`, `raw_materials/`), with `#tag` references resolved and the members
 in file order (the first is the default output, as `filterTag.get(0)` upstream).
-Writes `native/mekanism_native/api/src/oredict_tags.rs`. Run after `import_upstream.py`:
+Writes `native/mekanism_native/src/oredict_tags.rs`. Run after `import_upstream.py`:
 `python scripts/gen_oredict_tags.py`.
 """
 from pathlib import Path
 import json
+from package_layout import NATIVE
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / 'native/mekanism_native/api/src/oredict_tags.rs'
+OUT = NATIVE / 'src/oredict_tags.rs'
 NAMESPACE = 'c'
 PREFIXES = ['ingots/', 'ores/', 'dusts/', 'nuggets/', 'storage_blocks/', 'raw_materials/']
 

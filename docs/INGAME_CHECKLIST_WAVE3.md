@@ -18,10 +18,7 @@ Write results into `docs/TESTLOG.md` as one table per world (date, build, test, 
 
 ## 0. Build (once)
 
-- [ ] **0.1** Vanilla furnace recipes for the smelter (local, not committed) [hand]:
-  ```powershell
-  python scripts/gen_smelting.py --vanilla "<path to the Minecraft client jar>"
-  ```
+- [ ] **0.1** (Obsolete since Wave 4: the smelter reads `minecraft:smelting` directly, `scripts/gen_smelting.py` is gone, see `docs/sessions/w4-vanilla-recipes.md`.)
 - [ ] **0.2** Native build. **Wave 2 native code was never compiled**: expect compile errors on the first run and report them first [hand]:
   ```powershell
   powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\Build-Native.ps1" -TrustNativeCode

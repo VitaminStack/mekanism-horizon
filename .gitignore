@@ -4,6 +4,4 @@
 __pycache__/
 *.pyc
 /scripts/horizon-game-dir.txt
-# Vanilla furnace recipes as mekanism:smelting, made from the local game by scripts/gen_smelting.py --vanilla (Mojang data)
-/content/mekanism/data/mekanism/recipe/smelting/minecraft/
 /upstream/

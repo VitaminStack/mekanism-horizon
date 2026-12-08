@@ -1,17 +1,14 @@
 # Installation Guide (Windows)
 
-Mekanism Horizon consists of **content mods** (`.hmod`, data only) and a **native Rust mod** (`.hnmod`, machine logic). Without the native mod, items, blocks, recipes and world generation load, but machines, generators, energy and tanks do nothing.
+Mekanism Horizon consists of one **native package** `mekanism` (Rust machine logic plus the content of the namespaces `mekanism` and `mekanismgenerators`) and two **content mods** (`.hmod`, data only): `mekanismtools` and `mekanismadditions`.
 
 > Experimental prototype. Use it only in test worlds and back up worlds first. Known limitations: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
 ## Horizon version
 
-Everything is built and tested against **Horizon Nightly 2026-11-08, commit [`fdc87ae`](https://github.com/horizon-rust/horizon/commit/fdc87aecdbd116bf1e08adcd062fcbaea8c2e2ca)** (native hooks API 411). The pin appears in two places and must match:
+The native package is pinned to **Horizon commit [`8a268c6`](https://gitlab.com/horizon-rust/horizon/-/commit/8a268c679fad8e56e22221e895bdf254aba19bc3)** (2026-12-07, mod API `horizon-mod-api`). The pin is in one place: `[native] horizon` (and `mixins`) in `content/mekanism/horizon-mod.toml`. The launcher needs a Nightly of that commit installed. Until 0.3.0 the mod was pinned to `fdc87ae` (2026-11-08); see [sessions/w3-pin-move.md](sessions/w3-pin-move.md).
 
-- `native/mekanism_native/horizon-mixin.toml` (`horizon_revision`)
-- `native/mekanism_native/api/Cargo.toml` (`rev`)
-
-Other Horizon builds may run but are not tested. The native mod depends on the hook API, so a version change may need code changes.
+Other Horizon builds may run but are not tested. The native code depends on the mod API, so a version change may need code changes.
 
 ## Requirements
 
@@ -42,14 +39,15 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\Test-Content.
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\Build-Content.ps1"
 ```
 
-`Build-Content.ps1` builds four content mods in turn, checks each package with `cargo horizon-mod check` and copies it to `<game folder>\horizon-mods\`:
+`Build-Content.ps1` builds the content-only mods, checks each package with `cargo horizon-mod check` and copies it to `<game folder>\horizon-mods\`. It also removes the old `mekanism.hmod` and `mekanismgenerators.hmod` (content packages before 0.3.0), which would clash with the native package:
 
-| Mod | Content | Needs |
+| Mod | Content | Built by |
 |---|---|---|
-| `mekanism` | Core: ores, machines, Energy Cubes, chemistry | native |
-| `mekanismgenerators` | Generators | `mekanism`, native |
-| `mekanismtools` | Tools, armor, Paxel | `mekanism` |
-| `mekanismadditions` | Plastic blocks, Glow Panels, Obsidian TNT | content only |
+| `mekanism` | Core: ores, machines, Energy Cubes, chemistry, and the generators (namespace `mekanismgenerators`) | `Build-Native.ps1` (native package) |
+| `mekanismtools` | Tools, armor, Paxel | `Build-Content.ps1` |
+| `mekanismadditions` | Plastic blocks, Glow Panels, Obsidian TNT | `Build-Content.ps1` |
+
+The `mekanism` package is assembled from `content/mekanism`, `content/mekanismgenerators` and `native/mekanism_native` into `target/package/mekanism` by `python scripts/assemble_mekanism.py` (paths in `scripts/package_layout.py`). The folders `content/mekanism` and `content/mekanismgenerators` alone are not buildable packages any more.
 
 New mods start **off**. Enable them in `<game folder>\horizon-mods.txt` or in the launcher's mod list (line `mod.<id>:true`). Restart the game after registry changes.
 
@@ -61,13 +59,15 @@ The first start after a build is slow (content cache, about 46 s in the test), t
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\Build-Native.ps1" -TrustNativeCode
 ```
 
+The script assembles `target/package/mekanism` and runs `horizon-launcher native-build target/package/mekanism --instance horizon --trust-native-code`, which builds the package and installs it into the instance's `horizon-native-mods/`. Enable it like any mod (`mod.mekanism:true`).
+
 ### What "trust native code" means
 
-Horizon compiles the Rust code in `native/mekanism_native/` into its own game version and runs it **inside the game process with your Windows user permissions**. It is not sandboxed: it could read and write files or open network connections. Therefore:
+Horizon compiles the Rust code of the assembled package (`native/mekanism_native/`) into its own game version and runs it **inside the game process with your Windows user permissions**. It is not sandboxed: it could read and write files or open network connections. Therefore:
 
 - The `-TrustNativeCode` switch is required. Without it, the script aborts.
 - After that, the script asks you to type `BUILD`. `-Confirmed` skips this question. Use it only if you have checked the source code yourself.
-- Check the code (at least `native/mekanism_native/api/src/`) before the first build and after every pull. Build only versions from sources you trust, including foreign pull requests.
+- Check the code (at least `native/mekanism_native/src/`) before the first build and after every pull. Build only versions from sources you trust, including foreign pull requests.
 
 The first full build took about 11 minutes on the test system. Later builds are faster. After success, the script selects the newest `native-*` version for the instance `horizon` and removes older ones (`-CleanupOnly` does only that).
 

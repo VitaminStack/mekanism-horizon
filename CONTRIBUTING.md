@@ -27,7 +27,7 @@ Both also run in CI. `scripts/Test-Content.ps1` calls the validation. After ever
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\Build-Content.ps1"
 ```
 
-The crate `native/mekanism_native/api` contains unit tests, but it can only be built through the Horizon Launcher (it depends on Horizon's client). Build native changes with:
+The crate `native/mekanism_native` is built only as part of the `mekanism` package, through the Horizon Launcher (it depends on Horizon's mod API SDK). Its Horizon-free modules are tested in `logic/energy`. Build native changes with:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\Build-Native.ps1" -TrustNativeCode

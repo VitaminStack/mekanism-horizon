@@ -1,10 +1,58 @@
 # Changelog
 
-All notable changes, grouped by milestone from [TODO.md](TODO.md). Source: Git history and merged pull requests (#1 to #16). Known gaps: [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md). The format loosely follows [Keep a Changelog](https://keepachangelog.com/). There is no tagged release yet; the content mods `mekanism` and `mekanismgenerators` are at 0.2.0, `mekanismtools` and `mekanismadditions` at 0.1.0.
+All notable changes, grouped by milestone from [TODO.md](TODO.md). Source: Git history and merged pull requests (#1 to #16). Known gaps: [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md). The format loosely follows [Keep a Changelog](https://keepachangelog.com/). There is no tagged release yet; the native + content package `mekanism` (with the `mekanismgenerators` namespace) is at 0.3.0, the content mods `mekanismtools` and `mekanismadditions` at 0.1.0.
 
-Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon Nightly 2026-11-08 `fdc87ae`.
+Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon `8a268c6` (2026-12-07; until 0.3.0 Nightly 2026-11-08 `fdc87ae`).
 
-## [Unreleased] (as of 2026-12-07)
+## [Unreleased] (as of 2026-12-08)
+
+### Horizon pin moved to the installable Nightly (2026-12-08)
+- `content/mekanism/horizon-mod.toml` pins `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` (`nightly-2026-12-06-11cd443`) instead of GitLab `8a268c6`: the launcher (0.2.109-mirror.5) installs only that Nightly, built off the old GitHub history, and GitLab `8a268c6` has no installable build. The ported code compiles unchanged against its SDK.
+- Built for instance `horizon` with `horizon-launcher native-build <package> --instance horizon --version nightly-2026-12-06-11cd443` (`native-11cd443-5a5dfd29e7c6`, 146 s). `--server-output` does not work on Windows for this SDK (server engine only for Linux). Not tested in game.
+- `scripts/Install-Horizon-Tool.ps1` still installs `cargo-horizon-mod` from GitLab `8a268c6` (11cd4438 is not on GitLab).
+
+### Wave 4: vanilla recipes (M05, M11)
+Built, compiles at `8a268c6`, not tested in game; details and in-game checklist in `docs/sessions/w4-vanilla-recipes.md`.
+- Energized Smelter and Smelting Factories read every `minecraft:smelting` recipe (vanilla, all mods, data packs) and any `mekanism:smelting` recipe through `recipes_of_type`, as upstream. `scripts/gen_smelting.py`, its 32 generated `mekanism:smelting` copies and the `--vanilla` step are removed.
+- Recipe tables are read once per data load (`tags_updated` with `ServerDataLoad`: world open, `/reload`) instead of on every machine tick; unchanged recipes are not parsed again (`Arc::ptr_eq` on each recipe's file).
+- Formulaic Assemblicator memory belongs to one block entity (`mekanism_fa_token`) and expires after 60 s unused.
+- Formulaic Assemblicator: crafting grid matched through the game's crafting recipes (`LevelRef::recipe_for`), formula slot, auto mode (40 ticks, 5 FE/t, 20 FE buffer), stock control, fill/empty grid, craft single/all, encode. New menu `formulaic_assemblicator` (35 slots).
+- Crafting Formula: encoded formula on the item (`custom_data.mekanism_formula`), invalid mark when its recipe is gone, sneaking use clears it, tooltip, item model by state (`custom_model_data` strings).
+
+### Wave 4: Electric Bow shot, Obsidian TNT, block entity removal (M10, M11, M12)
+Built, compiles at `8a268c6`, not tested in game; details, gaps and in-game checklist in `docs/sessions/w4-bow-tnt-hooks.md`.
+- Electric Bow shoots: drawn like a bow (`use_duration` 72000, bow pose); `release_using` summons a `minecraft:arrow` with `BowItem`'s draw power, 120 FE per shot (1200 FE in fire mode, a burning arrow), one arrow from the inventory; creative shoots free. The vanilla-bow hooks it used before never fired for a mod item.
+- Obsidian TNT (`mekanismadditions`): fuse 100 ticks and blast radius 12 as in Mekanism, set by the `mekanism` package on the primed TNT Horizon spawns (global hooks, no namespace of its own).
+- Radioactive contents of a removed block become a radiation source for every removal (explosions, `/setblock`), through `pre_remove_side_effects`; before, only a player's break did it.
+- The held-item edit queues (`items.rs`, `teleporters.rs`) stay: a direct write through `ItemPlace::PlayerHand` is not safe yet (off-hand uses, unchecked call paths); the `TODO(pin-move)` notes say why.
+
+### Wave 4: Industrial Turbine and Fission Reactor wired to Horizon (M09, M10, M12)
+Built, compiles at `8a268c6`, not tested in game; structures, deviations and in-game checklist in `docs/sessions/w4-turbine-fission.md`.
+- Industrial Turbine (`turbines.rs`): forms through the multiblock framework; Turbine Valve takes steam and gives energy, Turbine Vent pushes condensed water; Turbine Blades go into rotors by right click (block state `blades`, dropped with the rotor); screen with flow, energy, production and the dump mode button; state kept in NBT and across re-forming.
+- Fission Reactor (`fissions.rs`): forms with fuel assembly columns and control rods; ports by mode (input, output waste, output coolant); logic adapter (activation by redstone, redstone out for temperature/waste/damage/depleted); screen with Activate, SCRAM and burn rate steps; meltdown with explosions and radiation, hot-zone dose, radiation from overflowing waste.
+- Fuel chain: new item Yellow Cake Uranium with upstream's recipes (Enrichment Chamber from uranium ingots, Chemical Oxidizer to uranium oxide); ore to fissile fuel is now complete.
+- `radiations.rs`: `radiate` and `irradiate_players_in` for multiblocks.
+
+### Wave 4: side configuration, auto-eject and Configurator modes (M05, M07)
+Built, compiles at `8a268c6`, not tested in game; details, NBT keys, gaps and in-game checklist in `docs/sessions/w4-sided-io.md`.
+- Machines get Mekanism's side configuration per block entity (`TileComponentConfig`): a data type per side for items, fluids, chemicals and energy, enforced through Horizon capabilities per side (`ITEMS`, `FLUIDS`, `ENERGY`), saved as `mekanism_config_<items|fluids|chemicals|energy>`. Machines without it (old worlds) behave as before.
+- Auto-eject per transmission (`TileComponentEjector`): output tanks through the configured output sides, output item slots every 10 ticks into neighbours (new; off until switched on).
+- Energy Cube: its side config (`mekanism_sides`) now also limits other mods' energy access per side.
+- Configurator modes Configurate (items/fluids/chemicals/energy), Empty, Rotate and Wrench (dismantle into the inventory); sneak + use in the air changes the mode. Configurators without a mode rotate as before.
+- Machine screens have an `I/O` tab with the side config panel (side buttons and eject toggle); machine menus have 8 more data slots.
+
+### Wave 4: Mekanism fluids as world fluids (M06, M12)
+Built, compiles at `8a268c6`, not tested in game; details, gaps and in-game checklist in `docs/sessions/w4-mod-fluids.md`.
+- Mekanism's 18 fluids and Mekanism Generators' 4 (`bioethanol`, `deuterium`, `fusion_fuel`, `tritium` in `mekanismgenerators`) are Horizon world fluids: content files `data/<ns>/horizon/fluid/<id>.json` written by `scripts/gen_chemicals.py` give each a source and flowing form, a fluid block and a bucket `<id>_bucket`, with upstream's sprites (`mek_liquid/`), tints, blockstates, bucket models, names and the `c:` fluid and bucket tags. Ids are the tank ids used so far, so saved tanks keep their contents; chemicals stay tank-only.
+- Fluid Tank: every world fluid's bucket fills it, and an empty bucket takes 1,000 mB of any fluid that has a bucket. Machines with fluid tanks, the Electric Pump, Fluidic Plenisher and multiblock valves take and give buckets by right click, as a stand-in for upstream's fluid item slots (a whole bucket into a tank whose rules take it, else the screen opens). Electric Pump pumps world fluid sources (used up), Fluidic Plenisher places them.
+- Recipes: Rotary Condensentrator deuterium, tritium and D-T fuel; Electrolytic Separator heavy water to deuterium and oxygen at twice the energy (`energy_multiplier`, now read).
+- Scripts: the importer resolves `#c:` fluid tags through upstream's tag files and Generators' chemical tags, and keeps world fluids in fluid tags; `parity.py` and `validate_content.py` know world fluid files.
+
+### Horizon pin 8a268c6 (M00)
+Ported, compiles at `8a268c6`, not tested in game (needs the new Nightly in the launcher); details, API mapping, risks and in-game checklist in `docs/sessions/w3-pin-move.md`.
+- Horizon pin moved from `fdc87ae` to `8a268c6`; the native code uses the new mod API (`horizon-mod-api`: parts, typed hosts, capabilities). Behaviour unchanged by intent; game ids, NBT keys and the save format are unchanged.
+- `mekanism` 0.3.0 is one native + content package: the native crate and the namespaces `mekanism` and `mekanismgenerators`, assembled by `scripts/assemble_mekanism.py` into `target/package/mekanism` and built by `scripts/Build-Native.ps1` into `horizon-native-mods/`. `mekanismgenerators` is no separate mod any more; `Build-Content.ps1` removes the old `mekanism.hmod`/`mekanismgenerators.hmod`.
+- The crate moved from `native/mekanism_native/api/src` to `native/mekanism_native/src`; paths live in `scripts/package_layout.py`. New `scripts/gen_native_ids.py` (block/item table for registration, checked by `validate_content.py`).
 
 ### Wave 3: HDPE chain, plastic and Glow Panels
 Content only, not tested in game; details and in-game checklist in `docs/sessions/w3-hdpe-plastic.md`.

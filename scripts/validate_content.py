@@ -4,8 +4,9 @@ import json
 import sys
 import tomllib
 
-ROOT = Path(__file__).resolve().parents[1]
-CONTENT = ROOT / 'content' / 'mekanism'
+from package_layout import NATIVE, PACKAGE, PACKAGE_NAMESPACES, ROOT, content_dir
+
+CONTENT = content_dir(PACKAGE)
 
 
 def main():
@@ -14,7 +15,32 @@ def main():
     assert manifest['api'] == '0.2'
     assert manifest['side'] == 'both'
     assert 'registries' in manifest['capabilities']
-    assert not (CONTENT / 'Cargo.toml').exists(), 'Content mods must not have Cargo.toml in their root'
+    # The native + content package (scripts/package_layout.py): one manifest with [native] and the other
+    # namespaces; the crate stays in native/ and is merged in by scripts/assemble_mekanism.py.
+    assert manifest['namespaces'] == PACKAGE_NAMESPACES[1:]
+    native = manifest['native']
+    assert native['game'] == '26.3'
+    for pin in ('horizon', 'mixins'):
+        assert len(native[pin]) == 40 and all(c in '0123456789abcdef' for c in native[pin]), f'[native] {pin}'
+    assert not (CONTENT / 'Cargo.toml').exists(), 'The crate lives in native/, merged in by assemble_mekanism.py'
+    assert (NATIVE / 'Cargo.toml').is_file() and (NATIVE / 'src/lib.rs').is_file()
+    assert 'horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }' in (NATIVE / 'Cargo.toml').read_text(encoding='utf-8')
+    import gen_native_ids  # the block/item table Hooks::register declares from
+    assert gen_native_ids.OUT.read_text(encoding='utf-8') == gen_native_ids.render(),         'native content_ids.rs is out of date: run python scripts/gen_native_ids.py'
+    for ns in PACKAGE_NAMESPACES[1:]:
+        assert not (content_dir(ns) / 'horizon-mod.toml').exists(), f'{ns} ships in {PACKAGE}, no manifest of its own'
+    # World fluids (scripts/gen_chemicals.py): Horizon makes each one's block and bucket from its fluid file,
+    # so neither may be declared again; the bucket needs its item definition, the native table every fluid.
+    table = (NATIVE / 'src/chemicals_table.rs').read_text(encoding='utf-8')
+    for ns in PACKAGE_NAMESPACES:
+        root = content_dir(ns)
+        for f in sorted((root / f'data/{ns}/horizon/fluid').glob('*.json')):
+            if 'world' not in json.loads(f.read_text(encoding='utf-8')):
+                continue
+            assert not (root / f'data/{ns}/horizon/block/{f.stem}.json').exists(), f'{ns}:{f.stem} declared twice'
+            assert not (root / f'data/{ns}/horizon/item/{f.stem}_bucket.json').exists(), f'{ns}:{f.stem}_bucket declared twice'
+            assert (root / f'assets/{ns}/items/{f.stem}_bucket.json').is_file(), f'Missing item model: {ns}:{f.stem}_bucket'
+            assert f'("{ns}:{f.stem}", ' in table, f'{ns}:{f.stem} missing in WORLD_FLUIDS: run scripts/gen_chemicals.py'
     json_files = sorted(CONTENT.rglob('*.json'))
     for path in json_files:
         json.loads(path.read_text(encoding='utf-8'))
@@ -44,11 +70,8 @@ def main():
     rel = 'data/minecraft/tags/block/mineable/pickaxe.json'
     assert 'mekanism:basic_energy_cube' in json.loads((CONTENT/rel).read_text(encoding='utf-8'))['values']
 
-    # Generators (M04): upstream's own mod, so its own content mod with upstream ids.
-    gen = ROOT / 'content' / 'mekanismgenerators'
-    manifest = tomllib.loads((gen / 'horizon-mod.toml').read_text(encoding='utf-8'))
-    assert manifest['id'] == 'mekanismgenerators' and manifest['api'] == '0.2'
-    assert 'registries' in manifest['capabilities']
+    # Generators (M04): upstream ids in their own namespace, shipped inside the package (package_layout.py).
+    gen = content_dir('mekanismgenerators')
     gen_files = sorted(gen.rglob('*.json'))
     for path in gen_files:
         json.loads(path.read_text(encoding='utf-8'))

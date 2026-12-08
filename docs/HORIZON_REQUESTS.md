@@ -1,12 +1,12 @@
 # Requests for the Horizon API
 
-Drafts for issues or pull requests in Horizon, for the parts of Mekanism that the native hook API cannot express. Base: Horizon `fdc87ae` (nightly 2026-11-08, native hooks API 411), the version this port is pinned to. The findings first came from this repository's notes (paths in each section); the checks of 2026-12-07 (below) compared them with the Horizon source itself, at the pinned commit and at HEAD.
+Drafts for issues or pull requests in Horizon, for the parts of Mekanism that the native hook API cannot express. Base: Horizon `fdc87ae` (nightly 2026-11-08, native hooks API 411), the version this port was pinned to until 0.3.0; since then the pin is `8a268c6` ([sessions/w3-pin-move.md](sessions/w3-pin-move.md)). The findings first came from this repository's notes (paths in each section); the checks of 2026-12-07 (below) compared them with the Horizon source itself, at the pinned commit and at HEAD.
 
 Order: by how much of Mekanism one change unlocks.
 
 | # | Request | Unlocks | Workaround now | Status at `fdc87ae` (pinned) | Status at HEAD `8a268c6` |
 |---|---|---|---|---|---|
-| 1 | Vanilla recipes for native mods | Energized Smelter and Smelting Factories with all furnace recipes, Formulaic Assemblicator, Crafting Formula | Furnace recipes copied as `mekanism:smelting` (`scripts/gen_smelting.py`), without other mods' recipes | **still missing** | solved: `recipes_of_type("minecraft:smelting")` |
+| 1 | Vanilla recipes for native mods | Energized Smelter and Smelting Factories with all furnace recipes, Formulaic Assemblicator, Crafting Formula | none needed since Wave 4 (copies removed) | **still missing** | solved: `recipes_of_type("minecraft:smelting")`, `LevelRef::recipe_for`; **used** since Wave 4 ([sessions/w4-vanilla-recipes.md](sessions/w4-vanilla-recipes.md)) |
 | 2 | Sides per block entity, position in the container hooks | Side configuration of all machines, Configurator modes, Rotary Condensentrator input/output by mode, Chemical Washer input check, Gas-Burning Generator front | none | **still missing** | solved: capabilities per `BlockSide` |
 | 3 | Mod fluids (fluid, world block, bucket) | 22 buckets and 22 fluid blocks of Mekanism and Generators, Fluidic Plenisher with Mekanism fluids | fluids only in tanks | **still missing** | solved: content `fluid/` with `world` |
 | 4 | Projectiles from mod items | Electric Bow | none (a hitscan shot would not be a bow) | **not needed**: possible with today's API | - |
@@ -58,6 +58,8 @@ Per request:
 A helper that matches a crafting grid (`match_crafting(grid) -> Option<ItemStack>`) would spare every mod its own shaped/shapeless matcher, but the JSON is enough.
 
 **Unlocks.** Energized Smelter and the 4 Smelting Factories with every mod's furnace recipes (and without the copy step), the Formulaic Assemblicator and the Crafting Formula. `scripts/gen_smelting.py` and the `mekanism:smelting` copies can then go.
+
+**Done in Wave 4** ([sessions/w4-vanilla-recipes.md](sessions/w4-vanilla-recipes.md)): the smelter reads `minecraft:smelting` through `recipes_of_type`, the Assemblicator matches its grid with `LevelRef::recipe_for("minecraft:crafting")`; `gen_smelting.py` and the copies are removed. `recipes_of_type` converts the whole table on every call; the tables are therefore read once per `tags_updated` (`ServerDataLoad`), no request needed.
 
 ## 2. Sides per block entity and the position in the container hooks
 

@@ -34,7 +34,7 @@ Taken over: Plastic base blocks and Glow Panels (with `mekanism:hdpe_sheet`, Wav
 
 | Original | Here | Reason |
 |---|---|---|
-| Obsidian TNT: own entity, radius 12, configurable fuse time | explodes like vanilla TNT (radius 4, fuse time 80 ticks) | A custom entity/explosion needs code. A content block can only take over the `tnt` template. A native hook for explosion strength is missing |
+| Obsidian TNT: own entity, radius 12, configurable fuse time | radius 12, fuse 100 ticks since Wave 4 (not tested in game), set by the `mekanism` package on the primed `minecraft:tnt`; a blast-lit one keeps vanilla's short fuse; no own entity type | `docs/sessions/w4-bow-tnt-hooks.md` |
 | Plastic Road: speed boost (`stepOn`) | normal block | `stepOn` is code; there is no content property for speed |
 | Glow/Transparent: `emissiveRendering`, CTM textures, hides covered inner faces of the same color (`skipRendering`) | light through `light`; no CTM, no face skipping | Render code/mod not available |
 | Transparent: `isValidSpawn`/`isSuffocating`/`isViewBlocking` off, beacon color | glass template (spawn and beacon like glass) | Cannot be loaded as a property |

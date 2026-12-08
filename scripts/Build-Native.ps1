@@ -13,7 +13,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$NativeDir = Join-Path $Root 'native\mekanism_native'
+# The launcher builds the assembled native + content package (scripts/assemble_mekanism.py, scripts/package_layout.py).
+$NativeDir = $null
 $LauncherCommand = Get-Command horizon-launcher -ErrorAction SilentlyContinue
 if (-not $Launcher -and $LauncherCommand) { $Launcher = $LauncherCommand.Source }
 foreach ($Candidate in @(
@@ -45,7 +46,10 @@ function Remove-OldNativeVersions {
 }
 
 if ($CleanupOnly) { Remove-OldNativeVersions; return }
-if (-not (Test-Path -LiteralPath (Join-Path $NativeDir 'horizon-mixin.toml'))) {
+$NativeDir = (& python (Join-Path $Root 'scripts\assemble_mekanism.py'))
+if ($LASTEXITCODE -ne 0) { throw 'Assembling the mekanism package failed.' }
+$NativeDir = $NativeDir.Trim()
+if (-not (Test-Path -LiteralPath (Join-Path $NativeDir 'horizon-mod.toml'))) {
     throw 'Native mod not found.'
 }
 if (-not $TrustNativeCode) {
@@ -56,7 +60,7 @@ if (-not $Confirmed) {
     $Confirm = Read-Host 'Source code reviewed? Type BUILD to continue'
     if ($Confirm -cne 'BUILD') { throw 'Build cancelled.' }
 }
-& $Launcher native-build $NativeDir --trust-native-code
+& $Launcher native-build $NativeDir --instance horizon --trust-native-code
 if ($LASTEXITCODE -ne 0) { throw 'Horizon native build failed.' }
 Remove-OldNativeVersions
 Write-Host 'Native companion built. Restart Horizon through the launcher.' -ForegroundColor Green

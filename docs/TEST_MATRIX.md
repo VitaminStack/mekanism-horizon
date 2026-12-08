@@ -110,7 +110,7 @@ Not built (no row): Industrial Turbine, Fission Reactor, Fusion Reactor, SPS, An
 
 ## 2. Block entities: break, chunk unload, restart, multiplayer
 
-Rows follow the native block-entity kinds (`Kind` in `native/mekanism_native/api/src/lib.rs`); tiers are collapsed into one row. Debug blocks (`debug_*`) are left out. "Break" means: survival break gives the block and keeps or drops the contents without loss or duplicate.
+Rows follow the native block-entity kinds (`Kind` in `native/mekanism_native/src/lib.rs`); tiers are collapsed into one row. Debug blocks (`debug_*`) are left out. "Break" means: survival break gives the block and keeps or drops the contents without loss or duplicate.
 
 The TODO M13 item also names "new version" (save from an older build loads). No block has a confirmed result for it; the only open check is the Wave 1 step "an old machine from an earlier save loads" (`docs/sessions/m07-machine-framework.md`).
 

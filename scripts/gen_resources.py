@@ -204,7 +204,7 @@ for tier in CUBE_TIERS:
 # Metallurgic Infuser: BlockTile.defaultProperties (strength 3.5, 16). The barrel template gives
 # `facing` and a block that opens its menu; the native mod turns the front (north in Mekanism's
 # model) toward the placer, horizontally only. Slots: 0 infusion item, 1 input, 2 output (results).
-# Mekanism's energy slot is not ported (see native/mekanism_native/api/src/infuser.rs).
+# Mekanism's energy slot is not ported (see native/mekanism_native/src/infuser.rs).
 block('metallurgic_infuser', 'minecraft:barrel', 3.5, 16.0,
       extra={'default_state': {'facing': 'north'}})
 put(f'data/{NS}/horizon/menu/metallurgic_infuser.json', {'slots': 3, 'data_slots': 6, 'results': [2]})
@@ -215,12 +215,12 @@ put(f'data/{NS}/horizon/menu/metallurgic_infuser.json', {'slots': 3, 'data_slots
 # Osmium Compressor (0 input, 1 osmium item, 2 output; its osmium tank in 2 more data slots),
 # Combiner (0 main input, 1 extra input, 2 output) and Precision Sawmill (0 input, 1 output,
 # 2 secondary output), Purification Chamber and Chemical Injection Chamber (0 input, 1 conversion
-# item, 2 output; tank in 2 data slots like the compressor) the same way; slot order as in native/mekanism_native/api/src/machine.rs.
+# item, 2 output; tank in 2 data slots like the compressor) the same way; slot order as in native/mekanism_native/src/machine.rs.
 MACHINE_MENUS = {
     'enrichment_chamber': {'slots': 2, 'data_slots': 4, 'results': [1]},
     'crusher': {'slots': 2, 'data_slots': 4, 'results': [1]},
-    # Energized Smelter: slots as the Enrichment Chamber. Its recipes are `mekanism:smelting`, made from the
-    # furnace recipes by scripts/gen_smelting.py (Horizon gives native mods no `minecraft:smelting`).
+    # Energized Smelter: slots as the Enrichment Chamber. It runs `mekanism:smelting` and every
+    # `minecraft:smelting` recipe (native/mekanism_native/src/recipe.rs).
     'energized_smelter': {'slots': 2, 'data_slots': 4, 'results': [1]},
     'osmium_compressor': {'slots': 3, 'data_slots': 6, 'results': [2]},
     'combiner': {'slots': 3, 'data_slots': 4, 'results': [2]},
@@ -272,7 +272,7 @@ for m, menu in CHEMICAL_MENUS.items():
 # the lit model. Slot order mirrors `factory::Factory::slots`: p inputs, p outputs, p secondary outputs
 # (sawing only), then one shared slot (combining: extra input; compressing, purifying, injecting, infusing: the
 # slot that fills the shared chemical tank). Data slots: energy, facing, active, tank amount, tank type, then
-# one progress per process (`factory::DATA_*`). Smelting factories run the Energized Smelter's `mekanism:smelting`.
+# one progress per process (`factory::DATA_*`). Smelting factories run the Energized Smelter's recipes (`mekanism:smelting` and `minecraft:smelting`).
 FACTORY_PROCESSES = {'basic': 3, 'advanced': 5, 'elite': 7, 'ultimate': 9}
 FACTORY_TYPES = {  # type: (secondary output per process, shared slot)
     'enriching': (False, False), 'crushing': (False, False), 'compressing': (False, True),
@@ -363,11 +363,38 @@ put(f'data/{GEN}/horizon/menu/solar_generator.json', {'slots': 1, 'data_slots': 
 # (glass, coil, rotor, assemblies): `occludes: false` keeps the faces beside them drawn.
 item('turbine_blade', ns=GEN)
 item('hohlraum', stack=1, ns=GEN)
-for gid in ('turbine_casing', 'fission_reactor_casing', 'fusion_reactor_frame'):
-    block(gid, 'minecraft:iron_block', 5.0, 9.0, sounds=STONE, ns=GEN)
+# Industrial Turbine (M09, native/.../turbine.rs, turbines.rs): the casing is a shell block with a menu (barrel
+# template, as the boiler's; data = turbine.rs DATA_LEN 32) and `formed`, set by the native mod. The valve and the
+# vent are made the same way by scripts/import_generator_extras.py.
+TURBINE_DATA_SLOTS = 32
+block('turbine_casing', 'minecraft:barrel', 5.0, 9.0, sounds=STONE, ns=GEN, extra={
+    'state_properties': {'formed': {'type': 'boolean'}}, 'default_state': {'facing': 'north', 'formed': 'false'}})
+put(f'data/{GEN}/horizon/menu/turbine_casing.json', {'slots': 1, 'data_slots': TURBINE_DATA_SLOTS, 'results': [0]}, GEN)
+# Fission Reactor (M10, native/.../fission.rs, fissions.rs): the casing likewise (data = fission.rs DATA_LEN 41); the
+# port and the logic adapter come from scripts/import_generator_extras.py.
+FISSION_DATA_SLOTS = 41
+block('fission_reactor_casing', 'minecraft:barrel', 5.0, 9.0, sounds=STONE, ns=GEN, extra={
+    'state_properties': {'formed': {'type': 'boolean'}}, 'default_state': {'facing': 'north', 'formed': 'false'}})
+put(f'data/{GEN}/horizon/menu/fission_reactor_casing.json', {'slots': 1, 'data_slots': FISSION_DATA_SLOTS, 'results': [0]}, GEN)
+block('fusion_reactor_frame', 'minecraft:iron_block', 5.0, 9.0, sounds=STONE, ns=GEN)
 block('reactor_glass', 'minecraft:glass', 5.0, 9.0, ns=GEN, occludes=False)
 block('laser_focus_matrix', 'minecraft:glass', 3.5, 4.8, ns=GEN, occludes=False)
-for gid in ('turbine_rotor', 'electromagnetic_coil', 'rotational_complex', 'saturating_condenser',
+# Turbine Rotor: its Turbine Blades (0..2) are the block state `blades` (upstream keeps them in the rotor's block
+# entity, which this port does not give it); the native mod sets it on right click. The loot drops them
+# (upstream `preRemoveSideEffects` pops them).
+block('turbine_rotor', 'minecraft:iron_block', 3.5, 16.0, sounds=STONE, ns=GEN, occludes=False, extra={
+    'state_properties': {'blades': {'type': 'enum', 'values': ['0', '1', '2']}}, 'default_state': {'blades': '0'}})
+put(f'data/{GEN}/loot_table/blocks/turbine_rotor.json', {
+    'type': 'minecraft:block',
+    'pools': [{'condition': {'type': 'minecraft:survives_explosion'},
+               'entries': [{'type': 'minecraft:item', 'name': f'{GEN}:turbine_rotor'}], 'rolls': 1}] + [
+        {'condition': {'type': 'minecraft:block_state_property', 'block': f'{GEN}:turbine_rotor',
+                       'properties': {'blades': str(n)}},
+         'entries': [{'type': 'minecraft:item', 'name': f'{GEN}:turbine_blade',
+                      'functions': [{'function': 'minecraft:set_count', 'count': n}]}], 'rolls': 1}
+        for n in (1, 2)],
+    'random_sequence': f'{GEN}:blocks/turbine_rotor'}, GEN)
+for gid in ('electromagnetic_coil', 'rotational_complex', 'saturating_condenser',
             'fission_fuel_assembly', 'control_rod_assembly'):
     block(gid, 'minecraft:iron_block', 3.5, 16.0, sounds=STONE, ns=GEN, occludes=False)
 
@@ -684,6 +711,13 @@ for m in ['metallurgic_infuser', *MACHINE_MENUS, *CHEMICAL_MENUS]:
     menu['slots'] += 3
     menu['data_slots'] += 4
     put(f'data/{NS}/horizon/menu/{m}.json', menu)
+# Wave 4 sided I/O: every machine's menu ends with its side config, two data entries per transmission
+# (items, fluids, chemicals, energy): `sideconfig::DATA_LEN`, `machine.rs` `data_side_config`.
+for m in ['metallurgic_infuser', *MACHINE_MENUS, *CHEMICAL_MENUS]:
+    menu_file = ROOT / 'content' / NS / f'data/{NS}/horizon/menu/{m}.json'
+    menu = json.loads(menu_file.read_text(encoding='utf-8'))
+    menu['data_slots'] += 8
+    put(f'data/{NS}/horizon/menu/{m}.json', menu)
 # --- M08 frequencies: Teleporter, Teleporter Frame, Portable Teleporter, Quantum Entangloporter ---
 # Native side: native/.../teleporters.rs and entangloporter.rs. BlockTile strength 3.5 / 16 as for machines;
 # the frame is `strength(5, 6)` (TeleporterFrame). The barrel template gives `facing` and a block that opens its
@@ -713,10 +747,11 @@ block('digital_miner', 'minecraft:barrel', 3.5, 16.0, extra={'state_properties':
                                                            'default_state': {'facing': 'north', 'active': 'false'}})
 SPECIAL_IDS.append('digital_miner')
 put(f'data/{NS}/horizon/menu/digital_miner.json', {'slots': 36, 'data_slots': 12, 'results': []})
-# Formulaic Assemblicator + Crafting Formula: registered only (docs/sessions/m08-special-machines.md:
-# Horizon gives a native mod no vanilla crafting recipes, so the crafting behaviour is not ported).
+# Formulaic Assemblicator + Crafting Formula (Wave 4, native/.../assemblicator.rs): formula, 18 stock
+# slots, the 3 x 3 grid, 6 outputs (results), energy; data = energy, operating ticks, flags.
 block('formulaic_assemblicator', 'minecraft:barrel', 3.5, 16.0, extra=MACHINE_STATE)
 SPECIAL_IDS.append('formulaic_assemblicator')
+put(f'data/{NS}/horizon/menu/formulaic_assemblicator.json', {'slots': 35, 'data_slots': 3, 'results': list(range(28, 34))})
 item('crafting_formula', stack=1)
 # --- end M08 ---
 # --- M08 QIO (native/.../qio.rs and qios.rs): BlockTile strength 3.5 / 16, no energy. Menus: drive
@@ -827,6 +862,11 @@ for hid, slot in (('hazmat_mask', 'head'), ('hazmat_gown', 'chest'), ('hazmat_pa
 block('radioactive_waste_barrel', 'minecraft:iron_block', 3.5, 16.0, occludes=False, extra={
     'state_properties': {'facing': {'type': 'enum', 'values': ['north', 'south', 'east', 'west']}},
     'default_state': {'facing': 'north'}})
+# Nuclear fuel chain (M10): Yellow Cake Uranium (Enrichment Chamber from uranium ingots) is the Chemical Oxidizer's
+# input for uranium oxide; upstream's recipes `processing/uranium/yellow_cake_uranium` and `.../uranium_oxide` are
+# imported once the item exists. Uranium oxide + hydrofluoric acid make uranium hexafluoride (Chemical Infuser), the
+# Isotopic Centrifuge makes fissile fuel from it; those recipes were already here.
+item('yellow_cake_uranium', 'minecraft:sugar')
 # The radiation damage type (`MekanismDamageTypes.RADIATION`) and its vanilla tags, as upstream's datagen has them.
 put(f'data/{NS}/damage_type/radiation.json',
     {'exhaustion': 0.0, 'message_id': 'mekanism.radiation', 'scaling': 'when_caused_by_living_non_player'})
@@ -848,6 +888,16 @@ for ns, reg in registry.items():
         for f in (ROOT / 'content' / ns / f'data/{ns}/horizon/{kind}').glob('*.json'):
             if f.stem not in reg[f'{kind}s']:
                 reg[f'{kind}s'].append(f.stem)
+    # World fluids (written by scripts/gen_chemicals.py, session w4-mod-fluids): Horizon makes the block
+    # `<id>` and the bucket `<id>_bucket` from the fluid file itself, so they get no block or item file
+    # here (a second declaration is refused); they are listed so the importer brings their blockstate,
+    # item definition, model, textures and tags.
+    for f in sorted((ROOT / 'content' / ns / f'data/{ns}/horizon/fluid').glob('*.json')):
+        world = json.loads(f.read_text(encoding='utf-8')).get('world')
+        if world is not None:
+            reg['blocks'].append(f.stem)
+            if world.get('bucket', True):
+                reg['items'].append(f'{f.stem}_bucket')
 REGISTRY.write_text(json.dumps({ns: {k: sorted(v) for k, v in reg.items()} for ns, reg in registry.items()},
                                indent=2) + '\n', encoding='utf-8')
 for ns, reg in registry.items():

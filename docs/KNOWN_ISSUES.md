@@ -6,13 +6,14 @@ As of 30.11.2026 (after the wave 1 acceptance of 18.11.2026), version 0.2.0 (con
 
 - **Prototype.** Use it only in test worlds. Save migrations and ID stability between versions are not guaranteed (M13 open).
 - **Native mod required.** Machines, generators, energy and tanks only work with the native mod ([INSTALL.md](INSTALL.md)). It runs without a sandbox, with user permissions.
-- **Horizon pin.** Tested only with `fdc87ae`. Newer builds can change the hook API.
+- **Horizon pin.** Pinned to `8a268c6` (mod API `horizon-mod-api`) since 0.3.0: ported, compiles, **not yet tested in game**; it needs a Nightly of that commit in the launcher. In-game tests so far were with `fdc87ae`. Porting risks: [sessions/w3-pin-move.md](sessions/w3-pin-move.md).
+- **One native package.** Since 0.3.0 `mekanism` (with the generators) is one native package in `horizon-native-mods/`; the old content packages `mekanism.hmod` and `mekanismgenerators.hmod` must leave `horizon-mods/` (`Build-Content.ps1` removes them).
 - **No configuration.** Values (tiers, energy use, material values, TNT radius) are fixed Mekanism defaults. Horizon content has no config.
 - **Multiplayer, mod interop (AE2 and others), performance** with many machines, and shader compatibility are not systematically tested.
 - **Transport without networks.** Universal Cables, pipes, tubes, conductors and Logistical Transporters exist, but each block has its own buffer and evens out with its neighbors per tick; there is no shared network (details below). The Logistical Sorter is missing.
 - **Mekanism energy only.** Cables and machines reach only Mekanism blocks: Horizon gives mods no energy access to foreign blocks.
-- **Missing mod fluid buckets.** Horizon has no buckets and no world blocks for mod fluids (22 bucket items and 22 fluid blocks of Mekanism and Generators are missing). Only tanks store them.
-- **Native tests do not run with `cargo test`.** The crate `native/mekanism_native/api` depends on Horizon's client and cannot be built without the launcher toolchain. CI only checks content validation and `logic/energy`.
+- **Mod fluids (built, not tested in game).** The 22 Mekanism and Generators fluids are world fluids with block and bucket since Wave 4 (`docs/sessions/w4-mod-fluids.md`). Missing: light level, density, temperature and viscosity (Horizon's world fluid has no such fields), a drinkable Nutritional Paste Bucket, fluid item slots (machines take buckets by right click instead; the Dynamic Tank only on its valves). Tank contents of mod fluids are drawn as water in the fluid's colour.
+- **Native tests do not run with `cargo test`.** The crate `native/mekanism_native` depends on Horizon's mod API SDK and is built only by the launcher (a local type check needs the SDK source, see the session doc). CI only checks content validation and `logic/energy`.
 - **Line-ending warnings** (`LF will be replaced by CRLF`) on `git add` under Windows are harmless.
 - **Inconsistent upstream reference.** TODO and `docs/CHEMISTRY.md` name Mekanism commit `31bb4906`. `docs/TESTLOG.md` names `330b7b4d`. `docs/PARITY.md` was regenerated on 30.11.2026 against `ae01d09` (branch `26.3`; compared with the previous parity base `d476f78` only lang keys changed). Unify them at the next upstream comparison.
 
@@ -22,22 +23,21 @@ These apply to all of the following: Metallurgic Infuser, Enrichment Chamber, Cr
 
 - Energy slot, upgrade slots and redstone modes (Disabled/High/Low/Pulse) exist since wave 1 ([sessions/m07-machine-framework.md](sessions/m07-machine-framework.md)). Speed x8 is accepted in game; Energy and Muffling are not tested in game. Chemical, Anchor, Filter, Stone Generator and XP upgrades are items without effect.
 - Upgrades are lost when the block is broken. Shift-click into the energy and upgrade slots is missing, hoppers do not reach them.
-- Missing: side configuration and auto-eject per side (Horizon limit: sides are static per block type). The Configurator only rotates (Wrench and Empty modes missing).
+- Side configuration and auto-eject per side exist for machines since Wave 4, not tested in game ([sessions/w4-sided-io.md](sessions/w4-sided-io.md)). Missing there: the energy slot as a side type, separate `_1`/`_2` input and output types, heat, side config on the dropped item, upstream's default layout for new machines. Factories and generators still have static sides.
 - Infuse contents and energy do not stay on the item when the block is broken (Metallurgic Infuser).
 - Recipe changes and chunk unload are not tested for every machine.
 - Bar colors are approximated. The GUI layout is simplified (176x166 instead of Mekanism's larger interface for the Chemical Infuser).
 - Purification/Injection take chemicals from items for now (flint: oxygen, salt: hydrogen chloride). Water vapor recipes only work once a machine exists that produces it.
 - Chemical Oxidizer/Infuser: no chemical item slots, no auto-eject switch (always all sides), no recipe-pair check when filling, no arrow animation. Crafting recipes (`mek_data` with Dynamic Tank) are missing until Dynamic Tank/Personal Storage exist. Test with `/give`.
 - Item outputs with a chemical second output are missing in the recipe system.
-- Ore chain ([ORE_PROCESSING.md](ORE_PROCESSING.md)): there is no water bucket for the Washer, and wrong slurry in the Washer input blocks it (Horizon's `accepts` hook does not know the position or the other tank).
+- Ore chain ([ORE_PROCESSING.md](ORE_PROCESSING.md)): the Washer takes a water bucket only by right click (no slot), and wrong slurry in the Washer input blocks it (Horizon's `accepts` hook does not know the position or the other tank).
 - Fluid outputs (Electrolytic Separator, Pump) and item outputs with a chemical second output are missing in the recipe system.
 - Machine sounds, tooltips and crafting recipes are not checked in-game everywhere ([TESTLOG.md](TESTLOG.md)).
 
 ## Energized Smelter and Smelting Factories (built 30.11.2026, not tested in game)
 
-- **Recipes are a copy.** Horizon gives native mods no `minecraft:smelting` recipes. `scripts/gen_smelting.py` writes the furnace recipes of the four content mods once more as `mekanism:smelting`; Mekanism Tools' ingot recipes ship in `mekanismtools` and only exist with it.
-- **Vanilla furnace recipes only with the local game.** `python scripts/gen_smelting.py --vanilla <client jar>` adds them before a build. They are Mojang's data and not in the repository: a build without that step smelts only Mekanism's own dusts (osmium, iron, gold, copper and others to ingots).
-- **Other mods' furnace recipes are missing.** Mekanism's smelter runs every furnace recipe of every mod. A real fix needs Horizon, see [HORIZON_REQUESTS.md](HORIZON_REQUESTS.md).
+- Since Wave 4 they read every `minecraft:smelting` recipe (vanilla, all mods, data packs) plus any `mekanism:smelting` recipe through Horizon's `recipes_of_type`, as upstream; the `gen_smelting.py` copies are gone ([sessions/w4-vanilla-recipes.md](sessions/w4-vanilla-recipes.md)). Not tested in game.
+- Recipe tables are read once per data load (world open, `/reload`, through `tags_updated`), not per tick.
 - Experience from smelting is not given (as in Mekanism).
 
 ## Energy Cube
@@ -51,8 +51,8 @@ These apply to all of the following: Metallurgic Infuser, Enrichment Chamber, Cr
 
 - Fluid display is wrong with a **shader pack** (Bliss). The cause is in Horizon's shader path for `draw_fluid_box`. It is correct without shaders.
 - Production of many fluids/chemicals is still missing (Dissolution Chamber, Washer, Crystallizer, Neutron Activator and others).
-- **Electric Pump:** pumps only water and lava (no heavy water through the filter upgrade, no upgrades at all), no fluid container slots, no redstone control, no reset by sneak-right-click (it resets itself when no source is found any more). Water in waterlogged blocks (kelp, seagrass) is not pumped. Tank output goes only upward, like Mekanism.
-- **Fluidic Plenisher:** accepts only water and lava (Horizon has no world blocks for Mekanism fluids). Replaceable blocks are a fixed list (grass, fern, bush, vines, fire, glow lichen), because Horizon does not expose `canBeReplaced`. No upgrades, no redstone, water in the Nether does not evaporate.
+- **Electric Pump:** pumps water, lava and Mekanism's world fluids (no heavy water through the filter upgrade, no upgrades at all), no fluid container slots, no redstone control, no reset by sneak-right-click (it resets itself when no source is found any more). Water in waterlogged blocks (kelp, seagrass) is not pumped. Tank output goes only upward, like Mekanism.
+- **Fluidic Plenisher:** accepts water, lava and Mekanism's world fluids. Replaceable blocks are a fixed list (grass, fern, bush, vines, fire, glow lichen), because Horizon does not expose `canBeReplaced`. No upgrades, no redstone, water in the Nether does not evaporate.
 - **Gas-Burning Generator:** tank reachable from all sides, no item slots, see [GENERATORS.md](GENERATORS.md).
 - Full tanks, throughput limits and world-restart tests are not complete.
 
@@ -81,7 +81,7 @@ See the table in [TOOLS.md](TOOLS.md). In short:
 
 See [ADDITIONS.md](ADDITIONS.md). In short:
 
-- **Obsidian TNT** explodes like vanilla TNT (radius 4 instead of 12, fixed fuse time). A custom entity/explosion is missing. Not a Horizon limit: native code can summon primed TNT with `fuse` and `explosion_power` ([HORIZON_REQUESTS.md](HORIZON_REQUESTS.md), request 6).
+- **Obsidian TNT** (Wave 4, not tested in game, [sessions/w4-bow-tnt-hooks.md](sessions/w4-bow-tnt-hooks.md)): radius 12 and fuse 100 ticks come from the native code in the `mekanism` package; without it (Additions alone) it explodes like vanilla TNT. Set off by another blast it keeps vanilla's short fuse (10 to 29 ticks instead of 12 to 36). No lava particles, no own entity type (it is a primed `minecraft:tnt`).
 - **Plastic Road** has no speed boost. **Glow/Transparent** have no emissive/CTM and no face culling.
 - **No lava fluid logging** for fences, slabs and Obsidian TNT.
 - **Not built:** baby mobs, balloons, walkie-talkies, spawn eggs (entities and networking are missing in Horizon content).
@@ -99,7 +99,7 @@ Missing blocks and items per mod: [PARITY.md](PARITY.md). In short (Mekanism Cor
 - **Multiblocks:** Thermal Evaporation Plant (only validator rules), Thermoelectric Boiler (casing, valve, Superheating Element, Pressure Disperser), SPS (casing, port, Supercharged Coil). Industrial Turbine and Fission/Fusion Reactor (Generators) are registered, but have no forming and no logic.
 - **Machines:** Antiprotonic Nucleosynthesizer, Laser, Laser Amplifier, Laser Tractor Beam, Logistical Sorter, Industrial Alarm, Resistive Heater, Fuelwood Heater, Dimensional Stabilizer, Cardboard Box, Robit.
 - **Items:** Configuration Card, Network Reader, Polonium/Plutonium/Antimatter pellets, Yellow Cake Uranium, Reprocessed Fissile Fragment, Dirty Netherite Scrap.
-- **Horizon limit:** Formulaic Assemblicator behavior (no vanilla crafting recipes), Chargepad, mod fluid buckets/blocks. Entities (Additions balloons, baby mobs, walkie-talkie; Robit) are mostly not a Horizon limit since the check of 07.12.2026, only not built ([HORIZON_REQUESTS.md](HORIZON_REQUESTS.md), request 5).
+- **Horizon limit:** Chargepad. Entities (Additions balloons, baby mobs, walkie-talkie; Robit) are mostly not a Horizon limit since the check of 07.12.2026, only not built ([HORIZON_REQUESTS.md](HORIZON_REQUESTS.md), request 5).
 
 Current status: [TODO.md](../TODO.md).
 
@@ -111,9 +111,9 @@ Open a GitHub issue with the Horizon build (commit/nightly), native build name, 
 
 Details and feasibility per item: [ITEM_HOOKS.md](ITEM_HOOKS.md).
 
-- **Not registered**: Hazmat, MekaSuit, Meka-Tool, Geiger Counter, Dosimeter, Network Reader, Portable QIO Dashboard. A craftable item without a function would be fake. Reasons: missing systems (radiation, modules, QIO). The HDPE-Reinforced Elytra is registered since Wave 3 (plain elytra, [sessions/w3-hdpe-plastic.md](sessions/w3-hdpe-plastic.md)). The Crafting Formula is registered but has no function (Formulaic Assemblicator blocker).
+- **Not registered**: Hazmat, MekaSuit, Meka-Tool, Geiger Counter, Dosimeter, Network Reader, Portable QIO Dashboard. A craftable item without a function would be fake. Reasons: missing systems (radiation, modules, QIO). The HDPE-Reinforced Elytra is registered since Wave 3 (plain elytra, [sessions/w3-hdpe-plastic.md](sessions/w3-hdpe-plastic.md)). The Crafting Formula works since Wave 4 (encode, invalid mark, sneak-use clear; not tested in game).
 - **Wave 1 gear** ([sessions/m11-gear.md](sessions/m11-gear.md)): Flamethrower, Free Runners and Scuba are accepted in game. The Flamethrower is a hitscan cone instead of a flame entity, Heat mode acts like Combat. Jetpack, Armored Jetpack and Armored Free Runners are built but not accepted in game. No armor model on the body, no key binding for modes (sneak + right-click instead), the Scuba Tank is on by default.
-- **Electric Bow**: built, but does not shoot yet. Earlier noted as blocked; since the check of 07.12.2026 not a Horizon limit: `use_duration`/`use_animation`, `release_using` and `Host::summon` of an arrow are in the trait ([HORIZON_REQUESTS.md](HORIZON_REQUESTS.md), request 4).
+- **Electric Bow** (Wave 4, not tested in game, [sessions/w4-bow-tnt-hooks.md](sessions/w4-bow-tnt-hooks.md)): shoots plain `minecraft:arrow` only (no spectral or tipped arrows), no bow enchantments (Power, Punch, Infinity, Multishot, Piercing), no random spread, the shooter's own motion is not added. A sneak + right-click (fire mode) may still show a short draw on the client. The energy of a shot is paid at the next tick of the held slot.
 - **Atomic Disassembler**: only the modes Normal and Vein Mining (sneak plus right-click). Slow, Fast and Off are missing. The mining speed is a fixed component. Energy only charges through Horizon's cubes and tablet logic, with no charging slot in the item. Without energy it mines nothing.
 - **Canteen**: refill by right-click on a tank with Nutritional Paste (1,000 mB), because the Nutritional Liquifier (M06 group 6, untested in-game) only knows vanilla food and does not fill chemical items.
 - **Gauge Dropper**: works on block tanks and machines with a fluid tank, not on GUI gauges.
@@ -144,7 +144,7 @@ Results: [TESTLOG.md](TESTLOG.md), "Wave 1 acceptance". Session notes: [sessions
 - **Teleporter, Portable Teleporter, Quantum Entangloporter**: accepted in game for teleport, items and energy. Entangloporter fluids, chemicals and members in different dimensions are not tested. Frequencies are written only when the world is saved: after a crash, changes since the last autosave are lost, and Entangloporter contents can be duplicated. Channel selection by buttons instead of a text field; GUI labels overlap.
 - **Digital Miner**: accepted in game. Static buffer 100,000 FE, simplified filter (9 item slots + one block tag), search state is not saved, no redstone, upgrades or side configuration.
 - **Oredictionificator**: accepted in game. At most 8 filters, tags only from the generated table. The GUI hint overlaps "Inventory".
-- **Formulaic Assemblicator**: block and item only, no behavior (Horizon limit, see above).
+- **Formulaic Assemblicator** (Wave 4, built, not tested in game, [sessions/w4-vanilla-recipes.md](sessions/w4-vanilla-recipes.md)): crafts through the game's crafting recipes. Not ported: upgrades, redstone control, side config and auto-eject, ghost items of the formula in the grid, grid slots locked in auto mode, flushing a cached grid match on `/reload` (it refreshes when the grid changes). Hoppers check stock slots against the formula's stored item ids only: an item that fits through a tag is refused at the hopper. Assemblicators placed before the pin move may need to be re-placed if they have no block entity. Buttons are coloured squares with a letter (tooltips name them).
 - **Log**: warning on load for the placed feature `mekanism:salt`.
 
 ## Seismic Vibrator and Security Desk (Wave 2, built 06.12.2026, not tested in game)

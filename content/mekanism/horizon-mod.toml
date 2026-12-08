@@ -1,8 +1,21 @@
 id = "mekanism"
 name = "Mekanism Horizon (Prototype)"
-version = "0.2.0"
-description = "Unofficial experimental Mekanism port: osmium and a Basic Energy Cube; energy requires the native companion."
+version = "0.3.0"
+description = "Unofficial experimental Mekanism port: Mekanism and Mekanism: Generators content with the native machine, energy and generator logic."
 authors = ["VitaminStack"]
 api = "0.2"
 side = "both"
 capabilities = ["registries"]
+# Mekanism: Generators ships inside this package: its blocks' block entities are declared by the native
+# code, and a block entity type's save id must be in a namespace this mod owns (docs/sessions/w3-pin-move.md).
+namespaces = ["mekanismgenerators"]
+
+# The native code (native/mekanism_native, merged in by scripts/assemble_mekanism.py), built by the launcher
+# against this Horizon commit. The only Horizon pin of the project.
+# 11cd4438 is the build of `nightly-2026-12-06-11cd443`, the newest Nightly the launcher installs (built off
+# the old GitHub history; GitLab `8a268c6` has no installable build). Its SDK: the launcher's
+# `native/sdk/11cd4438f756aa5ed1fb90802dfde0cf7a9e38be`.
+[native]
+game = "26.3"
+horizon = "11cd4438f756aa5ed1fb90802dfde0cf7a9e38be"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
