@@ -1,45 +1,187 @@
 //! The host side of Mechanical Pipes, Pressurized Tubes, Thermodynamic
-//! Conductors (M06) and Universal Cables (M03): the tick, the tank and the
-//! connection arms. Their Horizon-free rules and values are in `transmitter.rs`.
+//! Conductors (M06) and Universal Cables (M03): the network tick, the tank and
+//! the connection arms. Their Horizon-free rules and values are in
+//! `transmitter.rs` and `network.rs` (Wave 5, docs/sessions/w5-networks.md).
 //!
-//! A cable is a block entity with one Horizon energy buffer
-//! (`block_entity_energy`, saved as `energy`) that takes energy on every side
-//! and gives none through the capability: it moves its own energy on each tick
-//! with `transmitter::distribute`, into end points and levelling into other
-//! cables through `give`, the call generators and cubes use. Other mods' blocks
-//! cannot be reached (docs/upstream/horizon-energy-host.md).
+//! Cables, pipes and tubes form networks (`network::Networks`, one set per
+//! dimension and kind, in memory). Each keeps its share of the network's buffer
+//! in its own saved data:
+//! - **Cable:** the Horizon energy buffer (`block_entity_energy`, saved as
+//!   `energy`). It takes energy on every side and gives none through the
+//!   capability.
+//! - **Pipe or tube:** the Horizon block-entity tank (`block_entity_fluids`).
+//!   It takes only its own family (`block_entity_accepts_fluid`).
 //!
-//! A pipe or tube is a block entity with one Horizon block-entity tank
-//! (`block_entity_fluids`, API 54) that takes only its own family
-//! (`block_entity_accepts_fluid`) and offers nothing to neighbours that ask;
-//! it pushes into emptier neighbours itself with `fluid_insert`. A conductor
-//! keeps its heat in `mekanism_heat` (the Heat Generator's key) and trades it
-//! with neighbours through `change_mod_block_entity`, as the energy cubes do.
-//! The six boolean block states `down`..`east` show an arm to every
-//! neighbour the block joins; they are set from the tick.
+//! What flows in lands in the share of the transmitter it entered. In its tick,
+//! each member sends its share to all acceptors of the network:
+//! - Mekanism blocks through `give`, which keeps their side config and upgrades.
+//! - Other mods' blocks through Horizon's `ENERGY` or `FLUIDS` capability.
+//!
+//! A member also pulls on its Pull sides and passes its excess to emptier members
+//! (`network.rs`).
+//!
+//! The side modes (`ConnectionType`) are saved in `mekanism_modes`, the
+//! transporters' key. The Configurator in a Configurate mode shows the clicked
+//! side's mode; with sneak it cycles the mode (`configure`).
+//!
+//! A conductor keeps its heat in `mekanism_heat` (the Heat Generator's key) and
+//! trades it with neighbours through `change_mod_block_entity`, as the energy
+//! cubes do. Upstream's heat network has no shared buffer either.
+//!
+//! The six boolean block states `down`..`east` show an arm to every neighbour
+//! the block connects to:
+//! - Network members redraw them when the registry marks them (formation, a
+//!   change next to them, a chunk load).
+//! - Conductors redraw them on every tick.
+//!
+//! Registry events (block changes, chunk loads and unloads, a mode change) are
+//! applied at once when the registry is free. During a network tick they are
+//! queued (a host call may change a block) and applied before the next one.
 
-use mod_api::{Direction, ModEnergyBuffer, ModFluidTanks, ServerHost, Tag};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, TryLockError};
+
+use mod_api::{Compound, Direction, ModEnergyBuffer, ModFluidTanks, ServerHost, Tag, Text};
 
 use crate::compat::{self, BlockEntityTickEvent, HostExt, ServerExt};
+use crate::network::{self, Connection, Networks, Node, Own, Target};
 
-use super::{acceptor, boiler, boilers, cube, energy, generator, generators, give, induction, key, offset, read_energy, tank, tanks, transmitter, write_int, ENERGY};
-use transmitter::{Cell, Kind, Link, Neighbour, Port, Tier};
+use super::{acceptor, boiler, boilers, cube, energy, generator, generators, give, induction, key, kind, offset, read_energy, tank, tanks, transmitter, write_int, ENERGY};
+use transmitter::{Cell, Kind, Tier};
 
 /// The conductor's heat in Kelvin times its capacity (1), a `Tag::Double`.
 const HEAT: &str = generators::HEAT;
+/// The six side modes (`ConnectionType` ordinals), as the transporters save theirs.
+const MODES: &str = "mekanism_modes";
+
+/// An acceptor reached through `give` (a Mekanism block) or through the capability (any other).
+const TAG_MEKANISM: u8 = 0;
+const TAG_CAPABILITY: u8 = 1;
+
+/// Server ticks, for the network's once-per-tick saturation mark.
+static TICK: AtomicU64 = AtomicU64::new(0);
+/// Whether any network was ever formed (skips the work for every block change before).
+static ANY: AtomicBool = AtomicBool::new(false);
+static REGISTRY: Mutex<Option<Registry>> = Mutex::new(None);
+static QUEUE: Mutex<Vec<Event>> = Mutex::new(Vec::new());
+
+/// The networks per dimension and kind (cables, pipes, tubes).
+type Registry = HashMap<(String, Kind), Networks>;
+
+/// A change the networks must hear of. Block and chunk events reach the networks of every
+/// dimension: `block_changed` names its dimension through `LevelDimension`, the tick through
+/// `host.dimension()`, and no source here shows that both spell it alike. A network of another
+/// dimension at the same coordinates is only searched again, which loses nothing.
+enum Event {
+    Replaced([i32; 3]),
+    ChunkLoaded([i32; 2]),
+    ChunkUnloaded([i32; 2]),
+    LevelUnloaded(String),
+}
+
+fn apply(registry: &mut Registry, event: Event) {
+    match event {
+        Event::Replaced(pos) => registry.values_mut().for_each(|nets| nets.block_replaced(pos)),
+        Event::ChunkLoaded(chunk) => registry.values_mut().for_each(|nets| nets.chunk_loaded(chunk)),
+        Event::ChunkUnloaded(chunk) => registry.values_mut().for_each(|nets| nets.chunk_unloaded(chunk)),
+        Event::LevelUnloaded(dim) => registry.retain(|(d, _), _| *d != dim),
+    }
+}
+
+fn drain(registry: &mut Registry) {
+    let queued = std::mem::take(&mut *QUEUE.lock().unwrap_or_else(|p| p.into_inner()));
+    for event in queued {
+        apply(registry, event);
+    }
+}
+
+/// Applies `event` now, or queues it while a network tick holds the registry.
+fn post(event: Event) {
+    if !ANY.load(Ordering::Relaxed) {
+        return;
+    }
+    let mut guard = match REGISTRY.try_lock() {
+        Ok(guard) => guard,
+        Err(TryLockError::Poisoned(p)) => p.into_inner(),
+        Err(TryLockError::WouldBlock) => {
+            QUEUE.lock().unwrap_or_else(|p| p.into_inner()).push(event);
+            return;
+        }
+    };
+    let registry = guard.get_or_insert_with(HashMap::new);
+    drain(registry);
+    apply(registry, event);
+}
+
+/// Runs `f` on the networks of `kind` in `dimension`, after the queued events.
+fn with_networks<R>(dimension: &str, kind: Kind, f: impl FnOnce(&mut Networks) -> R) -> R {
+    ANY.store(true, Ordering::Relaxed);
+    let mut guard = REGISTRY.lock().unwrap_or_else(|p| p.into_inner());
+    let registry = guard.get_or_insert_with(HashMap::new);
+    drain(registry);
+    f(registry.entry((dimension.to_owned(), kind)).or_default())
+}
+
+/// Counts server ticks (`lib.rs` `server_tick`).
+pub(super) fn server_tick() {
+    TICK.fetch_add(1, Ordering::Relaxed);
+}
+
+/// A block changed (`lib.rs` `block_changed`). Only a change to another block matters: a state
+/// change of the same block (an arm, a machine turning on) changes no network.
+pub(super) fn block_changed(pos: [i32; 3], replaced: bool) {
+    if replaced {
+        post(Event::Replaced(pos));
+    }
+}
+
+pub(super) fn chunk_loaded(chunk: [i32; 2]) {
+    post(Event::ChunkLoaded(chunk));
+}
+
+/// The chunk was saved before this: its transmitters' shares stay in it.
+pub(super) fn chunk_unloaded(chunk: [i32; 2]) {
+    post(Event::ChunkUnloaded(chunk));
+}
+
+pub(super) fn level_unloaded(dimension: &str) {
+    post(Event::LevelUnloaded(dimension.to_owned()));
+}
 
 fn direction(dir: usize) -> Direction {
     Direction::ALL[dir]
 }
 
+fn read_modes(nbt: &Compound) -> [Connection; 6] {
+    match nbt.get(&key(nbt, MODES)) {
+        Some(Tag::ByteArray(b)) => network::modes_from_bytes(b),
+        _ => [Connection::Normal; 6],
+    }
+}
+
+fn write_modes(nbt: &mut Compound, modes: &[Connection; 6]) {
+    let k = key(nbt, MODES);
+    let tag = Tag::ByteArray(network::modes_to_bytes(modes));
+    if nbt.get(&k) != Some(&tag) {
+        nbt.insert(k, tag);
+    }
+}
+
+/// Whether the transmitter saved as `nbt` takes what its neighbour pushes through side `dir`
+/// (`ConnectionType.canAccept`: Normal and Pull). `give` asks it for cables.
+pub(super) fn accepts_from(nbt: &Compound, dir: usize) -> bool {
+    network::accepts(read_modes(nbt)[dir])
+}
+
 /// One tank of the tier's capacity, reached from every side; neighbours may
-/// fill it but not empty it (a pipe moves its own contents).
+/// fill it but not empty it (the network moves its contents).
 pub(super) fn fluids(t: &Tier) -> ModFluidTanks {
     compat::fluid_tanks(vec![t.capacity], std::array::from_fn(|_| vec![0]), vec![0], Vec::new())
 }
 
 /// A cable's buffer: its tier's capacity, any amount in on every side, nothing
-/// out through the capability (the cable pushes by itself).
+/// out through the capability (the network sends by itself).
 pub(super) fn energy_buffer(t: &Tier) -> Option<ModEnergyBuffer> {
     (t.kind == Kind::Cable).then(|| ModEnergyBuffer {
         capacity: t.capacity,
@@ -50,18 +192,53 @@ pub(super) fn energy_buffer(t: &Tier) -> Option<ModEnergyBuffer> {
     })
 }
 
-/// Whether the neighbour at `dir` gets an arm: another transmitter of the
-/// kind, a block with a tank (pipes and tubes) or a Heat Generator (conductors).
-fn connects(host: &mut dyn ServerHost, pos: [i32; 3], dir: usize, t: &Tier) -> bool {
+/// A transmitter's share and modes as saved in `nbt`. A share over the tier's capacity (an old
+/// save of another tier) is cut to it.
+fn node_of(t: &Tier, nbt: &Compound) -> Node {
+    let capacity = t.capacity as i64;
+    let (amount, fluid) = match t.kind {
+        Kind::Cable => (read_energy(nbt, ENERGY) as i64, None),
+        _ => {
+            let (fluid, amount) = tanks::read_fluid(nbt);
+            (amount as i64, fluid)
+        }
+    };
+    let amount = amount.clamp(0, capacity);
+    Node { capacity, amount, fluid: fluid.filter(|_| amount > 0), modes: read_modes(nbt) }
+}
+
+fn write_share(t: &Tier, nbt: &mut Compound, node: &Node) {
+    let amount = node.amount.clamp(0, t.capacity as i64) as i32;
+    match t.kind {
+        Kind::Cable => write_int(nbt, ENERGY, amount),
+        _ => tanks::write_fluid(nbt, node.fluid.as_deref(), amount),
+    }
+}
+
+/// Whether the neighbour at `dir` gets an arm: a transmitter of the kind
+/// whose facing side is not None, an acceptor (a block with energy or tanks of
+/// the family), or a Heat Generator or Boiler (conductors). Never through a None side.
+fn connects(host: &mut dyn ServerHost, pos: [i32; 3], dir: usize, t: &Tier, modes: &[Connection; 6]) -> bool {
+    if modes[dir] == Connection::None {
+        return false;
+    }
     let np = offset(pos, dir);
     let block = host.block(np);
     if t.joins(&block) {
-        return true;
+        return host.mod_block_entity(np).is_none_or(|m| read_modes(&m.nbt)[cube::opposite(dir)] != Connection::None);
+    }
+    if transmitter::tier_of(&block).is_some() {
+        return false;
     }
     match t.kind {
         Kind::Conductor => block == generator::HEAT || boiler::DEF.is_member(&block),
-        // Cubes, machines and pumps: what `energy::acceptor` knows; and Induction Ports.
-        Kind::Cable => block == induction::PORT || energy::acceptor(&block, &[0; 3]).is_some(),
+        // Cubes, machines and pumps (what `energy::acceptor` knows), Induction Ports, and other
+        // mods' blocks with energy.
+        Kind::Cable => {
+            block == induction::PORT
+                || energy::acceptor(&block, &[0; 3]).is_some()
+                || (kind(&block).is_none() && host.has_energy(np, direction(cube::opposite(dir))))
+        }
         Kind::Pipe | Kind::Tube => {
             let dimension = host.dimension();
             // A tank of the other family (a fluid tank next to a tube) gets no arm.
@@ -74,79 +251,184 @@ fn connects(host: &mut dyn ServerHost, pos: [i32; 3], dir: usize, t: &Tier) -> b
 }
 
 /// Sets each arm's block state, only where it changed.
-fn show_arms(host: &mut dyn ServerHost, pos: [i32; 3], t: &Tier) {
+fn show_arms(host: &mut dyn ServerHost, pos: [i32; 3], t: &Tier, modes: &[Connection; 6]) {
     for dir in 0..6 {
-        let want = if connects(host, pos, dir, t) { "true" } else { "false" };
+        let want = if connects(host, pos, dir, t, modes) { "true" } else { "false" };
         if host.block_property(pos, cube::DIR_NAMES[dir]).as_deref() != Some(want) {
             host.set_block_property_at(pos, cube::DIR_NAMES[dir], want);
         }
     }
 }
 
-/// One tick of any of the three kinds.
+/// One tick of any of the four kinds.
 pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, t: &Tier) {
-    show_arms(host, event.pos, t);
     match t.kind {
-        Kind::Conductor => heat_tick(host, event, t),
-        Kind::Cable => energy_tick(host, event, t),
-        Kind::Pipe | Kind::Tube => push_tick(host, event, t),
+        Kind::Conductor => {
+            show_arms(host, event.pos, t, &read_modes(&event.entity.nbt));
+            heat_tick(host, event, t);
+        }
+        Kind::Cable | Kind::Pipe | Kind::Tube => network_tick(host, event, t),
     }
 }
 
-/// Offers the buffer to the emptier neighbours (`transmitter::push_plan`).
-fn push_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, t: &Tier) {
-    let pos = event.pos;
-    let (fluid, amount) = tanks::read_fluid(&event.entity.nbt);
-    let Some(id) = fluid.filter(|_| amount > 0) else { return };
-    let dimension = host.dimension().to_owned();
-    let mut neighbours = Vec::new();
-    for dir in 0..6 {
-        let Some(tanks) = host.fluid_tanks(&dimension, offset(pos, dir), direction(cube::opposite(dir))) else {
-            continue;
+/// The world as one network kind sees it, through the host.
+struct HostWorld<'a> {
+    host: &'a mut dyn ServerHost,
+    tier: Tier,
+}
+
+impl HostWorld<'_> {
+    fn same_kind(&self, block: &str) -> Option<&'static Tier> {
+        transmitter::tier_of(block).filter(|o| o.kind == self.tier.kind)
+    }
+}
+
+impl network::World for HostWorld<'_> {
+    fn node(&mut self, pos: [i32; 3]) -> Option<Node> {
+        let t = self.same_kind(&self.host.block(pos))?;
+        let entity = self.host.mod_block_entity(pos)?;
+        Some(node_of(t, &entity.nbt))
+    }
+
+    fn acceptor(&mut self, member: [i32; 3], dir: usize) -> Option<u8> {
+        let np = offset(member, dir);
+        let face = direction(cube::opposite(dir));
+        let block = self.host.block(np);
+        // No transmitter is an acceptor: one of this kind across a None side is still a transmitter.
+        if transmitter::tier_of(&block).is_some() {
+            return None;
+        }
+        match self.tier.kind {
+            Kind::Cable => {
+                if kind(&block).is_some() {
+                    let m = self.host.mod_block_entity(np)?;
+                    acceptor(&m.id, &m.nbt).map(|_| TAG_MEKANISM)
+                } else {
+                    self.host.has_energy(np, face).then_some(TAG_CAPABILITY)
+                }
+            }
+            _ => {
+                // A tank of the other family takes nothing; a Mekanism tank above ejects down into the
+                // pipe, so sending it back up would loop.
+                if let Some(b) = tank::tier_of(&block) {
+                    if Some(b.family) != self.tier.family() || dir == cube::UP {
+                        return None;
+                    }
+                }
+                let dimension = self.host.dimension();
+                self.host.fluid_tanks(dimension, np, face).filter(|tanks| !tanks.is_empty()).map(|_| TAG_CAPABILITY)
+            }
+        }
+    }
+
+    fn emit(&mut self, target: Target, fluid: Option<&str>, amount: i64) -> i64 {
+        let amount = amount.clamp(0, i32::MAX as i64) as i32;
+        let np = offset(target.member, target.dir);
+        let face = direction(cube::opposite(target.dir));
+        let took = match (self.tier.kind, fluid) {
+            (Kind::Cable, _) if target.tag == TAG_MEKANISM => give(self.host, target.member, target.dir, amount, amount),
+            (Kind::Cable, _) => self.host.energy_insert(np, face, amount),
+            (_, Some(fluid)) => amount - self.host.fluid_insert(np, face, fluid, amount),
+            (_, None) => 0,
         };
-        // Only the tanks that could take this fluid count.
-        let (mut held, mut capacity) = (0, 0);
-        for tank in tanks.iter().filter(|tk| tk.fluid.as_deref().is_none_or(|f| f == id)) {
-            held += tank.amount;
-            capacity += tank.capacity;
+        took.clamp(0, amount) as i64
+    }
+
+    fn pull(&mut self, member: [i32; 3], dir: usize, fluid: Option<&str>, max: i64) -> (Option<String>, i64) {
+        let max = max.clamp(0, i32::MAX as i64) as i32;
+        let np = offset(member, dir);
+        let face = direction(cube::opposite(dir));
+        if transmitter::tier_of(&self.host.block(np)).is_some() {
+            return (None, 0);
         }
-        if capacity > 0 {
-            neighbours.push(Neighbour { dir, amount: held, capacity, sink: !t.joins(&host.block(offset(pos, dir))) && dir != cube::UP });
+        if self.tier.kind == Kind::Cable {
+            return (None, self.host.energy_extract(np, face, max).clamp(0, max) as i64);
+        }
+        let Some(family) = self.tier.family() else { return (None, 0) };
+        let dimension = self.host.dimension();
+        let Some(tanks) = self.host.fluid_tanks(dimension, np, face) else { return (None, 0) };
+        // The first tank holding something this family may carry (and the network's fluid, if any).
+        let Some((id, amount)) = tanks.iter().find_map(|tk| {
+            let id = tk.fluid.as_deref().filter(|_| tk.amount > 0)?;
+            (tank::accepts(family, id) && fluid.is_none_or(|f| f == id)).then(|| (id.to_owned(), tk.amount.min(max)))
+        }) else {
+            return (None, 0);
+        };
+        match self.host.fluid_extract_exact(np, face, amount, &|f| f == id) {
+            Some(_) => (Some(id), amount as i64),
+            None => (None, 0),
         }
     }
-    let mut left = amount;
-    for (dir, offer) in transmitter::push_plan(amount, t.capacity, t.rate, &neighbours) {
-        let refused = host.fluid_insert(offset(pos, dir), direction(cube::opposite(dir)), &id, offer);
-        left -= (offer - refused).clamp(0, offer);
+
+    fn spill(&mut self, to: [i32; 3], fluid: Option<&str>, amount: i64) -> i64 {
+        let kind = self.tier.kind;
+        let mut took = 0i64;
+        self.host.change_mod_block_entity(to, &mut |m| {
+            let Some(t) = transmitter::tier_of(&m.id).filter(|o| o.kind == kind) else { return };
+            let mut node = node_of(t, &m.nbt);
+            if node.amount > 0 && node.fluid.as_deref() != fluid {
+                return;
+            }
+            took = amount.min(node.capacity - node.amount).max(0);
+            if took > 0 {
+                node.amount += took;
+                node.fluid = fluid.map(str::to_owned);
+                write_share(t, &mut m.nbt, &node);
+            }
+        });
+        took
     }
-    tanks::write_fluid(&mut event.entity.nbt, Some(&id), left);
 }
 
-/// Pushes the cable's energy out: first to end points, then levelling into
-/// neighbouring cables. Neighbours are read as they are now and given to
-/// through `give`, which answers what they really took; only that leaves.
-fn energy_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, t: &Tier) {
+/// One member's tick (`network::Networks::tick_member`): its share comes from and goes back to its
+/// own saved data.
+fn network_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, t: &Tier) {
     let pos = event.pos;
-    let stored = read_energy(&event.entity.nbt, ENERGY).clamp(0, t.capacity);
-    // Saved amounts outside the buffer (a lower tier's capacity) are clamped once.
-    write_int(&mut event.entity.nbt, ENERGY, stored);
-    if stored <= 0 {
-        return;
-    }
-    let mut ports = Vec::new();
-    for dir in 0..6 {
-        let Some(other) = host.mod_block_entity(offset(pos, dir)) else { continue };
-        let amount = read_energy(&other.nbt, ENERGY);
-        if let Some(o) = transmitter::tier_of(&other.id).filter(|o| o.kind == Kind::Cable) {
-            ports.push(Port { dir, link: Link::Cable, amount, capacity: o.capacity });
-        } else if let Some(a) = acceptor(&other.id, &other.nbt) {
-            ports.push(Port { dir, link: Link::Sink, amount, capacity: a.capacity });
-        }
-    }
-    let moved = transmitter::distribute(stored, t.capacity, t.rate, &ports, &mut |dir, budget| {
-        give(host, pos, dir, budget, budget)
+    let dimension = host.dimension();
+    let node = node_of(t, &event.entity.nbt);
+    let modes = node.modes;
+    let pull = if t.kind == Kind::Cable { i64::MAX } else { t.rate as i64 };
+    let mut own = Own { pos, node, pull };
+    let now = TICK.load(Ordering::Relaxed);
+    let arms = with_networks(dimension, t.kind, |nets| {
+        let mut world = HostWorld { host: &mut *host, tier: *t };
+        nets.tick_member(now, &mut own, &mut world)
     });
-    write_int(&mut event.entity.nbt, ENERGY, stored - moved);
+    write_share(t, &mut event.entity.nbt, &own.node);
+    if arms {
+        show_arms(host, pos, t, &modes);
+    }
+}
+
+/// The Configurator in a Configurate mode on a transmitter (`TileEntityTransmitter.onSneakRightClick`
+/// with the clicked face as the side looked at): sneaking cycles that side's mode (Normal, Push,
+/// Pull, None); without sneaking it shows it. `None` when the block is no transmitter.
+pub(super) fn configure(host: &mut dyn ServerHost, pos: [i32; 3], dir: usize, sneaking: bool) -> Option<bool> {
+    let t = transmitter::tier_of(&host.block(pos))?;
+    let mut modes = [Connection::Normal; 6];
+    host.change_mod_block_entity(pos, &mut |e| {
+        modes = read_modes(&e.nbt);
+        if sneaking {
+            modes[dir] = modes[dir].next();
+            write_modes(&mut e.nbt, &modes);
+        }
+    });
+    if sneaking {
+        // The network is searched again; this block and its neighbours redraw their arms.
+        post(Event::Replaced(pos));
+        show_arms(host, pos, t, &modes);
+    }
+    // `MekanismLang.CONNECTION_TYPE` and the `ConnectionType` names.
+    let name = match modes[dir] {
+        Connection::Normal => "Normal",
+        Connection::Push => "Push",
+        Connection::Pull => "Pull",
+        Connection::None => "None",
+    };
+    if let Some(player) = host.acting_player() {
+        host.action_bar(player.uuid, Text::literal(format!("Connection type: {name}")));
+    }
+    Some(true)
 }
 
 fn write_heat(nbt: &mut mod_api::Compound, heat: f64) {
@@ -159,12 +441,17 @@ fn write_heat(nbt: &mut mod_api::Compound, heat: f64) {
 
 /// `ITileHeatHandler.simulate` for one conductor: heat to each warmer-than-the-
 /// neighbour side (conductors and Heat Generators; a generator that is warmer
-/// than the conductor warms it too), then the loss to the air.
+/// than the conductor warms it too), then the loss to the air. A None side, or
+/// a conductor whose facing side is None, trades nothing.
 fn heat_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, t: &Tier) {
     let pos = event.pos;
+    let modes = read_modes(&event.entity.nbt);
     let ambient = generator::ambient_temp(generator::climate(host.biome(pos).as_deref()).0 as f64);
     let mut cell = Cell::conductor(t, generators::read_double(&event.entity.nbt, HEAT), ambient);
     for dir in 0..6 {
+        if modes[dir] == Connection::None {
+            continue;
+        }
         // A formed Thermoelectric Boiler: its heat lives in the master, not the touched casing.
         if let Some(master) = boilers::heat_master(host, offset(pos, dir)) {
             host.change_mod_block_entity(master, &mut |m| boilers::conduct(&mut m.nbt, &mut cell));
@@ -172,6 +459,9 @@ fn heat_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, t: &Ti
         }
         host.change_mod_block_entity(offset(pos, dir), &mut |m| {
             if let Some(other) = transmitter::tier_of(&m.id).filter(|o| o.kind == Kind::Conductor) {
+                if read_modes(&m.nbt)[cube::opposite(dir)] == Connection::None {
+                    return;
+                }
                 let mut sink = Cell::conductor(other, generators::read_double(&m.nbt, HEAT), ambient);
                 if cell.conduct_into(&mut sink) > 0.0 {
                     write_heat(&mut m.nbt, sink.heat);

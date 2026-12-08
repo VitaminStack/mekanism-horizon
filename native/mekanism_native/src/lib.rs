@@ -101,6 +101,7 @@ mod tank;
 mod tanks;
 mod teleporter;
 mod teleporters;
+mod network;
 mod transmitter;
 mod transmitters;
 mod upgrade;
@@ -529,6 +530,10 @@ fn give(host: &mut dyn ServerHost, pos: [i32; 3], dir: usize, budget: i32, store
                 return;
             }
         } else if !sideconfigs::takes_energy(&m.id, &m.nbt, cube::relative(cube::opposite(dir), their_facing)) {
+            return;
+        }
+        // A cable takes nothing through a Push or None side (`transmitters::accepts_from`).
+        if transmitter::tier_of(&m.id).is_some() && !transmitters::accepts_from(&m.nbt, cube::opposite(dir)) {
             return;
         }
         let theirs = read_energy(&m.nbt, ENERGY);
@@ -1470,6 +1475,7 @@ impl Hooks for MekanismMod {
 
     fn level_unload(&self, _host: &mut dyn ServerHost, event: &mut mod_api::LevelUnloadEvent<'_>) {
         sideconfigs::level_unloaded(event.dimension);
+        transmitters::level_unloaded(event.dimension);
     }
 
     /// The server built its data tables (world open, `/reload`): recipe tables read them again.
@@ -1482,6 +1488,12 @@ impl Hooks for MekanismMod {
     /// Quantum Entangloporters in the chunk give their window back before it is saved.
     fn chunk_unload(&self, host: &mut dyn ServerHost, event: &mut ChunkUnloadEvent<'_>) {
         entangloporter::unloaded(host, event.dimension, event.chunk);
+        transmitters::chunk_unloaded(event.chunk);
+    }
+
+    /// Transmitter networks next to a loaded chunk look for their acceptors again (`transmitters.rs`).
+    fn chunk_load(&self, _host: &mut dyn ServerHost, event: &mut mod_api::ChunkLoadEvent<'_>) {
+        transmitters::chunk_loaded(event.chunk);
     }
 
     /// Frequencies are saved with the chunks, never between saves (see `teleporters`).
@@ -1504,6 +1516,7 @@ impl Hooks for MekanismMod {
     fn server_tick(&self, host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
         if matches!(event.phase, mod_api::ServerTickPhase::ServerTickStart { world_running: true }) {
             radiations::server_tick(host);
+            transmitters::server_tick();
             NATIVE.gear.server_tick(host);
             obsidian_tnt::server_tick();
         }
@@ -1514,6 +1527,7 @@ impl Hooks for MekanismMod {
     /// A machine's in-memory side config state goes with its block (any block, checked first).
     fn block_changed(&self, level: &dyn LevelHost, event: &mut mod_api::BlockChangedEvent) {
         sideconfigs::block_changed([event.pos.x, event.pos.y, event.pos.z], event.old.block() != event.new.block());
+        transmitters::block_changed([event.pos.x, event.pos.y, event.pos.z], event.old.block() != event.new.block());
         let Some(old) = level.state_block(event.old).filter(|b| b.starts_with("mekanism")) else { return };
         if level.state_block(event.new) == Some(old) {
             return;

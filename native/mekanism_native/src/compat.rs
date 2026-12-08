@@ -505,6 +505,37 @@ pub trait ServerExt {
         (n > 0).then(|| (res.fluid().key().map(|k| k.id(&*host)).unwrap_or_default(), n as i32))
     }
 
+    /// Whether the block at `pos` answers `ENERGY` (any mod's, or the game's buffer of a mod block)
+    /// as `face` sees it (Wave 5 networks: other mods' blocks).
+    fn has_energy(&mut self, pos: [i32; 3], face: Direction) -> bool {
+        let host = self.s();
+        level_in_place(&*host).is_some_and(|level| level.capability(host, &mod_api::ENERGY, pos, Some(face)).is_some())
+    }
+    /// Put up to `amount` energy into the block at `pos` through `face`; what went in.
+    fn energy_insert(&mut self, pos: [i32; 3], face: Direction, amount: i32) -> i32 {
+        if amount <= 0 {
+            return 0;
+        }
+        let host = self.s();
+        let Some(level) = level_in_place(&*host) else { return 0 };
+        let Some(cap) = level.capability(host, &mod_api::ENERGY, pos, Some(face)) else { return 0 };
+        let want = amount as u32;
+        let went = host.transaction(|h, tx| Ok::<u32, ()>(cap.insert(h, tx, want))).unwrap_or(0);
+        went.min(want) as i32
+    }
+    /// Take up to `amount` energy out of the block at `pos` through `face`; what came out.
+    fn energy_extract(&mut self, pos: [i32; 3], face: Direction, amount: i32) -> i32 {
+        if amount <= 0 {
+            return 0;
+        }
+        let host = self.s();
+        let Some(level) = level_in_place(&*host) else { return 0 };
+        let Some(cap) = level.capability(host, &mod_api::ENERGY, pos, Some(face)) else { return 0 };
+        let want = amount as u32;
+        let came = host.transaction(|h, tx| Ok::<u32, ()>(cap.extract(h, tx, want))).unwrap_or(0);
+        came.min(want) as i32
+    }
+
     /// Give the acting player up to `count` of plain `item` where it fits; nothing is dropped.
     fn give_items(&mut self, item: &str, count: u32) -> u32 {
         let host = self.s();

@@ -353,7 +353,11 @@ pub fn use_on(host: &mut dyn ServerHost, pos: [i32; 3], face: [i32; 3]) -> bool 
     let Some(dir) = cube::OFFSETS.iter().position(|o| *o == face) else { return false };
     let sneaking = host.sneaking();
     match mode_of(&stack) {
-        ConfiguratorMode::Configurate(t) => configurate(host, pos, dir, t, sneaking),
+        // Transmitters: the clicked side's connection mode (`transmitters::configure`).
+        ConfiguratorMode::Configurate(t) => match crate::transmitters::configure(host, pos, dir, sneaking) {
+            Some(acted) => acted,
+            None => configurate(host, pos, dir, t, sneaking),
+        },
         ConfiguratorMode::Empty => empty(host, pos, dir),
         // Sneaking turns the front away from the clicked face.
         ConfiguratorMode::Rotate => {
