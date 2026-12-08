@@ -10,7 +10,7 @@ Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon `8a268c6` (2026-12-07; unti
 Built, compiles at `8a268c6`, not tested in game; structures, deviations and in-game checklist in `docs/sessions/w4-turbine-fission.md`.
 - Industrial Turbine (`turbines.rs`): forms through the multiblock framework; Turbine Valve takes steam and gives energy, Turbine Vent pushes condensed water; Turbine Blades go into rotors by right click (block state `blades`, dropped with the rotor); screen with flow, energy, production and the dump mode button; state kept in NBT and across re-forming.
 - Fission Reactor (`fissions.rs`): forms with fuel assembly columns and control rods; ports by mode (input, output waste, output coolant); logic adapter (activation by redstone, redstone out for temperature/waste/damage/depleted); screen with Activate, SCRAM and burn rate steps; meltdown with explosions and radiation, hot-zone dose, radiation from overflowing waste.
-- Fuel chain: new item Yellow Cake Uranium with upstream's recipes (Enrichment Chamber from uranium, Chemical Oxidizer to uranium oxide); ore to fissile fuel is now complete.
+- Fuel chain: new item Yellow Cake Uranium with upstream's recipes (Enrichment Chamber from uranium ingots, Chemical Oxidizer to uranium oxide); ore to fissile fuel is now complete.
 - `radiations.rs`: `radiate` and `irradiate_players_in` for multiblocks.
 
 ### Horizon pin 8a268c6 (M00)

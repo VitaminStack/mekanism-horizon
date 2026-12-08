@@ -164,6 +164,9 @@ fn link(nbt: &mut Compound, def: &Def, s: &Structure, master: Pos, here: Pos, me
                 nbt.insert(k.clone(), v.clone());
             }
         }
+        if def.ty == Type::Fission {
+            fissions::formed(nbt);
+        }
         validated(nbt, def, s, totals);
     } else {
         remove(nbt, MIN);
@@ -240,6 +243,9 @@ pub(super) fn placed(host: &mut dyn ServerHost, pos: Pos, block: &str) {
 /// any, or a dissolved master's cache) go to a neighbouring member, which carries them
 /// to the next structure formed there.
 pub(super) fn broken(host: &mut dyn ServerHost, pos: Pos, block: &str) {
+    if block == fission::LOGIC_ADAPTER {
+        fissions::forget(pos);
+    }
     let Some(def) = find(block) else { return };
     let Some(entity) = host.mod_block_entity(pos) else { return };
     let (stored, nbt) = match def.ty {

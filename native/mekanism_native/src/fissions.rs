@@ -236,6 +236,19 @@ pub(super) fn clear(nbt: &mut Compound) {
     }
 }
 
+/// A newly formed master: a meltdown left in its NBT from an earlier structure does not go on.
+pub(super) fn formed(nbt: &mut Compound) {
+    for name in [MD_TICKS, MD_MAGNITUDE, MD_HAPPENED] {
+        let k = key(nbt, name);
+        nbt.remove(&k);
+    }
+}
+
+/// A logic adapter was broken: it emits no more.
+pub(super) fn forget(pos: Pos) {
+    EMITTING.lock().unwrap_or_else(|e| e.into_inner()).remove(&pos);
+}
+
 /// `FissionReactorValidator.postcheck`, reading the interior's blocks through `host`.
 pub(super) fn layout(host: &dyn Host, s: &Structure) -> Result<Layout, &'static str> {
     f::layout(s, &|p| host.block(p))

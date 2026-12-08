@@ -43,7 +43,7 @@ All values are the ones in `turbine.rs`/`fission.rs` with their upstream paths (
 - Hot zone (`FissionReactorMultiblockData.radiateEntities`): once a second on average while burning, players inside the bounds get `lastBurnRate + wasteRadioactivity/3600` Sv, reduced by their shielding.
 - Logic adapter (`TileEntityFissionReactorLogicAdapter`): default mode Disabled; Activation turns the reactor on/off on a change of the redstone input; the other modes emit 15 when their condition holds.
 - Merging caches (`FissionReactorCache.merge`, `TurbineCache.merge`): tanks and energy add up, the highest damage and rate limit win, `active`/`forceDisable` are kept if any had them; the turbine keeps the last dump mode.
-- Fuel chain (`src/datagen/generated/mekanism/data/mekanism/recipe/processing/uranium/`): uranium ore/raw/dust to Yellow Cake Uranium (Enrichment Chamber), yellow cake to uranium oxide (Chemical Oxidizer); hydrofluoric acid + uranium oxide to uranium hexafluoride (Chemical Infuser), hexafluoride to fissile fuel (Isotopic Centrifuge). Already present: hydrofluoric acid, sulfuric acid, uranium hexafluoride, fissile fuel, rotary recipes, plutonium/polonium (Solar Neutron Activator, `lategame/`).
+- Fuel chain (`src/datagen/generated/mekanism/data/mekanism/recipe/processing/uranium/`): a uranium ingot (`#c:ingots/uranium`) to 2 Yellow Cake Uranium (Enrichment Chamber), yellow cake to uranium oxide (Chemical Oxidizer); hydrofluoric acid + uranium oxide to uranium hexafluoride (Chemical Infuser), hexafluoride to fissile fuel (Isotopic Centrifuge). Already present: hydrofluoric acid, sulfuric acid, uranium hexafluoride, fissile fuel, rotary recipes, plutonium/polonium (Solar Neutron Activator, `lategame/`).
 
 ## Deviations and gaps (own adaptations)
 
@@ -60,11 +60,11 @@ All values are the ones in `turbine.rs`/`fission.rs` with their upstream paths (
 - **Blades** are the rotor's block state `blades` (0..2), with no rotor block entity. They are not drawn on the rotor and do not spin. A blade taken out with a full inventory is not dropped (`give_items` returns it). Blades on a running turbine count from the next re-validation (every 20 ticks).
 - **Meltdown.**
   - Explosions are primed TNT with `explosion_power` 8 and fuse 0 (Horizon has no explosion call), so they make no fire.
-  - The meltdown lives in the master's NBT. It stops if the master is gone; upstream keeps it in world data.
+  - The meltdown lives in the master's NBT. It stops when the structure unforms (at the latest 20 ticks after the first explosion breaks the shell), so expect about 1 to 3 explosions instead of upstream's 10 or so; upstream keeps it in world data for the full 100 ticks. A re-formed reactor starts without it.
   - `meltdownHappened` runs on the first explosion, not when an explosion destroys a reactor block.
   - Radiation is released at the centre of the bounds.
-- **Hot zone** is the whole structure bounds. Upstream uses the interior shrunk by one.
-- **Logic adapter** emits on all six sides. Upstream emits only toward the outside. It has no comparator output, and the activation status is shown only in its screen.
+- **Hot zone** is the whole structure bounds and doses players only. Upstream uses the interior shrunk by one and doses all living entities.
+- **Logic adapter** emits on all six sides. Upstream emits only toward the outside. It has no comparator output, and the activation status is shown only in its screen. The native mod has no `is_signal_source` hook (as for the QIO Redstone Adapter), so redstone dust may not visibly connect to it; a lamp or a block beside it reads the signal.
 - **Not ported:**
   - computer methods;
   - heat exchange with neighbours (thermodynamic conductors next to a casing);
@@ -119,13 +119,13 @@ Build: `scripts/Build-Native.ps1` (native + content package `mekanism`), then st
    - Activation mode: a lever turns the reactor on/off;
    - Temperature/Damaged/Depleted/Critical Waste modes: a redstone lamp lights when the condition holds.
 7. Hot zone, in survival: stand inside the bounds while it burns (leave a gap in the roof). The Geiger counter/Dosimeter dose rises.
-8. Meltdown, in a throwaway world: no coolant, rate at max, activate. Damage climbs past 100 %, then explosions within 5 s at random blocks of the reactor, and radiation around it. Then damage is 75 % and the reactor is off.
+8. Meltdown, in a throwaway world: no coolant, rate at max, activate. Damage climbs past 100 %, then one or more explosions within 5 s at random blocks of the reactor, and radiation around it. Then damage is 75 % and the reactor is off. Rebuild it: no new explosions.
 9. Waste overflow: fill the waste tank (no Output Waste port), keep burning. Radiation is released at the centre.
 10. Break and re-place a casing: contents, damage and rate limit are kept. Restart the world: all of these are kept.
 
 ### Fuel chain
 
-- Enrichment Chamber: uranium ore/raw/dust to Yellow Cake Uranium.
+- Enrichment Chamber: uranium ingot to 2 Yellow Cake Uranium.
 - Chemical Oxidizer: yellow cake to 250 mB uranium oxide.
 - Chemical Infuser: hydrofluoric acid + uranium oxide to uranium hexafluoride.
 - Isotopic Centrifuge: hexafluoride to fissile fuel.
