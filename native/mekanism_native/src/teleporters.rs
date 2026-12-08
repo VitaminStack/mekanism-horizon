@@ -447,8 +447,12 @@ pub(super) fn player_tick(host: &mut dyn ServerHost, player: PlayerRef) {
 
 type Edit = Box<dyn FnOnce(&dyn Host, &mut ItemStack) + Send>;
 
-/// Changes of a player's main-hand stack that could not be written at once (`edit_held`), applied
-/// in their next `inventory_tick` (as `items.rs`).
+/// Changes of a player's main-hand stack, applied in their next `inventory_tick`: the use hooks
+/// give the stack by reference and `carried_stack` works only there (as `items.rs`).
+/// TODO(pin-move): `ItemPlace::PlayerHand` / `PlayerRef::set_inventory_slot` can now write the hand
+/// directly from `use_portable`, without this queue. Not done (w4-bow-tnt-hooks): with the teleporter
+/// in the off hand a direct write would rebuild the main-hand stack (`edit_data` keeps only
+/// `custom_data`); it needs the used hand from `UseItemEvent.hand` first.
 static PENDING: Mutex<BTreeMap<u128, Vec<Edit>>> = Mutex::new(BTreeMap::new());
 
 /// SNBT of the tags an item keeps in `custom_data`; any other kind is left out.
@@ -480,20 +484,8 @@ fn edit_data(host: &dyn Host, stack: &mut ItemStack, change: impl FnOnce(&mut Co
     }
 }
 
-/// Change the main-hand stack: at once through `ItemPlace::PlayerHand` (`items::rewrite_hand`),
-/// else (an empty hand, the player gone to another level by the teleport, earlier changes still
-/// waiting) at the hand's next `inventory_tick`.
-fn edit_held(host: &mut dyn ServerHost, change: impl Fn(&dyn Host, &mut ItemStack) + Send + 'static) {
+fn edit_held(host: &mut dyn ServerHost, change: impl FnOnce(&dyn Host, &mut ItemStack) + Send + 'static) {
     let Some(player) = host.acting_player() else { return };
-    let waiting = PENDING.lock().unwrap_or_else(|e| e.into_inner()).get(&player.uuid).is_some_and(|q| !q.is_empty());
-    if !waiting {
-        if let Some(mut next) = host.held_stack(player.uuid) {
-            change(&*host, &mut next);
-            if super::items::rewrite_hand(host, player.uuid, |s| *s = next) {
-                return;
-            }
-        }
-    }
     PENDING.lock().unwrap_or_else(|e| e.into_inner()).entry(player.uuid).or_default().push(Box::new(change));
 }
 

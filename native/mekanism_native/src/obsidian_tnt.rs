@@ -117,11 +117,12 @@ pub fn server_tick() {
 }
 
 /// Whether an entity at `at` stands where TNT primed from the block at `pos` starts: its bottom
-/// centre, or a little above after a tick of its first hop (0.2 blocks up).
+/// centre, or a little above after a tick of its first hop (0.2 blocks up). Below the next block's
+/// bottom, so TNT primed from the block above is not taken for this one.
 fn near(pos: [i32; 3], at: [f64; 3]) -> bool {
     at[0].floor() as i32 == pos[0]
         && at[2].floor() as i32 == pos[2]
         && at[1] >= f64::from(pos[1]) - 0.5
-        && at[1] <= f64::from(pos[1]) + 1.5
+        && at[1] < f64::from(pos[1]) + 1.0
 }
 

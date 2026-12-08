@@ -13,9 +13,8 @@ not tested in game.**
 | `native/mekanism_native/src/worn.rs` | `use_duration`/`use_animation` for the bow, `release_using` (the shot), `arrow_nbt`; the dead `arrow_loose`/`entity_shoot_bow` handlers removed |
 | `native/mekanism_native/src/obsidian_tnt.rs` | new: Obsidian TNT through `block_changed`, `tnt_primed`, `entity_join_level` |
 | `native/mekanism_native/src/radiations.rs` | `dumped_by` (host-free, was `broken`), `removing`/`removed` queue, sources added in `server_tick` |
-| `native/mekanism_native/src/items.rs` | `rewrite_hand`; `edit_held` writes the hand at once, queue only as fallback |
-| `native/mekanism_native/src/teleporters.rs` | `edit_held` the same way |
-| `native/mekanism_native/src/lib.rs` | wiring only: `mod obsidian_tnt`, `ItemPart::release_using`, `BlockEntityPart::pre_remove_side_effects`, `Hooks::{block_changed, tnt_primed, entity_join_level}`, one line each in `use_animation` and `server_tick`; `arrow_loose`/`entity_shoot_bow` removed |
+| `native/mekanism_native/src/items.rs`, `teleporters.rs` | only the `TODO(pin-move)` notes on the edit queues, with what was checked (section 3) |
+| `native/mekanism_native/src/lib.rs` | `break_block` also records the removal's dimension (fallback); wiring: `mod obsidian_tnt`, `ItemPart::release_using`, `BlockEntityPart::pre_remove_side_effects`, `Hooks::{block_changed, tnt_primed, entity_join_level}`, one line each in `use_animation` and `server_tick`; `arrow_loose`/`entity_shoot_bow` removed |
 
 ## 1. Electric Bow (M11)
 
@@ -51,7 +50,8 @@ Gaps:
 - No random spread (inaccuracy 1), the shooter's motion is not added (`shootFromRotation`).
 - Without arrows the bow still draws (vanilla refuses to start the use); nothing is shot.
 - Sneak + right-click (fire mode toggle) answers on the server; the client may show a short draw.
-- Unverified: that `acting_player()` is the releasing player inside `release_using`.
+- Unverified: that `acting_player()` is the releasing player inside `release_using`; that `Owner` keeps the
+  arrow (spawned inside the shooter's box) from hitting the shooter; that `Fire` is read on a summoned arrow.
 
 ## 2. Obsidian TNT (M12 Additions)
 
@@ -74,8 +74,8 @@ Which TNT is ours (Horizon source, `horizon-client/src/game/entities/tnt.rs`):
   "blast".
 - `tnt_primed`: it is lit; the block is still there (flint and steel, dispenser) or was just taken out
   (fire, redstone) -> cause "lit". Not asked for a blast.
-- `entity_join_level`: a fresh `minecraft:tnt` within the block column (bottom centre, up to 1.5 above)
-  takes the waiting entry. Entries wait 2 server ticks.
+- `entity_join_level`: a fresh `minecraft:tnt` within the block column (from 0.5 below the block's bottom to
+  below the next block's bottom) takes the waiting entry. Entries wait 2 server ticks.
 - Not `tnt_primed` + cancel + `summon`: a refused prime puts back **vanilla** TNT where fire or redstone
   already took the block (`prime_tnt_event_checked`).
 
@@ -96,7 +96,8 @@ Upstream: `TileEntityMekanism.preRemoveSideEffects` -> `IRadiationManager.dumpRa
 - Dimension: Horizon calls `block_changed` (with dimension and position) right before it removes the block
   entity in the same write (`horizon-world/src/level/update.rs` `chunk_set_block_state`). `block_changed`
   records `(dimension, pos)` for blocks whose id starts with `mekanism` and whose block changes;
-  `pre_remove_side_effects` takes it.
+  `pre_remove_side_effects` takes it. A player's break also records it in `break_block`, in case
+  `block_changed` does not.
 - The total (`radiations::dumped_by`, as before) is queued and added as a source at the next server tick
   start. The player-break path (`break_block`) no longer radiates itself; it only empties the drop when
   `dumped_by` is above 0 (no double source).
@@ -104,11 +105,17 @@ Upstream: `TileEntityMekanism.preRemoveSideEffects` -> `IRadiationManager.dumpRa
   `ServerHost` and writes the world): teleporter/entangloporter frequency forget, generator/special bounding
   blocks, multiblock break, bin contents memory, hum stop.
 
-Edit queues (`TODO(pin-move)` in `items.rs` and `teleporters.rs`): `edit_held` now writes the main hand at
-once through `ItemPlace::PlayerHand::edit` (`items::rewrite_hand`). Horizon runs it with the player's state in
-place (`native_as_player`, `native_item_places.rs` `game_edit`) and does not write a stale hand back after
-`use_item` (`use_item_hand.rs`). Where the write is refused (empty hand, the player teleported to another
-level) or older changes still wait, the queue through `inventory_tick` is used as before.
+Edit queues (`TODO(pin-move)` in `items.rs` and `teleporters.rs`): **not changed, not safe yet.** Checked in
+Horizon: `ItemPlace::PlayerHand::edit` runs with the player's state in place (`native_as_player`,
+`native_item_places.rs` `game_edit`), and `use_item` writes no stale hand back (`use_item_hand.rs`). But:
+- `edit_held` always means the main hand. An off-hand use (Portable Teleporter in the off hand, a sword in the
+  main hand) would rewrite the main-hand stack at once; the teleporter's `edit_data` rebuilds it from SNBT with
+  only `custom_data` (enchantments and damage lost). The queue touches the hand only while it holds an item of
+  this package.
+- `edit_held` is also reached from `right_click_block`, `living_entity_use_item_finish` (Canteen) and
+  `break_block` (Disassembler), where vanilla writes the hand after the item's code; not checked in Horizon.
+A direct write needs the used hand (`UseItemEvent.hand`) and those paths checked. The `TODO(pin-move)` notes
+say so.
 
 ## Checks
 
@@ -133,5 +140,3 @@ level) or older changes still wait, the queue through `inventory_tick` is used a
 8. Radiation: fill a tank with nuclear waste (debug source), blow it up with TNT -> Geiger Counter shows
    radiation at its place. `/setblock <tank> air` the same. Breaking it by hand: radiation once (not double),
    the dropped tank is empty.
-9. Gauge Dropper sneak-empty, Disassembler mode, Portable Teleporter channel and teleport cost: the held
-   item changes at once (no tick delay), also after a teleport into another dimension.

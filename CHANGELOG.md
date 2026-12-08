@@ -11,7 +11,7 @@ Built, compiles at `8a268c6`, not tested in game; details, gaps and in-game chec
 - Electric Bow shoots: drawn like a bow (`use_duration` 72000, bow pose); `release_using` summons a `minecraft:arrow` with `BowItem`'s draw power, 120 FE per shot (1200 FE in fire mode, a burning arrow), one arrow from the inventory; creative shoots free. The vanilla-bow hooks it used before never fired for a mod item.
 - Obsidian TNT (`mekanismadditions`): fuse 100 ticks and blast radius 12 as in Mekanism, set by the `mekanism` package on the primed TNT Horizon spawns (global hooks, no namespace of its own).
 - Radioactive contents of a removed block become a radiation source for every removal (explosions, `/setblock`), through `pre_remove_side_effects`; before, only a player's break did it.
-- Held-item changes from use hooks (Gauge Dropper, Disassembler mode, Canteen, gear modes, Portable Teleporter) are written to the hand at once; the old queue stays as fallback.
+- The held-item edit queues (`items.rs`, `teleporters.rs`) stay: a direct write through `ItemPlace::PlayerHand` is not safe yet (off-hand uses, unchecked call paths); the `TODO(pin-move)` notes say why.
 
 ### Horizon pin 8a268c6 (M00)
 Ported, compiles at `8a268c6`, not tested in game (needs the new Nightly in the launcher); details, API mapping, risks and in-game checklist in `docs/sessions/w3-pin-move.md`.

@@ -1161,6 +1161,9 @@ impl MekanismNative {
         // `pre_remove_side_effects`), so its drop loses them (M10, `radiations::dumped_by`).
         if let Some(entity) = host.mod_block_entity(pos) {
             let shared = matches!(kind(&entity.id), Some(Kind::Entangloporter | Kind::Multiblock(_)));
+            // `block_changed` records the removal's dimension too; this covers a player's break should
+            // it not (the removal hook takes the last record for the position).
+            radiations::removing(host.dimension(), pos);
             if radiations::dumped_by(&entity.id, &entity.nbt, shared) > 0.0 {
                 let place = (host.dimension().to_owned(), pos);
                 if let Some(contents) = self.broken_tanks.lock().unwrap().get_mut(&place) {
