@@ -21,7 +21,7 @@ Generated with `python scripts/gen_tools.py <Mekanism-26.3-checkout>` (a sparse 
 | Shield with its own texture (`mekanismtools:shield` special model) | shield shows the vanilla shield model; values (durability, block delay, threshold) are correct | Horizon's special model renderers (`register_special_model_renderer`) draw only JSON resource models, not the entity `ShieldModel`; the geometry would have to be rebuilt as a JSON model, unverifiable without the game |
 | Armor trims with Mekanism palettes (`neoforge:trimmed_armor`, `trim_overrides`) | vanilla model, no Mekanism palette | NeoForge only |
 | `ToolsDataComponents.DISPLAY_HP`, durability tooltip | "HP: N" from the `mekanism` package's global `item_tooltip` since Wave 5 (not tested in game), appended at the end | No custom component in content; the line is keyed by item id |
-| Mob spawn equipment (`MobEquipmentHelper`) | since Wave 5 (not tested in game): global `finalize_spawn`, upstream's default chances; no enchanting, rolls seeded by the spawn position | Horizon has no `enchantItemFromProvider`; the hook must be a pure function, so it may not draw the level random |
+| Mob spawn equipment (`MobEquipmentHelper`) | since Wave 5 (not tested in game): global `finalize_spawn`, upstream's default chances; no enchanting, rolls seeded by a copy of the level random's state and the spawn position | Horizon has no `enchantItemFromProvider`; the hook must be a pure function, so it may not draw the level random |
 | Configuration, advancements, recipe book aliases | missing | Code, or data types that Horizon content does not load |
 | Configurable material values | fixed default values | Horizon content has no config; change values by regenerating |
 

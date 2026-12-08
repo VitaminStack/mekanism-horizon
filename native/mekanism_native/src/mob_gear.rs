@@ -83,8 +83,9 @@ pub fn roll(kind: Kind, hard: bool, special_multiplier: f32, mut next: impl FnMu
     out
 }
 
-/// A splitmix64 stream seeded by the spawn's inputs: the hook's listeners must be pure functions of
-/// their inputs (they run on replayed ticks), so the level's random is not drawn.
+/// A splitmix64 stream seeded by the spawn's inputs and a copy of the level random's state: the
+/// hook's listeners must be pure functions of their inputs (they run on replayed ticks), so the
+/// level's random is read, never drawn.
 pub fn rolls(seed: u64) -> impl FnMut() -> f32 {
     let mut state = seed;
     move || {

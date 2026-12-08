@@ -74,7 +74,7 @@ See the table in [TOOLS.md](TOOLS.md). In short:
 - **Paxel** makes dirt paths since Wave 5 (not tested in game, [sessions/w5-entities-paxel.md](sessions/w5-entities-paxel.md)); the shovel rule is coded from vanilla's `shovel.json`, a data pack that changes it is not followed.
 - **Paxel recipe** starts undamaged. It does not average the durability of the ingredients.
 - **Shield** shows the vanilla model instead of the Mekanism texture (Horizon's special model renderers draw only JSON models).
-- **Durability tooltip** ("HP", Wave 5) is appended at the end of the tooltip. **Mob spawn equipment** (Wave 5) is never enchanted, and its rolls are not the level's random (seeded by the spawn's position).
+- **Durability tooltip** ("HP", Wave 5) is appended at the end of the tooltip. **Mob spawn equipment** (Wave 5) is never enchanted, and its rolls are not drawn from the level's random (seeded by a copy of its state and the spawn position).
 - **Armor trims** have no Mekanism palettes; no advancements.
 - Pending tests: shield blocking, spear, horse/nautilus armor, anvil repair, enchanting, restart, multiplayer.
 

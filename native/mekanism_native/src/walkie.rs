@@ -70,7 +70,7 @@ fn with_data(stack: &ItemStack, channel: i32, running: bool) -> ItemStack {
 }
 
 /// `right_click_item`: sneak toggles the radio; a plain click on a running one changes the channel.
-/// Returns whether the click was ours (then the event is cancelled with `Success`).
+/// Returns whether the click was ours (then the event is cancelled with `SuccessServer`).
 pub fn right_click_item(host: HostSide, event: &mut RightClickItemEvent<'_>) -> bool {
     let click = event.click;
     let HostSide::Server(host) = host else {
@@ -100,7 +100,8 @@ pub fn right_click_item(host: HostSide, event: &mut RightClickItemEvent<'_>) -> 
             Text::translate("walkie.mekanismadditions.channel.change", vec![Text::literal(n.to_string())]),
         );
     }
-    *event.cancellation_result = InteractionResult::Success;
+    // `SuccessServer`: the server swings the hand (upstream's `SUCCESS` swings it).
+    *event.cancellation_result = InteractionResult::SuccessServer;
     true
 }
 

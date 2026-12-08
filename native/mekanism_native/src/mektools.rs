@@ -45,31 +45,23 @@ fn flattens(host: &dyn Host, pos: [i32; 3], face: [i32; 3]) -> bool {
         && host.block_name_in_tag(&host.block(above), AIR_TAG) == Ok(true)
 }
 
-/// `use_item_on_block` in the `ItemAfterBlock` phase (`Item.useOn`, after the block passed): a
-/// Mekanism Tools paxel on a path block makes a dirt path. Both sides answer `Success` so the
-/// client swings and does not also try the item; only the server writes.
+/// `use_item_on_block` in the `ItemAfterBlock` phase (`Item.useOn`, after the block passed; Horizon
+/// applies adventure mode's `can_place_on` gate before it): a Mekanism Tools paxel on a path block
+/// makes a dirt path. Server only, answering `SuccessServer` (the server swings the hand), as the
+/// other click hooks of this package do: a client-side cancel is not known to reach the server.
 pub fn use_item_on_block(host: mod_api::HostSide, event: &mut UseItemOnBlockEvent<'_>) -> bool {
+    let mod_api::HostSide::Server(host) = host else { return false };
     if !matches!(event.phase, UsePhase::ItemAfterBlock) {
         return false;
     }
     let click = event.click;
     let Some(stack) = click.stack else { return false };
     let (pos, face) = (click.pos, click.hit.face);
-    match host {
-        mod_api::HostSide::Client(host) => {
-            let host: &dyn Host = &*host;
-            if !is_paxel(&compat::item_id(host, stack)) || !flattens(host, pos, face) {
-                return false;
-            }
-        }
-        mod_api::HostSide::Server(host) => {
-            if !is_paxel(&compat::item_id(&*host, stack)) || !flattens(&*host, pos, face) {
-                return false;
-            }
-            flatten(host, click.dimension.key().id().to_string(), pos, click.player, click.hand);
-        }
+    if !is_paxel(&compat::item_id(&*host, stack)) || !flattens(&*host, pos, face) {
+        return false;
     }
-    *event.cancellation_result = InteractionResult::Success;
+    flatten(host, click.dimension.key().id().to_string(), pos, click.player, click.hand);
+    *event.cancellation_result = InteractionResult::SuccessServer;
     true
 }
 
@@ -79,12 +71,17 @@ fn flatten(host: &mut dyn ServerHost, dimension: String, pos: [i32; 3], player: 
         return;
     }
     host.play_sound(FLATTEN_SOUND, [pos[0] as f64 + 0.5, pos[1] as f64 + 0.5, pos[2] as f64 + 0.5], BLOCKS, 1.0, 1.0);
-    // `ItemStack.hurtAndBreak`: the game skips creative players and breaks the paxel at 0.
+    // `ItemStack.hurtAndBreak`: no damage in creative (`hasInfiniteMaterials`); at 0 it breaks.
+    // Checked here: Horizon's `hurt_and_break` does not say whether it skips creative players.
     let slot = match hand {
         Hand::Main => EquipmentSlot::MainHand,
         Hand::Off => EquipmentSlot::OffHand,
     };
-    if let Some(living) = host.player(player).and_then(|p| host.living(p.entity())) {
+    let Some(p) = host.player(player) else { return };
+    if p.game_mode(&*host).is_some_and(|m| m as i32 == 1) {
+        return;
+    }
+    if let Some(living) = host.living(p.entity()) {
         living.hurt_and_break(host, slot, DAMAGE);
     }
 }
@@ -106,7 +103,11 @@ pub fn item_tooltip(host: &dyn ClientHost, event: &mut ItemTooltipEvent<'_>) {
 pub fn finalize_spawn(host: &dyn Host, event: &mut mod_api::FinalizeSpawnEvent<'_>) {
     let Some(kind) = crate::mob_gear::kind(event.kind) else { return };
     let hard = event.difficulty.base >= 3;
+    // The level random's current state (a copy, not drawn: the hook must stay a pure function of the
+    // tick) makes the rolls differ between ticks; the position, between mobs of one tick.
+    let level_state = host.level(event.dimension).and_then(|l| l.random(host)).map_or(0, |r| r.state());
     let seed = crate::mob_gear::seed(&[
+        &level_state.to_le_bytes(),
         event.dimension.as_bytes(),
         event.kind.as_bytes(),
         &event.pos[0].to_le_bytes(),

@@ -1,14 +1,18 @@
 # Session w5-entities-paxel: Paxel shovel, Tools tooltip and mob gear, Walkie-Talkie; entity blockers
 
 Wave 5, on the Horizon mod API checked locally against `8a268c6` (`upstream/horizon`); the pin is the Nightly
-`11cd4438`, whose SDK ships only compiled metadata. Every hook and type used here was also found by name in
-that SDK's `libmod_vocab.rmeta` (`use_on`, `entity_interact`, `finalize_spawn`, `item_tooltip` ...).
+`11cd4438`, whose SDK ships only compiled metadata. Every hook, event, phase and host method the new code
+calls was also found by name in that SDK's `libmod_vocab.rmeta` (`use_item_on_block`, `ItemAfterBlock`,
+`right_click_item`, `item_tooltip`, `finalize_spawn`, `UnspawnedMobEdits`, `set_equipment`, `hurt_and_break`,
+`set_hand_item`, `max_damage`, `is_secondary_use_active`, `special_multiplier`, `level_random`); signatures
+were only checked against `8a268c6`.
 State: **built, compiles (`cargo check`, 0 errors), not tested in game.**
 
 All native code sits in the `mekanism` package and listens only to **global** hooks, keyed by item or entity
 type id, as Obsidian TNT does (`docs/sessions/w4-bow-tnt-hooks.md`). It attaches no part, requests no
-`item_key` for a foreign item (an unknown requested id refuses the whole load:
-`horizon-mod-api/src/parts/registration_capability_tests.rs`, `requested_..._refuse_unknown_ids`) and owns no
+`item_key` for a foreign item (a requested registry key is resolved at load and an unknown one is a
+registration refusal, which stops the load: `horizon-mod-runtime/src/registry_keys.rs` `request`,
+`horizon-mod-api/src/parts/items.rs` `item_key`) and owns no
 `mekanismtools` or `mekanismadditions` namespace. Without those content mods nothing matches.
 
 ## Files
@@ -31,15 +35,20 @@ Upstream: `src/tools/java/mekanism/tools/common/registries/ToolsItems.java` `Pax
 `#minecraft:turns_into_dirt_path` with a `#minecraft:air` block above becomes `minecraft:dirt_path`; the bottom
 face is disallowed; `item_damage_per_use` 1; sound `minecraft:item.shovel.flatten`.
 
-- Hook `use_item_on_block`, phase `ItemAfterBlock` (`Item.useOn`, after the block passed), both sides, for an
-  item `mekanismtools:*_paxel`. Both sides answer `Success` (swing, no further item use); only the server
-  writes: `set_block` to the dirt path's default state (neighbours and clients told), the sound at the
-  block centre (blocks source, volume 1, pitch 1), `hurt_and_break(1)` on the used hand (the game skips
-  creative players).
+- Hook `use_item_on_block`, phase `ItemAfterBlock` (`Item.useOn`, after the block passed; Horizon applies
+  adventure mode's `can_place_on` gate before this phase, `horizon-client/src/game/items/use_hand.rs`), on the
+  server only, for an item `mekanismtools:*_paxel`; it answers `SuccessServer` (the server swings the hand).
+  Server only like this package's other click hooks: whether a client-side cancel still reaches the server
+  was not settled from the source. Writes: `set_block` to the dirt path's default state (neighbours and
+  clients told), the sound at the block centre (blocks source, volume 1, pitch 1), `hurt_and_break(1)` on
+  the used hand, skipped for creative players (checked in our code: Horizon's `hurt_and_break` does not say
+  whether it skips them).
 - The axe action stays the item's content `block_transformer` component. No block is both an axe and a
   shovel target, so the order does not matter: the hook only takes clicks the axe could not.
 
-Gaps: no `BLOCK_CHANGE` game event, no use statistic (Horizon exposes neither here). Horizon has no host call
+Gaps: no `BLOCK_CHANGE` game event, no use statistic (Horizon exposes neither here); the client does not
+predict the path, so it appears after the server's answer. Unverified: that the game keeps the
+`hurt_and_break` write after the cancelled use (it changes the stack in the hand while the click runs). Horizon has no host call
 for a `block_transformer` registry entry, so the shovel rule is coded from the vanilla file; a data pack that
 changes `shovel.json` is not followed.
 
@@ -68,9 +77,11 @@ not zombified piglins) get armour and weapons, skeletons (not wither skeletons) 
 - Global `finalize_spawn` (server, read-only host, before the mob's own `finalizeSpawn` as upstream):
   `edits.set_equipment` into empty slots only (`setStackIfEmpty`). Types: `minecraft:zombie`, `husk`,
   `zombie_villager`; `skeleton`, `stray`, `bogged`, `parched`; `piglin`.
-- Rolls are drawn in upstream's order (`mob_gear::roll`) from a splitmix64 stream seeded by dimension, type
-  and spawn position: Horizon requires listeners of this hook to be pure functions of their inputs (they run
-  on replayed ticks), so the level random is not drawn. The chances match; the stream is not vanilla's.
+- Rolls are drawn in upstream's order (`mob_gear::roll`) from a splitmix64 stream seeded by a copy of the
+  level random's state (`LevelRef::random`, read, not drawn), dimension, type and spawn position: Horizon
+  requires listeners of this hook to be pure functions of their inputs (they run on replayed ticks), so the
+  level random may not be advanced. The level state changes every tick, the position between mobs of one
+  tick. The chances match; the stream is not vanilla's.
 
 Gaps: no enchanting of the gear (`weaponEnchantmentChance` 0.25, `armorEnchantmentChance` 0.5): Horizon has
 no `EnchantmentHelper.enchantItemFromProvider`. Mod mob types of these classes (a content type on the zombie
@@ -114,8 +125,11 @@ Differences and gaps:
   shows "Voice server disabled.", which is upstream's default state.
 - Channel change: Horizon has no Mekanism mode key or sneak-scroll; a plain right click on a running walkie
   changes the channel (upstream passes that click).
-- Unverified: that a hand write inside `right_click_item` is not overwritten by the game after the cancelled
-  use; the client does not predict the click (the server's answer wins).
+- The click answers `SuccessServer` (the server swings the hand; upstream's `SUCCESS`).
+- Unverified: that a hand write inside `right_click_item` (`LivingRef::set_hand_item`) is not overwritten by
+  the game after the cancelled use (Wave 4 left the teleporter's hand edits queued for this reason,
+  `docs/sessions/w4-bow-tnt-hooks.md` section 3); the client does not predict the click (the server's answer
+  wins).
 
 ## 6. Baby mobs and spawn eggs (Additions): blocked
 
@@ -173,9 +187,10 @@ Needs the `mekanism` package plus the content mods `mekanismtools` and `mekanism
    below: nothing. On a log: stripped (axe), not a path. In creative: no damage.
 2. Same paxel: hover in the inventory: "HP: 500" (iron paxel: 2 x 250). Damage it: the number drops.
    `/give @s mekanismtools:steel_helmet`: an "HP" line too. A vanilla iron pickaxe: no line.
-3. Hard difficulty, many zombies (`/summon minecraft:zombie` repeatedly, or a dark area at night): about 10 %
-   of the time with Mekanism armour from boots upward (special multiplier 1 needs an effective difficulty
-   above 4); rarely a Mekanism sword, spear or shovel. Piglins only Refined Glowstone armour. Wither
+3. Hard difficulty, many zombies (`/summon minecraft:zombie` repeatedly, a few ticks apart, or a dark area at
+   night): about 10 % of the time with Mekanism armour from boots upward (special multiplier 1 needs an
+   effective difficulty above 4; at a low regional difficulty the chance drops to 0); rarely a Mekanism
+   sword, spear or shovel. Two summons in the same tick at the same spot get the same roll. Piglins only Refined Glowstone armour. Wither
    skeletons and drowned never. Without `mekanismtools`: no change.
 4. `/give @s mekanismadditions:walkie_talkie`: tooltip "off" (red), "Channel: 1", "Voice server disabled.".
    Sneak + right click: model shows channel 1, tooltip "on". Right click: action bar "Channel changed to: 2",
