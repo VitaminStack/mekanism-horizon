@@ -144,4 +144,4 @@ Upstream: `common/item/ItemCraftingFormula.java`, `common/component/FormulaCompo
 12. `/reload` with a data pack that adds a furnace recipe: the smelter takes the new input right after the reload
     (generation bump through `tags_updated`). Tick time with many smelters stays flat.
 13. Put planks in an Assemblicator's grid (green mark), break it, place a fresh one at the same spot within a minute
-    and put sticks' wrong items (e.g. dirt) in the grid: the mark stays red (no recipe remembered from the old block).
+    and put dirt in its grid: the mark stays red (no recipe remembered from the old block).
