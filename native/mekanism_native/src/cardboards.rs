@@ -23,12 +23,11 @@
 //! the block), the break and place events fired for protection mods (`canReplace`), the "unbox"
 //! advancement, `strictUnboxing` and the client update of the box's model data.
 
-use std::collections::HashMap;
 use std::sync::Mutex;
 
 use mod_api::{BlockUpdateFlags, Compound, ItemStack, ServerHost, Tag};
 
-use crate::cardboard::{self, Target};
+use crate::cardboard::{self, BreakMemory, Target};
 use crate::compat::{self, HostExt, ServerExt};
 use crate::{generator, kind, radiations, special, Kind};
 
@@ -39,12 +38,17 @@ const DATA: &str = "mekanism_block_data";
 const STATE: &str = "state";
 const NBT: &str = "nbt";
 
-/// What filled boxes broken by a player held, for their drop (the cube pattern in `lib.rs`).
-static BROKEN: Mutex<Option<HashMap<(String, [i32; 3]), Compound>>> = Mutex::new(None);
+/// What filled boxes broken by a player this tick held, for their drop (`cardboard::BreakMemory`).
+static BROKEN: Mutex<Option<BreakMemory<Compound>>> = Mutex::new(None);
 
-fn broken_map<R>(f: impl FnOnce(&mut HashMap<(String, [i32; 3]), Compound>) -> R) -> R {
+fn broken_map<R>(f: impl FnOnce(&mut BreakMemory<Compound>) -> R) -> R {
     let mut guard = BROKEN.lock().unwrap_or_else(|e| e.into_inner());
-    f(guard.get_or_insert_with(HashMap::new))
+    f(guard.get_or_insert_with(BreakMemory::default))
+}
+
+/// The start of a server tick: entries of breaks that made no drop are dropped.
+pub(super) fn server_tick() {
+    broken_map(BreakMemory::end_tick);
 }
 
 /// This mod's blocks that cannot move alone (see the module notes).
@@ -122,9 +126,11 @@ fn box_block(host: &mut dyn ServerHost, pos: [i32; 3], block: &str) -> bool {
         data.insert(NBT.into(), Tag::Compound(nbt));
     }
     if !level.set_block(host, pos, box_state, BlockUpdateFlags::CLIENTS | BlockUpdateFlags::NEIGHBORS).unwrap_or(false) {
-        // The block stayed: give its block entity its data back.
-        if let (Some(nbt), Some(be)) = (saved, host.block_entity(level, pos)) {
-            let _ = be.replace_data(host, nbt);
+        // The swap failed after the block entity was removed: put it back, or hand the data out.
+        if let Some(nbt) = saved {
+            if !restore(host, level, pos, state, nbt) {
+                drop_filled(host, level, pos, data);
+            }
         }
         return true;
     }
@@ -136,6 +142,43 @@ fn box_block(host: &mut dyn ServerHost, pos: [i32; 3], block: &str) -> bool {
         host.take_items(BLOCK, 1);
     }
     true
+}
+
+/// After a failed swap: the original block gets a block entity with `nbt` again. The block entity
+/// was removed, so a missing one is made by setting the state anew (through air: the same state
+/// is no change). Whether the data is back in the world.
+fn restore(host: &mut dyn ServerHost, level: mod_api::LevelRef, pos: [i32; 3], state: mod_api::BlockState, nbt: Compound) -> bool {
+    let flags = BlockUpdateFlags::CLIENTS | BlockUpdateFlags::NEIGHBORS;
+    if host.block_entity(level, pos).is_none() {
+        if level.block_state(&*host, pos) == Some(state) {
+            // Air takes nothing with it: the block entity is already gone.
+            let Some(air) = host.block_state_id("minecraft:air") else { return false };
+            if !level.set_block(host, pos, air, flags).unwrap_or(false) {
+                return false;
+            }
+        }
+        if !level.set_block(host, pos, state, flags).unwrap_or(false) {
+            return false;
+        }
+    }
+    match host.block_entity(level, pos) {
+        Some(be) => be.replace_data(host, nbt).is_ok(),
+        None => false,
+    }
+}
+
+/// The last resort when nothing could be put back: a filled box item with the data drops at `pos`
+/// (the held empty box is used for it), so the contents are never lost.
+fn drop_filled(host: &mut dyn ServerHost, level: mod_api::LevelRef, pos: [i32; 3], data: Compound) {
+    let Some(mut filled) = compat::stack_of(&*host, BLOCK, 1) else { return };
+    let mut custom = compat::custom_data(&filled).unwrap_or_default();
+    custom.insert(DATA.into(), Tag::Compound(data));
+    compat::set_custom_data(&mut filled, custom);
+    let _ = level.pop_resource(host, pos, filled);
+    let creative = host.acting_player().is_some_and(|p| p.game_mode == 1);
+    if !creative {
+        host.take_items(BLOCK, 1);
+    }
 }
 
 /// `BlockCardboardBox.useWithoutItem` with sneak.
@@ -164,23 +207,15 @@ pub(super) fn broken(host: &mut dyn ServerHost, pos: [i32; 3]) {
     if host.block(pos) != BLOCK {
         return;
     }
-    let place = (host.dimension().to_owned(), pos);
-    match host.mod_block_entity(pos).and_then(|e| box_data(&e.nbt)) {
-        Some(data) => broken_map(|m| m.insert(place, data)),
-        // An empty box: no older entry (a break without a drop) may fill its drop.
-        None => broken_map(|m| m.remove(&place)),
-    };
+    let dimension = host.dimension().to_owned();
+    let data = host.mod_block_entity(pos).and_then(|e| box_data(&e.nbt));
+    broken_map(|m| m.broken(&dimension, pos, data));
 }
 
 /// The box's drop keeps what it held (`copy_components` of `mekanism:block_data`).
 pub(super) fn fill_drops(host: &mut dyn ServerHost, dimension: &str, pos: [i32; 3], drops: &mut [ItemStack]) {
-    let remembered = broken_map(|m| m.remove(&(dimension.to_owned(), pos)));
-    let data = host
-        .mod_block_entity(pos)
-        .filter(|e| e.id == BLOCK)
-        .and_then(|e| box_data(&e.nbt))
-        .or(remembered);
-    let Some(data) = data else { return };
+    let live = host.mod_block_entity(pos).filter(|e| e.id == BLOCK).map(|e| box_data(&e.nbt));
+    let Some(data) = broken_map(|m| m.drop_data(dimension, pos, live)) else { return };
     for drop in drops.iter_mut() {
         if compat::item_id(&*host, drop) != BLOCK {
             continue;

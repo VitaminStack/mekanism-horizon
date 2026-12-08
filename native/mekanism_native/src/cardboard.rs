@@ -9,6 +9,8 @@
 //! it or use the block (`canReplace`, security)), and `BlockCardboardBox.useWithoutItem` (sneak with
 //! an empty hand: put the block back, drop an empty box).
 
+use std::collections::HashMap;
+
 pub const BLOCK: &str = "mekanism:cardboard_box";
 /// `MekanismTags.Blocks.CARDBOARD_BLACKLIST`.
 pub const BLACKLIST_TAG: &str = "mekanism:cardboard_blacklist";
@@ -82,6 +84,52 @@ pub fn may_box(t: &Target) -> Result<(), Refusal> {
     Ok(())
 }
 
+
+/// What filled boxes broken this tick held, for their drop (`loot_drops` comes after `break_block`
+/// in the same tick). An entry lives only until the end of the tick: a break that makes no drop
+/// (creative mode, a cancelled break) must not fill a later box's drop at the same place.
+#[derive(Debug)]
+pub struct BreakMemory<T> {
+    held: HashMap<(String, [i32; 3]), T>,
+}
+
+impl<T> Default for BreakMemory<T> {
+    fn default() -> Self {
+        Self { held: HashMap::new() }
+    }
+}
+
+impl<T> BreakMemory<T> {
+    /// A box is broken: `data` is what it holds (none: an empty box, which forgets the place).
+    pub fn broken(&mut self, dimension: &str, pos: [i32; 3], data: Option<T>) {
+        let place = (dimension.to_owned(), pos);
+        match data {
+            Some(d) => {
+                self.held.insert(place, d);
+            }
+            None => {
+                self.held.remove(&place);
+            }
+        }
+    }
+
+    /// The data for a box drop at `pos`. `live` is the box's block entity when it is still there
+    /// (`Some(None)`: an empty box): it wins, and the remembered entry is used only when the box
+    /// block entity is gone. The entry is taken either way.
+    pub fn drop_data(&mut self, dimension: &str, pos: [i32; 3], live: Option<Option<T>>) -> Option<T> {
+        let remembered = self.held.remove(&(dimension.to_owned(), pos));
+        match live {
+            Some(data) => data,
+            None => remembered,
+        }
+    }
+
+    /// The end of a tick: nothing broken earlier may fill a drop.
+    pub fn end_tick(&mut self) {
+        self.held.clear();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -114,5 +162,41 @@ mod tests {
         assert_eq!(state_block("minecraft:chest[facing=north,type=single]"), "minecraft:chest");
         assert_eq!(state_block("minecraft:stone"), "minecraft:stone");
         assert!(MOD_BLACKLIST.is_empty());
+    }
+
+    #[test]
+    fn a_filled_box_drop_keeps_its_data() {
+        let mut m = BreakMemory::default();
+        m.broken("minecraft:overworld", [1, 2, 3], Some("chest"));
+        assert_eq!(m.drop_data("minecraft:overworld", [1, 2, 3], None), Some("chest"));
+        // Taken: a second drop gets nothing.
+        assert_eq!(m.drop_data("minecraft:overworld", [1, 2, 3], None), None);
+    }
+
+    #[test]
+    fn a_break_without_drop_does_not_fill_a_later_box() {
+        let mut m = BreakMemory::default();
+        // Creative break of a filled box: no drop hook takes the entry.
+        m.broken("minecraft:overworld", [0, 64, 0], Some("chest"));
+        m.end_tick();
+        // Later an empty box is placed and broken there.
+        m.broken("minecraft:overworld", [0, 64, 0], None);
+        assert_eq!(m.drop_data("minecraft:overworld", [0, 64, 0], None), None);
+        // Same tick, empty box replacing the entry: also nothing.
+        m.broken("minecraft:overworld", [0, 64, 0], Some("chest"));
+        m.broken("minecraft:overworld", [0, 64, 0], None);
+        assert_eq!(m.drop_data("minecraft:overworld", [0, 64, 0], None), None);
+    }
+
+    #[test]
+    fn a_live_box_entity_wins_over_memory() {
+        let mut m = BreakMemory::default();
+        m.broken("minecraft:overworld", [5, 5, 5], Some("old"));
+        assert_eq!(m.drop_data("minecraft:overworld", [5, 5, 5], Some(None)), None);
+        m.broken("minecraft:overworld", [5, 5, 5], Some("old"));
+        assert_eq!(m.drop_data("minecraft:overworld", [5, 5, 5], Some(Some("live"))), Some("live"));
+        // Another dimension is another place.
+        m.broken("minecraft:the_nether", [5, 5, 5], Some("nether"));
+        assert_eq!(m.drop_data("minecraft:overworld", [5, 5, 5], None), None);
     }
 }

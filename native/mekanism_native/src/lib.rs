@@ -1641,6 +1641,7 @@ impl Hooks for MekanismMod {
             NATIVE.gear.server_tick(host);
             obsidian_tnt::server_tick();
             stabilizers::server_tick(host);
+            cardboards::server_tick();
             let time = multiblocks::game_time(host);
             qio_portable::server_tick(host, time);
             robits::server_tick(host, time);

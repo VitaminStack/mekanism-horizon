@@ -86,3 +86,8 @@ Upstream: Mekanism 26.3, parity snapshot `upstream/mek-ae01d09`.
 9. Cardboard Box: box a chest with items, box shows storage model; break it, item tooltip shows block; place, sneak-right-click with empty hand: chest with all items, one empty box drops.
 10. Cardboard Box on a Mekanism machine with energy and items: all kept. On a spawner, bedrock, multiblock casing, Digital Miner: refused.
 11. Creative mode: boxing does not use up the box.
+
+## Review fixes (Wave 6 review, after merging `test/wave6-acceptance`)
+- **Data loss on a failed swap** (`cardboards::box_block`): the block entity is removed before the box is set (so a container does not spill). If `set_block` then fails, `restore` puts the original block back (through air when the state is unchanged, so a fresh block entity is made) and gives it the saved data (`replace_data`). If that also fails, `drop_filled` drops a filled box item with the data at the position (the held box is used up for it). The contents are never lost.
+- **Stale break memory** (`cardboard::BreakMemory`, Horizon-free, 3 tests): the filled box's data noted in `break_block` lives only until the next server tick (`cardboards::server_tick`). Breaking an empty box forgets the place. A box block entity still present at drop time wins over the memory. A break without a drop (creative, cancelled) can no longer fill a later empty box's drop.
+- In-game check: box a full chest in creative and survival, break the filled box in creative, place an empty box at the same spot and break it in survival: it must drop empty.
