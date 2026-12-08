@@ -136,13 +136,13 @@ pub(super) fn write_fluids(nbt: &mut Compound, fluids: &[Fluid]) {
 /// `chemicalAutoEjectRate`).
 const EJECT_RATE: i32 = 1_024;
 
-/// Push the output tank into the neighbouring blocks' tanks; what they refuse
-/// stays. Mekanism's ejector does this by the side config, which is not ported:
-/// every side takes it.
-fn eject(host: &mut dyn ServerHost, pos: [i32; 3], out: &mut Fluid) {
+/// Push the output tank into the neighbouring blocks' tanks through the sides
+/// `dirs` (`sideconfigs::eject_dirs`: by the side config, every side before one
+/// was saved); what they refuse stays.
+fn eject(host: &mut dyn ServerHost, pos: [i32; 3], out: &mut Fluid, dirs: &[usize]) {
     let Some(id) = out.id.clone() else { return };
     let mut budget = EJECT_RATE.min(out.amount);
-    for dir in 0..6 {
+    for &dir in dirs {
         if budget <= 0 {
             break;
         }
@@ -171,8 +171,10 @@ pub fn eject_output(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent,
     let pos = event.pos;
     let mut fluids = read_fluids(&event.entity.nbt, t.count());
     let before = fluids.clone();
+    let facing = facing(host, pos);
     for i in ejecting(m, t, read_energy(&event.entity.nbt, MODE) != 0) {
-        eject(host, pos, &mut fluids[i]);
+        let dirs = crate::sideconfigs::eject_dirs(m, &event.entity.nbt, i, facing);
+        eject(host, pos, &mut fluids[i], &dirs);
     }
     if fluids == before {
         return;
@@ -675,6 +677,8 @@ pub fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, m: &Mac
         data.push(redstone.index());
         data.extend(up.map(|n| n as i32));
     }
+    // The side config panel's data, last (`machine::data_side_config`).
+    data.extend(crate::sideconfigs::menu_data(m, &e.nbt));
     if e.data != data {
         e.data = data;
     }

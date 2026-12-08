@@ -441,9 +441,15 @@ impl Machine {
         self.data_len()
     }
 
-    /// Menu data entries the machine has in all (none of the extras on the Solar Neutron Activator).
-    pub fn data_slots(&self) -> usize {
+    /// Index of the side config in the menu data (`sideconfig::pack`: two entries per transmission),
+    /// after all the others (none of the extras on the Solar Neutron Activator).
+    pub fn data_side_config(&self) -> usize {
         self.data_len() + if self.solar() { 0 } else { DATA_EXTRA }
+    }
+
+    /// Menu data entries the machine has in all.
+    pub fn data_slots(&self) -> usize {
+        self.data_side_config() + super::sideconfig::DATA_LEN
     }
 
     /// The upgrades a menu's data shows.

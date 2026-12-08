@@ -1,0 +1,558 @@
+//! Mekanism's side configuration and the Configurator's modes, without Horizon types, so
+//! `logic/energy` tests them with plain `cargo test` (it includes this file by path).
+//!
+//! Upstream (Mekanism 26.3): `TileComponentConfig` keeps one `ConfigInfo` per `TransmissionType`:
+//! a `DataType` for each `RelativeSide` and an `ejecting` flag (`TileComponentEjector`). Each data
+//! type stands for a set of slots, tanks or the energy container (`ISlotInfo`), which the side
+//! reaches. The Configurator (`ItemConfigurator`) views and cycles a side's data type, empties an
+//! inventory, rotates and dismantles.
+//!
+//! Here: machines (`machine::MACHINES`) have item, fluid, chemical and energy configs; the Energy
+//! Cube keeps its own energy config (`cube::Sides`, NBT `mekanism_sides`). A machine's config is
+//! saved per transmission as NBT `mekanism_config_<items|fluids|chemicals|energy>`: a byte array of
+//! the six data types (upstream ordinals) by relative side in `cube`'s order (front, back, left,
+//! right, top, bottom; upstream's `RelativeSide` order is front, left, right, back, top, bottom),
+//! then one byte, 1 when that transmission ejects. A machine without the key behaves exactly as
+//! before side configuration existed: `legacy` is that behaviour as a config.
+
+use super::cube;
+use super::machine::{Machine, Op};
+
+/// Mekanism's `DataType`, with its ordinals (saved and in menu data).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DataType {
+    None = 0,
+    Input = 1,
+    Input1 = 2,
+    Input2 = 3,
+    Output = 4,
+    Output1 = 5,
+    Output2 = 6,
+    InputOutput = 7,
+    Energy = 8,
+    Extra = 9,
+}
+
+pub const DATA_TYPES: [DataType; 10] = [
+    DataType::None,
+    DataType::Input,
+    DataType::Input1,
+    DataType::Input2,
+    DataType::Output,
+    DataType::Output1,
+    DataType::Output2,
+    DataType::InputOutput,
+    DataType::Energy,
+    DataType::Extra,
+];
+
+impl DataType {
+    /// Unknown ordinals read as none (`ByIdMap.OutOfBoundsStrategy.ZERO`).
+    pub fn from_byte(b: u8) -> DataType {
+        DATA_TYPES.get(b as usize).copied().unwrap_or(DataType::None)
+    }
+
+    /// `DataType.canOutput`: what the ejector pushes out of.
+    pub fn can_output(self) -> bool {
+        matches!(self, DataType::Output | DataType::Output1 | DataType::Output2 | DataType::InputOutput)
+    }
+
+    /// Whether a side of this type lets things in. Upstream's slot infos: input types take, output
+    /// types give, input/output, energy and extra both (`TileComponentConfig.setupItemIOConfig`).
+    pub fn can_input(self) -> bool {
+        !matches!(self, DataType::None | DataType::Output | DataType::Output1 | DataType::Output2)
+    }
+
+    /// `MekanismLang.SIDE_DATA_*`.
+    pub fn name(self) -> &'static str {
+        match self {
+            DataType::None => "None",
+            DataType::Input => "Input",
+            DataType::Input1 => "Input (1)",
+            DataType::Input2 => "Input (2)",
+            DataType::Output => "Output",
+            DataType::Output1 => "Output (1)",
+            DataType::Output2 => "Output (2)",
+            DataType::InputOutput => "Input/Output",
+            DataType::Energy => "Energy",
+            DataType::Extra => "Extra",
+        }
+    }
+
+    /// A short label for a side button.
+    pub fn short(self) -> &'static str {
+        match self {
+            DataType::None => "-",
+            DataType::Input | DataType::Input1 | DataType::Input2 => "I",
+            DataType::Output | DataType::Output1 | DataType::Output2 => "O",
+            DataType::InputOutput => "IO",
+            DataType::Energy => "E",
+            DataType::Extra => "X",
+        }
+    }
+
+    /// The data type's `EnumColor` as ARGB (gray, dark red, orange, dark blue, dark aqua, purple,
+    /// dark green, yellow).
+    pub fn argb(self) -> u32 {
+        match self {
+            DataType::None => 0xFF6B7075,
+            DataType::Input | DataType::Input1 => 0xFFAA0000,
+            DataType::Input2 => 0xFFFFA500,
+            DataType::Output | DataType::Output1 => 0xFF0000AA,
+            DataType::Output2 => 0xFF00AAAA,
+            DataType::InputOutput => 0xFFAA00AA,
+            DataType::Energy => 0xFF00AA00,
+            DataType::Extra => 0xFFFFFF55,
+        }
+    }
+}
+
+/// Mekanism's `TransmissionType` as far as it is ported (no heat), in the Configurator's order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Transmission {
+    Item = 0,
+    Fluid = 1,
+    Chemical = 2,
+    Energy = 3,
+}
+
+pub const TRANSMISSIONS: [Transmission; 4] = [Transmission::Item, Transmission::Fluid, Transmission::Chemical, Transmission::Energy];
+
+impl Transmission {
+    /// The NBT key of a machine's config of this transmission (`TransmissionType.getTransmission`).
+    pub fn key(self) -> &'static str {
+        match self {
+            Transmission::Item => "mekanism_config_items",
+            Transmission::Fluid => "mekanism_config_fluids",
+            Transmission::Chemical => "mekanism_config_chemicals",
+            Transmission::Energy => "mekanism_config_energy",
+        }
+    }
+
+    /// `MekanismLang.TRANSMISSION_TYPE_*`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Transmission::Item => "Items",
+            Transmission::Fluid => "Fluids",
+            Transmission::Chemical => "Chemicals",
+            Transmission::Energy => "Energy",
+        }
+    }
+}
+
+/// One transmission's config: a data type by relative side (`cube`'s order) and whether it ejects.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Config {
+    pub sides: [DataType; 6],
+    pub eject: bool,
+}
+
+impl Config {
+    /// The saved form: six data type ordinals, then the eject flag.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut b: Vec<u8> = self.sides.iter().map(|&d| d as u8).collect();
+        b.push(self.eject as u8);
+        b
+    }
+
+    /// The saved form read back; none unless it has the six sides (a missing eject byte is off).
+    pub fn from_bytes(b: &[u8]) -> Option<Config> {
+        if b.len() < 6 {
+            return None;
+        }
+        Some(Config {
+            sides: std::array::from_fn(|i| DataType::from_byte(b[i])),
+            eject: b.get(6).is_some_and(|&e| e != 0),
+        })
+    }
+
+    /// The relative sides of data type `d` turned to world directions (`getSidesForData`).
+    pub fn sides_of(&self, d: DataType, facing: usize) -> Vec<usize> {
+        (0..6).filter(|&rel| self.sides[rel] == d).map(|rel| cube::absolute(rel, facing)).collect()
+    }
+}
+
+/// What one data type of one transmission reaches on a block: slots or tanks by their index in the
+/// block entity (empty for energy, which is the one buffer).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Slots {
+    pub data: DataType,
+    pub of: Vec<usize>,
+}
+
+/// Whether tank `tank` of machine `m` holds a fluid (else a chemical): the Separator's, Washer's and
+/// Reaction Chamber's first, the Rotary Condensentrator's second and the Liquifier's paste.
+pub fn fluid_tank(m: &Machine, tank: usize) -> bool {
+    match m.op {
+        Op::Separate | Op::Wash | Op::React => tank == 0,
+        Op::Rotate(_) => tank == super::machine::ROTARY_FLUID,
+        _ => m.block == "mekanism:nutritional_liquifier",
+    }
+}
+
+/// The data types machine `m` supports for transmission `t` and what each reaches, in upstream
+/// ordinal order (`ConfigInfo.addSlotInfo` as `TileComponentConfig.setupItemIOConfig`,
+/// `setupItemIOExtraConfig`, `setupIOConfig`, `setupInputConfig` and `setupOutputConfig` set them up).
+/// Empty when `m` has no config of `t`. Not ported: the energy slot (`DataType.ENERGY`), and the
+/// `_1`/`_2` data types of machines with two inputs or outputs of one kind (one data type covers both).
+pub fn layout(m: &Machine, t: Transmission) -> Vec<Slots> {
+    let mut out = Vec::new();
+    let mut push = |data, of: Vec<usize>| {
+        if !of.is_empty() {
+            out.push(Slots { data, of });
+        }
+    };
+    match t {
+        Transmission::Item => {
+            let input: Vec<usize> = m.input.into_iter().collect();
+            let outputs = m.outputs();
+            let both = if input.is_empty() || outputs.is_empty() { Vec::new() } else { [input.clone(), outputs.clone()].concat() };
+            push(DataType::Input, input);
+            push(DataType::Output, outputs);
+            push(DataType::InputOutput, both);
+            push(DataType::Extra, second(m).into_iter().collect());
+        }
+        Transmission::Fluid | Transmission::Chemical => {
+            let Some(tanks) = m.tanks else { return out };
+            let fluid = t == Transmission::Fluid;
+            let kind = |list: &[usize]| list.iter().copied().filter(|&i| fluid_tank(m, i) == fluid).collect::<Vec<_>>();
+            let (ins, outs) = (kind(tanks.inputs), kind(tanks.outputs));
+            let mut both: Vec<usize> = ins.iter().chain(&outs).copied().collect();
+            both.sort_unstable();
+            both.dedup();
+            let both = if ins.is_empty() || outs.is_empty() { Vec::new() } else { both };
+            push(DataType::Input, ins);
+            push(DataType::Output, outs);
+            push(DataType::InputOutput, both);
+        }
+        Transmission::Energy => {
+            // `setupInputConfig(ENERGY, energyContainer)`; the Solar Neutron Activator has none.
+            if !m.solar() {
+                out.push(Slots { data: DataType::Input, of: Vec::new() });
+            }
+        }
+    }
+    out
+}
+
+/// The machine's second item input: the slot that fills its chemical buffer, else the Combiner's
+/// extra input (upstream's `EXTRA` slot).
+fn second(m: &Machine) -> Option<usize> {
+    m.buffer.map(|b| b.slot).or(m.extra)
+}
+
+/// What data type `d` reaches of `t` on `m`: none when `m` does not support it (or for `NONE`).
+pub fn slots_of(m: &Machine, t: Transmission, d: DataType) -> Option<Slots> {
+    layout(m, t).into_iter().find(|s| s.data == d)
+}
+
+/// Whether `m` supports data type `d` for `t` (`ConfigInfo.supports`; none always).
+pub fn supports(m: &Machine, t: Transmission, d: DataType) -> bool {
+    d == DataType::None || slots_of(m, t, d).is_some()
+}
+
+/// The next (or previous) supported data type after `d` (`ConfigInfo.incrementDataType`).
+pub fn cycle(m: &Machine, t: Transmission, d: DataType, forward: bool) -> DataType {
+    let n = DATA_TYPES.len();
+    let at = d as usize;
+    (1..=n)
+        .map(|step| if forward { (at + step) % n } else { (at + n - step) % n })
+        .map(|i| DATA_TYPES[i])
+        .find(|&next| supports(m, t, next))
+        .unwrap_or(DataType::None)
+}
+
+/// The config that matches how machine `m` behaved before side configuration existed (its block's
+/// static Horizon sides): the item faces of `process::container` (the top fills the input, the
+/// bottom gives the outputs, the four others fill the second input or the input), every tank and
+/// the energy buffer on every side, and the output tanks ejected to every side. None when `m` has
+/// no config of `t`. Machines only face horizontally, so top and bottom are up and down.
+pub fn legacy(m: &Machine, t: Transmission) -> Option<Config> {
+    let types = layout(m, t);
+    if types.is_empty() {
+        return None;
+    }
+    let has = |d: DataType| types.iter().any(|s| s.data == d);
+    let pick = |order: &[DataType]| order.iter().copied().find(|&d| has(d)).unwrap_or(DataType::None);
+    let sides = match t {
+        Transmission::Item => {
+            let horizontal = pick(&[DataType::Extra, DataType::Input]);
+            let mut s = [horizontal; 6];
+            s[cube::TOP] = pick(&[DataType::Input]);
+            s[cube::BOTTOM] = pick(&[DataType::Output]);
+            s
+        }
+        _ => [pick(&[DataType::InputOutput, DataType::Input, DataType::Output]); 6],
+    };
+    // The machines always pushed their output tanks out; they never pushed items.
+    let eject = matches!(t, Transmission::Fluid | Transmission::Chemical) && types.iter().any(|s| s.data.can_output());
+    Some(Config { sides, eject })
+}
+
+/// Menu data the machine's screen draws its side config from: two entries per transmission (16-bit
+/// on the wire): sides 0-2 in four bits each, then sides 3-5, the eject flag (bit 12) and whether
+/// the machine has this config (bit 13).
+pub const DATA_LEN: usize = 8;
+
+pub fn pack(config: Option<Config>) -> [i32; 2] {
+    let Some(c) = config else { return [0, 0] };
+    let nibbles = |from: usize| (0..3).fold(0, |acc, i| acc | ((c.sides[from + i] as i32) << (4 * i)));
+    [nibbles(0), nibbles(3) | (c.eject as i32) << 12 | 1 << 13]
+}
+
+pub fn unpack(data: [i32; 2]) -> Option<Config> {
+    if data[1] & 1 << 13 == 0 {
+        return None;
+    }
+    let side = |i: usize| DataType::from_byte(((data[i / 3] >> (4 * (i % 3))) & 0xF) as u8);
+    Some(Config { sides: std::array::from_fn(side), eject: data[1] & 1 << 12 != 0 })
+}
+
+/// The Configurator's mode (`ItemConfigurator.ConfiguratorMode`, upstream ordinals), saved on the
+/// item as `minecraft:custom_data.mekanism_mode`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConfiguratorMode {
+    Configurate(Transmission),
+    Empty,
+    Rotate,
+    Wrench,
+}
+
+/// Modes as the Configurator cycles them; `CONFIGURATE_HEAT` (ordinal 4) is skipped (no heat config).
+pub const MODES: [ConfiguratorMode; 7] = [
+    ConfiguratorMode::Configurate(Transmission::Item),
+    ConfiguratorMode::Configurate(Transmission::Fluid),
+    ConfiguratorMode::Configurate(Transmission::Chemical),
+    ConfiguratorMode::Configurate(Transmission::Energy),
+    ConfiguratorMode::Empty,
+    ConfiguratorMode::Rotate,
+    ConfiguratorMode::Wrench,
+];
+
+impl ConfiguratorMode {
+    /// A Configurator without a saved mode rotates, as every Configurator did before its modes were
+    /// ported (upstream's new item starts in `CONFIGURATE_ITEMS`).
+    pub const DEFAULT: ConfiguratorMode = ConfiguratorMode::Rotate;
+
+    pub fn ordinal(self) -> u8 {
+        match self {
+            ConfiguratorMode::Configurate(t) => t as u8,
+            ConfiguratorMode::Empty => 5,
+            ConfiguratorMode::Rotate => 6,
+            ConfiguratorMode::Wrench => 7,
+        }
+    }
+
+    pub fn from_ordinal(b: Option<u8>) -> ConfiguratorMode {
+        b.and_then(|b| MODES.iter().copied().find(|m| m.ordinal() == b)).unwrap_or(Self::DEFAULT)
+    }
+
+    pub fn next(self) -> ConfiguratorMode {
+        let at = MODES.iter().position(|&m| m == self).unwrap_or(0);
+        MODES[(at + 1) % MODES.len()]
+    }
+
+    /// `MekanismLang.CONFIGURATOR_*`.
+    pub fn name(self) -> String {
+        match self {
+            ConfiguratorMode::Configurate(t) => format!("Configurate ({})", t.name()),
+            ConfiguratorMode::Empty => "Empty".to_owned(),
+            ConfiguratorMode::Rotate => "Rotate".to_owned(),
+            ConfiguratorMode::Wrench => "Wrench".to_owned(),
+        }
+    }
+}
+
+/// The cube's energy side mode as a data type, and back (its config supports none, input, output).
+pub fn from_cube(mode: cube::Mode) -> DataType {
+    match mode {
+        cube::Mode::None => DataType::None,
+        cube::Mode::Input => DataType::Input,
+        cube::Mode::Output => DataType::Output,
+    }
+}
+
+// ---- The side config screen (drawn over a machine's screen) -------------------------------------
+
+/// The tab that switches a machine's screen to its side config and back.
+pub const TAB: [f32; 4] = [152.0, 3.0, 20.0, 10.0];
+/// The first transmission row; each row is `ROW_STEP` lower.
+const ROW_Y: f32 = 18.0;
+const ROW_STEP: f32 = 13.0;
+/// The six side buttons of a row (in `cube`'s relative order) and its eject toggle.
+const SIDE_X: f32 = 40.0;
+const SIDE_STEP: f32 = 18.0;
+const BUTTON: [f32; 2] = [17.0, 11.0];
+const EJECT_X: f32 = 150.0;
+/// The panel the rows are drawn on.
+pub const PANEL: [f32; 4] = [6.0, 15.0, 166.0, 56.0];
+
+/// Menu buttons: `BUTTON_BASE + 16 * transmission + 2 * side + back`; the eject toggle is side 6.
+pub const BUTTON_BASE: i32 = 200;
+
+/// The rect of side `rel` (0-5) or the eject toggle (6) in row `row`.
+pub fn button_rect(row: usize, rel: usize) -> [f32; 4] {
+    let y = ROW_Y + ROW_STEP * row as f32;
+    let x = if rel == 6 { EJECT_X } else { SIDE_X + SIDE_STEP * rel as f32 };
+    [x, y, BUTTON[0], BUTTON[1]]
+}
+
+/// The label's place in row `row`.
+pub fn row_label(row: usize) -> [f32; 2] {
+    [9.0, ROW_Y + ROW_STEP * row as f32 + 2.0]
+}
+
+/// What a click at `at` (screen coordinates) on the rows of `rows` (the transmissions the machine
+/// has, in drawing order) hits: (transmission, side or 6 for eject).
+pub fn hit(rows: &[Transmission], at: [f32; 2]) -> Option<(Transmission, usize)> {
+    rows.iter().enumerate().find_map(|(row, &t)| {
+        (0..7).find(|&rel| inside(button_rect(row, rel), at)).map(|rel| (t, rel))
+    })
+}
+
+pub fn inside([x, y, w, h]: [f32; 4], [px, py]: [f32; 2]) -> bool {
+    px >= x && px < x + w && py >= y && py < y + h
+}
+
+/// The menu button for a click on side `rel` (6: eject) of `t`.
+pub fn button_id(t: Transmission, rel: usize, back: bool) -> i32 {
+    BUTTON_BASE + 16 * t as i32 + 2 * rel as i32 + back as i32
+}
+
+/// A menu button id back: (transmission, side or 6, back).
+pub fn button_action(id: i32) -> Option<(Transmission, usize, bool)> {
+    let n = id.checked_sub(BUTTON_BASE).filter(|n| (0..64).contains(n))?;
+    let t = *TRANSMISSIONS.get((n / 16) as usize)?;
+    let rel = ((n % 16) / 2) as usize;
+    (rel <= 6).then_some((t, rel, n % 2 == 1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::machine::{self, MACHINES};
+
+    fn by_block(id: &str) -> &'static Machine {
+        MACHINES.iter().find(|m| m.block == id).unwrap()
+    }
+
+    #[test]
+    fn bytes_round_trip_and_old_data_reads_as_none() {
+        let c = Config { sides: [DataType::Output, DataType::Input, DataType::Extra, DataType::None, DataType::InputOutput, DataType::Energy], eject: true };
+        assert_eq!(Config::from_bytes(&c.to_bytes()), Some(c));
+        assert_eq!(Config::from_bytes(&[1, 2, 3]), None);
+        // No eject byte: off. Unknown ordinals: none.
+        assert_eq!(Config::from_bytes(&[4, 4, 4, 4, 4, 99]).unwrap(), Config { sides: [DataType::Output, DataType::Output, DataType::Output, DataType::Output, DataType::Output, DataType::None], eject: false });
+    }
+
+    #[test]
+    fn menu_data_round_trips_in_16_bits() {
+        for m in &MACHINES {
+            for t in TRANSMISSIONS {
+                let c = legacy(m, t);
+                let packed = pack(c);
+                assert!(packed.iter().all(|&v| (0..=0x7FFF).contains(&v)));
+                assert_eq!(unpack(packed), c, "{} {t:?}", m.block);
+            }
+        }
+        let all = Config { sides: [DataType::Extra; 6], eject: true };
+        assert_eq!(unpack(pack(Some(all))), Some(all));
+    }
+
+    #[test]
+    fn legacy_items_are_the_old_static_faces() {
+        // Enrichment Chamber: top input, bottom output, sides input; nothing ejects items.
+        let m = by_block("mekanism:enrichment_chamber");
+        let c = legacy(m, Transmission::Item).unwrap();
+        assert_eq!(c.sides[cube::TOP], DataType::Input);
+        assert_eq!(c.sides[cube::BOTTOM], DataType::Output);
+        assert_eq!(c.sides[cube::FRONT], DataType::Input);
+        assert!(!c.eject);
+        // Osmium Compressor: sides fill the osmium slot (upstream's extra slot).
+        let m = by_block("mekanism:osmium_compressor");
+        let c = legacy(m, Transmission::Item).unwrap();
+        assert_eq!(c.sides[cube::LEFT], DataType::Extra);
+        assert_eq!(slots_of(m, Transmission::Item, DataType::Extra).unwrap().of, vec![m.buffer.unwrap().slot]);
+        // Each legacy side reaches what the old face reached.
+        for m in &MACHINES {
+            let Some(c) = legacy(m, Transmission::Item) else { continue };
+            let old = [m.outputs(), m.input.into_iter().collect(), second(m).or(m.input).into_iter().collect()];
+            let reach = |rel: usize| slots_of(m, Transmission::Item, c.sides[rel]).map_or(Vec::new(), |s| s.of);
+            assert_eq!(reach(cube::BOTTOM), old[0], "{} bottom", m.block);
+            assert_eq!(reach(cube::TOP), old[1], "{} top", m.block);
+            assert_eq!(reach(cube::FRONT), old[2], "{} front", m.block);
+        }
+    }
+
+    #[test]
+    fn legacy_tanks_reach_every_tank_and_eject_outputs() {
+        for m in &MACHINES {
+            let Some(tanks) = m.tanks else {
+                assert!(legacy(m, Transmission::Fluid).is_none() && legacy(m, Transmission::Chemical).is_none());
+                continue;
+            };
+            let mut reached: Vec<usize> = [Transmission::Fluid, Transmission::Chemical]
+                .into_iter()
+                .filter_map(|t| legacy(m, t).and_then(|c| slots_of(m, t, c.sides[cube::FRONT])))
+                .flat_map(|s| s.of)
+                .collect();
+            reached.sort_unstable();
+            assert_eq!(reached, (0..tanks.count()).collect::<Vec<_>>(), "{}", m.block);
+        }
+        let oxidizer = by_block("mekanism:chemical_oxidizer");
+        assert_eq!(legacy(oxidizer, Transmission::Chemical), Some(Config { sides: [DataType::Output; 6], eject: true }));
+        assert_eq!(legacy(oxidizer, Transmission::Fluid), None);
+        let separator = by_block("mekanism:electrolytic_separator");
+        assert_eq!(legacy(separator, Transmission::Fluid), Some(Config { sides: [DataType::Input; 6], eject: false }));
+        let rotary = by_block("mekanism:rotary_condensentrator");
+        assert_eq!(slots_of(rotary, Transmission::Fluid, DataType::InputOutput).unwrap().of, vec![machine::ROTARY_FLUID]);
+    }
+
+    #[test]
+    fn energy_is_input_only_and_the_activator_has_none() {
+        let m = by_block("mekanism:enrichment_chamber");
+        assert_eq!(legacy(m, Transmission::Energy), Some(Config { sides: [DataType::Input; 6], eject: false }));
+        assert_eq!(cycle(m, Transmission::Energy, DataType::Input, true), DataType::None);
+        assert_eq!(cycle(m, Transmission::Energy, DataType::None, true), DataType::Input);
+        assert_eq!(legacy(by_block("mekanism:solar_neutron_activator"), Transmission::Energy), None);
+    }
+
+    #[test]
+    fn cycling_skips_unsupported_types_both_ways() {
+        let m = by_block("mekanism:combiner");
+        let t = Transmission::Item;
+        let forward: Vec<DataType> = std::iter::successors(Some(DataType::None), |&d| Some(cycle(m, t, d, true))).take(6).collect();
+        assert_eq!(forward, [DataType::None, DataType::Input, DataType::Output, DataType::InputOutput, DataType::Extra, DataType::None]);
+        assert_eq!(cycle(m, t, DataType::None, false), DataType::Extra);
+        assert_eq!(cycle(m, t, DataType::Input, false), DataType::None);
+    }
+
+    #[test]
+    fn configurator_modes_keep_upstream_ordinals() {
+        assert_eq!(ConfiguratorMode::from_ordinal(None), ConfiguratorMode::Rotate);
+        assert_eq!(ConfiguratorMode::from_ordinal(Some(0)), ConfiguratorMode::Configurate(Transmission::Item));
+        assert_eq!(ConfiguratorMode::from_ordinal(Some(3)), ConfiguratorMode::Configurate(Transmission::Energy));
+        // Heat (4) is not ported.
+        assert_eq!(ConfiguratorMode::from_ordinal(Some(4)), ConfiguratorMode::Rotate);
+        assert_eq!(ConfiguratorMode::from_ordinal(Some(7)), ConfiguratorMode::Wrench);
+        let all: Vec<_> = std::iter::successors(Some(MODES[0]), |m| Some(m.next())).take(8).collect();
+        assert_eq!(all[7], MODES[0]);
+        assert_eq!(&all[..7], &MODES);
+    }
+
+    #[test]
+    fn buttons_round_trip() {
+        for t in TRANSMISSIONS {
+            for rel in 0..7 {
+                for back in [false, true] {
+                    assert_eq!(button_action(button_id(t, rel, back)), Some((t, rel, back)));
+                }
+            }
+        }
+        assert_eq!(button_action(machine::BUTTON_REDSTONE), None);
+        let rows = [Transmission::Item, Transmission::Energy];
+        let [x, y, ..] = button_rect(1, 6);
+        assert_eq!(hit(&rows, [x + 1.0, y + 1.0]), Some((Transmission::Energy, 6)));
+        assert!(button_rect(3, 6)[1] + BUTTON[1] <= PANEL[1] + PANEL[3]);
+    }
+}

@@ -20,6 +20,8 @@
 //! - `security` (Horizon-free) and `securities`: owners, security modes, trusted lists,
 //!   the Security Desk and `/mekanism_security` (M08).
 //! - `compat`: the old host calls and event shapes over the new API (docs/sessions/w3-pin-move.md).
+//! - `sideconfig` (Horizon-free) and `sideconfigs`: side configuration, auto-eject and the
+//!   Configurator's modes on capabilities per side (docs/sessions/w4-sided-io.md).
 //!
 //! How it plugs into Horizon 8a268c6 (`Hooks::register`):
 //! - One block entity type per block, its id the block id (`content_ids::BLOCKS`), so the `id` of
@@ -86,6 +88,8 @@ mod oredicts;
 mod recipe;
 mod securities;
 mod security;
+mod sideconfig;
+mod sideconfigs;
 mod seismic;
 mod seismics;
 mod special;
@@ -393,6 +397,7 @@ impl MekanismNative {
         let active = process::tick(host, event, m, &mut self.recipes.lock().unwrap());
         // After the lock is released: a neighbour's `accepts` hook takes it too.
         process::eject_output(host, event, m);
+        sideconfigs::eject_items(host, event, m);
         if !m.sound.is_empty() {
             let volume = upgrade::volume(process::installed(&event.entity.nbt)[upgrade::Upgrade::Muffling.index()]);
             self.hum_at(host, event.pos, m.sound, m.sound_ticks, active, SOUND_BLOCKS, volume);
@@ -516,6 +521,8 @@ fn give(host: &mut dyn ServerHost, pos: [i32; 3], dir: usize, budget: i32, store
             if read_sides(&m.nbt).unwrap_or(cube::DEFAULT_SIDES)[their_side] != Mode::Input {
                 return;
             }
+        } else if !sideconfigs::takes_energy(&m.id, &m.nbt, cube::relative(cube::opposite(dir), their_facing)) {
+            return;
         }
         let theirs = read_energy(&m.nbt, ENERGY);
         moved = acceptor.accept(budget, stored, theirs);
@@ -823,7 +830,10 @@ impl BlockEntityPart for MekBlock {
     fn screen_draw(&self, host: &dyn ClientHost, event: &mut mod_api::ScreenDrawEvent<'_>) {
         let event = &mut ScreenDrawEvent { block: event.block, data: event.data, batch: &mut *event.draw, origin: event.origin };
         match self.kind {
-            Kind::Machine(m) => process::draw(host, event, m),
+            Kind::Machine(m) => {
+                process::draw(host, event, m);
+                sideconfigs::draw(host, event, m);
+            }
             Kind::Factory(f) => factories::draw(host, event, &f),
             Kind::Generator(g) => generators::draw(host, event, g),
             Kind::Bounding => {
@@ -846,7 +856,10 @@ impl BlockEntityPart for MekBlock {
     /// ContainerButtonClick packet and handled in `menu_button`.
     fn screen_click(&self, _host: &dyn ClientHost, event: &mut ScreenClickEvent<'_>) -> Option<i32> {
         match self.kind {
-            Kind::Machine(m) => process::click(m, event.at),
+            Kind::Machine(m) => match sideconfigs::click(m, event.data, event.at, event.right) {
+                Some(button) => button,
+                None => process::click(m, event.at),
+            },
             Kind::Factory(f) => factories::click(&f, event.at),
             Kind::Cube { .. } => cube::side_button_at(event.at, event.right),
             Kind::Tank(_) => tank::button_at(event.at, event.right),
@@ -859,7 +872,10 @@ impl BlockEntityPart for MekBlock {
 
     fn screen_tooltip(&self, _host: &dyn ClientHost, event: &mut ScreenTooltipEvent<'_>) {
         match self.kind {
-            Kind::Machine(m) => event.lines.extend(machine::tooltip(m, event.data, event.at)),
+            Kind::Machine(m) => {
+                event.lines.extend(machine::tooltip(m, event.data, event.at));
+                event.lines.extend(sideconfigs::tooltip_at(m, event.data, event.at));
+            }
             Kind::Factory(f) => event.lines.extend(factories::tooltip(&f, event.data, event.at)),
             Kind::Generator(g) => event.lines.extend(generators::tooltip(g, event.data, event.at)),
             Kind::Bounding => {
@@ -926,7 +942,11 @@ impl BlockEntityPart for MekBlock {
 /// The old `menu_button` hook's body, on the old-shaped event.
 fn menu_button(host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>, kind: Kind) {
     match kind {
-        Kind::Machine(m) => process::button(m, &mut event.entity.nbt, event.id),
+        Kind::Machine(m) => {
+            if !sideconfigs::button(host, event.pos, m, &mut event.entity.nbt, event.id) {
+                process::button(m, &mut event.entity.nbt, event.id);
+            }
+        }
         Kind::Factory(f) => factories::button(&f, &mut event.entity.nbt, event.id),
         Kind::Special(b) => special::button(host, event, b),
         Kind::Tank(t) => {
@@ -1063,7 +1083,7 @@ impl MekanismNative {
                 return Flow::Cancel;
             }
             // Here, not in `use_item_on`: that runs after the block's own use, which opens the screen.
-            if item == CONFIGURATOR && configure(host, pos, face) {
+            if item == CONFIGURATOR && sideconfigs::use_on(host, pos, face) {
                 return Flow::Cancel;
             }
         }
@@ -1256,6 +1276,10 @@ impl MekanismNative {
             event.lines.extend(teleporters::tooltip(event.stack));
             return;
         }
+        if item == CONFIGURATOR {
+            event.lines.push(sideconfigs::tooltip(event.stack));
+            return;
+        }
         if let Some(t) = tank::tier_of(&item) {
             event.lines.push(tanks::tooltip(event.stack, t));
             return;
@@ -1285,6 +1309,9 @@ impl MekanismNative {
         }
         if item == seismic::READER {
             return seismics::use_reader(host);
+        }
+        if item == CONFIGURATOR {
+            return sideconfigs::use_item(host, &self.gear, event.stack);
         }
         if matches!(self.gear.use_item(host, event.stack), Flow::Cancel) {
             return Flow::Cancel;
@@ -1323,9 +1350,11 @@ impl Hooks for MekanismMod {
                 r.block_energy(&key, e);
             }
             if let Some(t) = fluid_tanks(kind, block) {
-                fluid_filter::register(r, block, t.clone(), move |host, tank, fluid| accepts_fluid(host, kind, block, tank, fluid));
+                let gate = sideconfigs::fluid_gate(kind);
+                fluid_filter::register(r, block, t.clone(), move |host, tank, fluid| accepts_fluid(host, kind, block, tank, fluid), gate);
                 r.block_fluids(&key, t);
             }
+            sideconfigs::register(r, block, kind);
         }
         for &item in content_ids::ITEMS {
             let key = r.item_key(item);

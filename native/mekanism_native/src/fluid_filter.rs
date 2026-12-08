@@ -13,15 +13,23 @@
 //! - `fluid` is the id string: a registered fluid's id, or the retained name of an unresolved
 //!   one (chemicals such as `mekanism:hydrogen`, which share the tanks but are no registered
 //!   fluid: the game keeps them as `FluidIdentity::Unresolved` and writes their name back).
+//! - A machine's side configuration (`sideconfigs::fluid_gate`, Wave 4) narrows a side to the
+//!   tanks its fluid and chemical data types reach, each filling and draining only as its data
+//!   type allows. Without a gate (other blocks, machines without a saved config) every tank the
+//!   side's static faces list is reached, as before.
 use std::cell::RefCell;
 use std::sync::Arc;
 
 use mod_api::{
-    BlockSide, Capability, FLUIDS, FluidIdentity, FluidResource, ModFluidTanks, Registrar,
+    BlockEntityRef, BlockSide, Capability, FLUIDS, FluidIdentity, FluidResource, ModFluidTanks, Registrar,
     ResourceHandler, ServerHost, Transaction,
 };
 
 type Accepts = dyn Fn(&mut dyn ServerHost, usize, &str) -> bool + Send + Sync;
+
+/// The tanks a side reaches, by the block's own tank number, with whether each fills and drains
+/// there; none for no narrowing. Asked once per lookup (a config change invalidates kept lookups).
+pub type Gate = dyn Fn(&mut dyn ServerHost, BlockSide, Option<BlockEntityRef>) -> Option<Vec<(usize, bool, bool)>> + Send + Sync;
 
 thread_local! {
     /// The positions and sides this thread is asking the game's own handler for right now: the
@@ -43,26 +51,28 @@ impl Drop for Asking {
 }
 
 /// Register the filtering `FLUIDS` provider for `block`, whose tanks are `tanks` (the same table
-/// lib.rs gives `r.block_fluids`).
+/// lib.rs gives `r.block_fluids`), narrowed per side by `gate` if any.
 pub fn register(
     r: &mut dyn Registrar,
     block: &'static str,
     tanks: ModFluidTanks,
     accepts: impl Fn(&mut dyn ServerHost, usize, &str) -> bool + Send + Sync + 'static,
+    gate: Option<Arc<Gate>>,
 ) {
     let key = r.block_key(block);
     let tanks = Arc::new(tanks);
     let accepts: Arc<Accepts> = Arc::new(accepts);
-    r.block_capability_before_game(&FLUIDS, &key, move |host, at, _state, _entity| {
+    r.block_capability_before_game(&FLUIDS, &key, move |host, at, _state, entity| {
         if ASKING.with(|a| a.borrow().contains(&at)) {
             return None;
         }
+        let visible = gate.as_ref().and_then(|g| g(host, at, entity));
         let inner = {
             ASKING.with(|a| a.borrow_mut().push(at));
             let _guard = Asking(at);
             at.level.capability(host, &FLUIDS, at.pos, at.side)?
         };
-        Some(Box::new(Filtered { inner, at, tanks: tanks.clone(), accepts: accepts.clone() })
+        Some(Box::new(Filtered { inner, at, tanks: tanks.clone(), accepts: accepts.clone(), visible })
             as Box<dyn ResourceHandler<FluidResource>>)
     });
 }
@@ -73,16 +83,35 @@ struct Filtered {
     at: BlockSide,
     tanks: Arc<ModFluidTanks>,
     accepts: Arc<Accepts>,
+    /// The side config's narrowing: (tank, fills, drains) by this handler's index.
+    visible: Option<Vec<(usize, bool, bool)>>,
 }
 
 impl Filtered {
-    /// The block's own tank number of side index `index` (the game's `side_tanks`).
-    fn real(&self, index: usize) -> Option<usize> {
+    /// The block's own tank numbers in the game's side order (the game's `side_tanks`).
+    fn side_tanks(&self) -> Box<dyn Iterator<Item = usize> + '_> {
         let n = self.tanks.tanks.len();
         match self.at.side {
-            Some(face) => self.tanks.faces[face as usize].iter().copied().filter(|&t| t < n).nth(index),
-            None => (index < n).then_some(index),
+            Some(face) => Box::new(self.tanks.faces[face as usize].iter().copied().filter(move |&t| t < n)),
+            None => Box::new(0..n),
         }
+    }
+    /// The block's own tank number of this handler's index `index`.
+    fn real(&self, index: usize) -> Option<usize> {
+        match &self.visible {
+            Some(v) => v.get(index).map(|e| e.0),
+            None => self.side_tanks().nth(index),
+        }
+    }
+    /// The game handler's index of this handler's index `index`, if the side lets it fill
+    /// (`Some(true)`) or drain (`Some(false)`); any index as it is without a narrowing.
+    fn inner_index(&self, index: usize, fill: Option<bool>) -> Option<usize> {
+        let Some(v) = &self.visible else { return Some(index) };
+        let &(real, fills, drains) = v.get(index)?;
+        if fill.is_some_and(|f| if f { !fills } else { !drains }) {
+            return None;
+        }
+        self.side_tanks().position(|t| t == real)
     }
     /// Whether the mod lets `resource` into side index `index`. Only fillable tanks are asked,
     /// as the old game asked only those; any other index answers true and the game refuses it.
@@ -107,19 +136,23 @@ impl ResourceHandler<FluidResource> for Filtered {
         self.inner.set_max_stack_size(host, tx, limit)
     }
     fn size(&self, host: &mut dyn ServerHost) -> usize {
-        self.inner.size(host)
+        match &self.visible {
+            Some(v) => v.len(),
+            None => self.inner.size(host),
+        }
     }
     fn resource(&self, host: &mut dyn ServerHost, index: usize) -> Option<FluidResource> {
-        self.inner.resource(host, index)
+        self.inner.resource(host, self.inner_index(index, None)?)
     }
     fn amount(&self, host: &mut dyn ServerHost, index: usize) -> u32 {
-        self.inner.amount(host, index)
+        self.inner_index(index, None).map_or(0, |i| self.inner.amount(host, i))
     }
     fn capacity(&self, host: &mut dyn ServerHost, index: usize, resource: &FluidResource) -> u32 {
-        self.inner.capacity(host, index, resource)
+        self.inner_index(index, None).map_or(0, |i| self.inner.capacity(host, i, resource))
     }
     fn is_valid(&self, host: &mut dyn ServerHost, index: usize, resource: &FluidResource) -> bool {
-        self.inner.is_valid(host, index, resource) && self.accepts(host, index, resource)
+        self.inner_index(index, Some(true)).is_some_and(|i| self.inner.is_valid(host, i, resource))
+            && self.accepts(host, index, resource)
     }
     fn insert(
         &self,
@@ -129,10 +162,11 @@ impl ResourceHandler<FluidResource> for Filtered {
         resource: &FluidResource,
         amount: u32,
     ) -> u32 {
+        let Some(inner) = self.inner_index(index, Some(true)) else { return 0 };
         if amount > 0 && !self.accepts(host, index, resource) {
             return 0;
         }
-        self.inner.insert(host, tx, index, resource, amount)
+        self.inner.insert(host, tx, inner, resource, amount)
     }
     fn extract(
         &self,
@@ -142,7 +176,10 @@ impl ResourceHandler<FluidResource> for Filtered {
         resource: &FluidResource,
         amount: u32,
     ) -> u32 {
-        self.inner.extract(host, tx, index, resource, amount)
+        match self.inner_index(index, Some(false)) {
+            Some(inner) => self.inner.extract(host, tx, inner, resource, amount),
+            None => 0,
+        }
     }
     /// The old game's fill order (fdc87ae `native_fluid_insert`): first the tanks that already
     /// hold this fluid, then the others, each pass in the side's order. The trait's default
