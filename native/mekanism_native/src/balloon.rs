@@ -119,12 +119,14 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// A balloon to summon next server tick: where, with what, and the item to give back if it fails.
+/// A balloon to summon next server tick: where, with what, the item to give back if it fails, and the
+/// replaceable blocks to clear once it is summoned (`ItemBalloon.useOn`).
 struct Spawn {
     dimension: String,
     pos: [f64; 3],
     data: Data,
     item: ItemStack,
+    clear: Vec<[i32; 3]>,
 }
 
 static SPAWNS: Mutex<Vec<Spawn>> = Mutex::new(Vec::new());
@@ -361,6 +363,14 @@ fn spawn(host: &mut dyn ServerHost, s: Spawn) {
     };
     set_data(host, id, s.data);
     lock(&INIT).insert(id, s.data);
+    // Only now: a failed summon leaves the blocks as they were.
+    if !s.clear.is_empty() {
+        if let Some(airs) = host.default_state(AIR) {
+            for at in s.clear {
+                host.set_block(&s.dimension, at, airs, 3);
+            }
+        }
+    }
 }
 
 /// `stack.consume(1, player)`: one fewer in the hand, nothing taken in creative. The one used, or
@@ -385,10 +395,20 @@ fn consume(host: &mut dyn ServerHost, player: u128, hand: Hand, stack: &ItemStac
     Some(one)
 }
 
-/// Takes one balloon item and queues its balloon. Whether it was queued.
-fn queue(host: &mut dyn ServerHost, dimension: String, pos: [f64; 3], data: Data, player: u128, hand: Hand, stack: &ItemStack) -> bool {
+/// Takes one balloon item and queues its balloon (and the blocks to clear after it). Whether it was queued.
+#[allow(clippy::too_many_arguments)]
+fn queue(
+    host: &mut dyn ServerHost,
+    dimension: String,
+    pos: [f64; 3],
+    data: Data,
+    clear: Vec<[i32; 3]>,
+    player: u128,
+    hand: Hand,
+    stack: &ItemStack,
+) -> bool {
     let Some(item) = consume(host, player, hand, stack) else { return false };
-    lock(&SPAWNS).push(Spawn { dimension, pos, data, item });
+    lock(&SPAWNS).push(Spawn { dimension, pos, data, item, clear });
     true
 }
 
@@ -404,7 +424,7 @@ pub fn right_click_item(host: HostSide, event: &mut mod_api::RightClickItemEvent
     let pos = logic::free_spawn(at, yaw, click.hand == Hand::Main);
     let dimension = click.dimension.key().id().to_string();
     let data = Data { color, ..Data::default() };
-    *event.cancellation_result = if queue(host, dimension, pos, data, click.player, click.hand, click.stack) {
+    *event.cancellation_result = if queue(host, dimension, pos, data, Vec::new(), click.player, click.hand, click.stack) {
         InteractionResult::SuccessServer
     } else {
         InteractionResult::Fail
@@ -462,12 +482,9 @@ pub fn use_item_on_block(host: HostSide, event: &mut mod_api::UseItemOnBlockEven
     if !(replaceable(&*host, above) && replaceable(&*host, above2)) {
         return fail(event);
     }
-    if let Some(airs) = host.default_state(AIR) {
-        host.set_block(&dimension, above, airs, 3);
-        host.set_block(&dimension, above2, airs, 3);
-    }
+    // The two blocks above are cleared when the balloon has been summoned (`spawn`), not before.
     let data = Data { color, latch: Latch::Block(pos) };
-    if !queue(host, dimension, logic::block_spawn(pos), data, click.player, click.hand, stack) {
+    if !queue(host, dimension, logic::block_spawn(pos), data, vec![above, above2], click.player, click.hand, stack) {
         return fail(event);
     }
     *event.cancellation_result = InteractionResult::SuccessServer;
@@ -500,7 +517,7 @@ pub fn entity_interact(host: HostSide, event: &mut mod_api::EntityInteractEvent<
     }
     let data = Data { color, latch: Latch::Entity(uuid) };
     let spawn_at = logic::entity_spawn(at, height);
-    if !queue(host, event.dimension.to_owned(), spawn_at, data, player.uuid, event.hand, stack) {
+    if !queue(host, event.dimension.to_owned(), spawn_at, data, Vec::new(), player.uuid, event.hand, stack) {
         return Some(InteractionResult::Fail);
     }
     Some(InteractionResult::SuccessServer)

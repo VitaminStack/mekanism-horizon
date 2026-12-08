@@ -97,7 +97,7 @@ balloon (`Fail`): no taming with seeds, no lead, no name tag, no feeding cookies
 | `DEFAULT_COLOR` | `DARK_BLUE` (prefix `blue`, `0xFF366BD0`) | `DEFAULT_COLOR` |
 | colours | item definitions' constant tints | `COLORS` |
 | `ItemBalloon.use` | free balloon at player + `(right ? -0.4 : 0.4, 0, 0.3)` turned by `-yBodyRot`, then `+ (0, 1.75, 0)` (`-1.25 + 3`); consume 1 (not in creative); `SUCCESS_SERVER` | `right_click_item`; summoned next server tick (`SPAWNS`, as the Robit: nothing is summoned while the player's state is swapped in); a failed summon drops the item back |
-| `ItemBalloon.useOn` (sneaking) | fail if a balloon is in `pos..pos+(1,3,1)`; replaceable clicked block uses the one below; block must support its top centre; two replaceable blocks above are removed; balloon at `pos + (0.5, 1.8, 0.5)` latched to `pos` | `use_item_on_block`, phase `ItemAfterBlock`; support = a collision box at the top centre |
+| `ItemBalloon.useOn` (sneaking) | fail if a balloon is in `pos..pos+(1,3,1)`; replaceable clicked block uses the one below; block must support its top centre; two replaceable blocks above are removed; balloon at `pos + (0.5, 1.8, 0.5)` latched to `pos` | `use_item_on_block`, phase `ItemAfterBlock`; support = a collision box at the top centre; the two blocks are cleared only after the deferred `summon` succeeds (a failed one leaves them and drops the item back); they are not checked again in that tick |
 | `interactLivingEntity` (sneaking) | any living entity, players too; no second balloon on one entity (search box `±0.2`, `-0.5 .. height + 4`); balloon at entity + `(0, height + 1.7, 0)` | `entity_interact` |
 | `tick`, out of build height | pop | yes |
 | `tick`, latched block turned air | unlatched | yes |
