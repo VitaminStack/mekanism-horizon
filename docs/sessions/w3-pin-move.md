@@ -206,7 +206,7 @@ Groups as ported (glue files; `pin-move:` and `TODO(pin-move)` are marked in the
   handler answers capacity per resource, and a mod block's tank capacity does not depend on the fluid.
   Tanks that are not in `inputs` now report capacity 0 (the game's rule).
 
-## 6. In-game smoke checklist (Nightly `8a268c6`)
+## 6. In-game smoke checklist (Nightly `nightly-2026-12-06-11cd443`, pin `11cd4438`; bundled in `docs/INGAME_CHECKLIST_WAVE3-5.md` §0)
 
 1. Build with `scripts/Build-Native.ps1 -TrustNativeCode`. Enable `mod.mekanism:true`. Check that `horizon-mods/` holds no `mekanism.hmod` or `mekanismgenerators.hmod`, and that the launcher log shows the package loaded without namespace clash.
 2. **Old world from 0.2.0** (back it up first):

@@ -12,6 +12,8 @@ Tags per step:
 
 **Do not move** while running the commands of one world: all `~` coordinates are relative to where you stand. Start on flat ground with about 12 free blocks around you.
 
+Since the pin move and Waves 3 to 5, some steps here are out of date (build section 0, A1.4, A7.3, B1, B3 rates, C1.5): see "Superseded WAVE3 steps" in [INGAME_CHECKLIST_WAVE3-5.md](INGAME_CHECKLIST_WAVE3-5.md), which bundles everything built since Wave 2 and refers back to this list for the Wave 1 and 2 steps.
+
 Write results into `docs/TESTLOG.md` as one table per world (date, build, test, ok/failed), then update the cells in `docs/TEST_MATRIX.md`.
 
 ---

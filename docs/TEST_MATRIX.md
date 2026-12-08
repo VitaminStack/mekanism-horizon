@@ -2,7 +2,7 @@
 
 As of 07.12.2026, state of `main` at `82d7108` (Wave 1 and Wave 2 merged). Work of the parallel Wave 3 sessions (HDPE/plastic, turbine/fission logic, content parity) is **not** included.
 
-Every cell comes from [TESTLOG.md](TESTLOG.md) or a note in [TODO.md](../TODO.md); nothing here is a new test result. Where two documents disagree, the newer dated entry wins (see "Doc conflicts" at the end). The bundled checklist for everything still open: [INGAME_CHECKLIST_WAVE3.md](INGAME_CHECKLIST_WAVE3.md).
+Every cell comes from [TESTLOG.md](TESTLOG.md) or a note in [TODO.md](../TODO.md); nothing here is a new test result. Where two documents disagree, the newer dated entry wins (see "Doc conflicts" at the end). The bundled checklist for everything still open: [INGAME_CHECKLIST_WAVE3.md](INGAME_CHECKLIST_WAVE3.md); Waves 3 to 5 (built later, not in these matrices yet): [INGAME_CHECKLIST_WAVE3-5.md](INGAME_CHECKLIST_WAVE3-5.md), which maps its checks to the part 2 rows.
 
 ## Legend
 

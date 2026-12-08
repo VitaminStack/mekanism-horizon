@@ -154,7 +154,7 @@ Native (`native/mekanism_native/src`):
   These changes were reverted, and only the fluid files were kept. Parity files are not regenerated in this
   branch.
 
-## 5. In-game checklist (Nightly `8a268c6`)
+## 5. In-game checklist (Nightly `nightly-2026-12-06-11cd443`; bundled in `docs/INGAME_CHECKLIST_WAVE3-5.md` §3)
 
 1. Start: the launcher log shows the package loaded with no "declared twice" or registration refusal. Creative
    search finds `mekanism:brine_bucket` and `mekanismgenerators:deuterium_bucket`.

@@ -130,7 +130,7 @@ Menu JSONs: every machine menu (`content/mekanism/data/mekanism/horizon/menu/<ma
   machine (`block_changed`) or its level unloads (`level_unload`). Empty mode takes the slots only once the
   level is known and puts back every stack that did not spawn.
 
-## 5. In-game checklist (Nightly `8a268c6`)
+## 5. In-game checklist (Nightly `nightly-2026-12-06-11cd443`; bundled in `docs/INGAME_CHECKLIST_WAVE3-5.md` §2)
 
 Build with `scripts/Build-Native.ps1 -TrustNativeCode` (assembles the package; menu JSONs changed).
 

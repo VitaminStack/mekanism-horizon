@@ -190,8 +190,8 @@ Cables:
    - Build a 150-cable Basic line (several chunks long) from 4 generators to 6 machines.
    - Check TPS (`/debug start` or F3) with the line empty, flowing and backed up (machines off). There must be no
      visible lag spike.
-   - Save and quit, reload, and compare the stored energy (Network Reader missing; read a few cables with
-     `/data get block`). The sum must be unchanged.
+   - Save and quit, reload, and compare the stored energy (use the Network Reader, which exists since Wave 5, or read a few
+     cables with `/data get block`). The sum must be unchanged.
 4. Chunk borders: walk away until half the line unloads, come back, and check that the energy flows again and
    the total is unchanged.
 5. Configurator (Configurate mode):

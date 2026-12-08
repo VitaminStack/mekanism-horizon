@@ -52,6 +52,9 @@ Built, compiles, not tested in game; design, NBT, gaps and in-game checklist (wi
 - Cables reach other mods' blocks through Horizon's `ENERGY` capability, and pipes and tubes reach other mods' tanks through `FLUIDS`, both ways.
 - Removed: the per-block evening-out (`transmitter::distribute`, `push_plan`). Network members redraw their arms only after a change next to them instead of every tick.
 
+### In-game checklist for Waves 3 to 5 (2026-12-08)
+- `docs/INGAME_CHECKLIST_WAVE3-5.md`: one bundled checklist for two game sessions covering everything built since Wave 2 and not tested in game (pin smoke test, networks, sided I/O, Smelter/Assemblicator, mod fluids, Turbine, Fission, Fusion, lasers, SPS, nuclear chain, logistics incl. the Entangloporter chunk-unload re-test, gear, Tools/Additions, destructive checks), with `/give`/setup commands, expected values, TODO keys, TEST_MATRIX part 2 links and a report-back format. Wave 1/2 steps stay in `docs/INGAME_CHECKLIST_WAVE3.md` (outdated steps listed). Session-doc checklist headers now name Nightly `11cd443` instead of `8a268c6`; stale Reader and roof-gap steps fixed. Notes in `docs/sessions/w6-ingame-checklist.md`. Docs only.
+
 ### Wave 5 review fixes (2026-12-08)
 - Quantum Entangloporter: a member whose chunk unloads no longer hands its window to the pool. Horizon saves the chunk before `chunk_unload`, so the window was on disk and in the pool at once and existed twice after the reload (`entangloporter::unloaded`). The window now comes back with the chunk; while it is unloaded, the other members do not reach it. Not tested in game.
 
