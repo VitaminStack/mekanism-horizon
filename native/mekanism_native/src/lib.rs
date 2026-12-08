@@ -1468,13 +1468,15 @@ impl Hooks for MekanismMod {
         NATIVE.gear.on_equip(host, event);
     }
 
-    /// A machine's in-memory side config state goes with its block.
-    fn block_changed(&self, _level: &dyn mod_api::LevelHost, event: &mut mod_api::BlockChangedEvent) {
-        sideconfigs::block_changed([event.pos.x, event.pos.y, event.pos.z], event.old.block() != event.new.block());
-    }
-
     fn level_unload(&self, _host: &mut dyn ServerHost, event: &mut mod_api::LevelUnloadEvent<'_>) {
         sideconfigs::level_unloaded(event.dimension);
+    }
+
+    /// The server built its data tables (world open, `/reload`): recipe tables read them again.
+    fn tags_updated(&self, _host: HostSide, event: &mut mod_api::TagsUpdatedEvent) {
+        if matches!(event.cause, mod_api::TagsUpdateCause::ServerDataLoad { .. }) {
+            recipe::data_loaded();
+        }
     }
 
     /// Quantum Entangloporters in the chunk give their window back before it is saved.
@@ -1509,7 +1511,9 @@ impl Hooks for MekanismMod {
 
     /// A block of this package or of Mekanism: Additions replaced by another block: radiation
     /// (`radiations::removing`, for `pre_remove_side_effects`) and Obsidian TNT (`obsidian_tnt.rs`).
+    /// A machine's in-memory side config state goes with its block (any block, checked first).
     fn block_changed(&self, level: &dyn LevelHost, event: &mut mod_api::BlockChangedEvent) {
+        sideconfigs::block_changed([event.pos.x, event.pos.y, event.pos.z], event.old.block() != event.new.block());
         let Some(old) = level.state_block(event.old).filter(|b| b.starts_with("mekanism")) else { return };
         if level.state_block(event.new) == Some(old) {
             return;

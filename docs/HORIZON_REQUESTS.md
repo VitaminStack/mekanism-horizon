@@ -59,7 +59,7 @@ A helper that matches a crafting grid (`match_crafting(grid) -> Option<ItemStack
 
 **Unlocks.** Energized Smelter and the 4 Smelting Factories with every mod's furnace recipes (and without the copy step), the Formulaic Assemblicator and the Crafting Formula. `scripts/gen_smelting.py` and the `mekanism:smelting` copies can then go.
 
-**Done in Wave 4** ([sessions/w4-vanilla-recipes.md](sessions/w4-vanilla-recipes.md)): the smelter reads `minecraft:smelting` through `recipes_of_type`, the Assemblicator matches its grid with `LevelRef::recipe_for("minecraft:crafting")`; `gen_smelting.py` and the copies are removed. Open observation, no request: `recipes_of_type` converts the whole table on every call, so a per-tick reader pays that cost; a reload counter or a stable `Arc` would let mods skip it.
+**Done in Wave 4** ([sessions/w4-vanilla-recipes.md](sessions/w4-vanilla-recipes.md)): the smelter reads `minecraft:smelting` through `recipes_of_type`, the Assemblicator matches its grid with `LevelRef::recipe_for("minecraft:crafting")`; `gen_smelting.py` and the copies are removed. `recipes_of_type` converts the whole table on every call; the tables are therefore read once per `tags_updated` (`ServerDataLoad`), no request needed.
 
 ## 2. Sides per block entity and the position in the container hooks
 

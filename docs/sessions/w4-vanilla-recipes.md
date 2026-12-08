@@ -20,17 +20,21 @@ Upstream: Mekanism 26.3 checkout at parity pin `ae01d09` (`upstream/mekanism-26.
   line for the vanilla copies, the step in `AGENTS-WINDOWS.md` and `docs/INGAME_CHECKLIST_WAVE3.md` 0.1.
 - The type itself stays readable, so a data pack's `mekanism:smelting` recipes still work, as upstream.
 
-### `Table::refresh` cache key
+### `Table::refresh`: one read per data generation
 
 The old key was the slice's address and length. At `8a268c6`, `recipes_of_type` converts the game's table into a
-new `Arc<[Recipe]>` on every call (`horizon-gameplay/src/api_values.rs`, `TryIntoApi for RecipeSnapshot`), but each
-recipe's `json` is the game's own `Arc<Value>`, cloned. The table now keeps the last lists (so those `json` stay
-alive and no address can be reused) and compares them recipe by recipe with `Arc::ptr_eq`; `/reload` parses the
-files again, gives new `json` and the table is parsed again. If Horizon ever rebuilt `json` per call, the table would
-be parsed every call: correct, only slower.
+new `Arc<[Recipe]>` on every call (`horizon-gameplay/src/api_values.rs`, `TryIntoApi for RecipeSnapshot`), so asking
+it on every machine tick costs a full conversion each time.
 
-Gap: the conversion of the whole table per call is still paid on every machine tick (as before for mod types). Not
-measured. Noted in `docs/HORIZON_REQUESTS.md` (request 1, observation only).
+Manager review fix: tables are now kept per **data generation**. `Hooks::tags_updated` with
+`TagsUpdateCause::ServerDataLoad` (fires once the server built its data tables: world open, `/reload`; NeoForge's
+`TagsUpdatedEvent`) calls `recipe::data_loaded`, which bumps a counter. A table asks `recipes_of_type` only when the
+counter moved: the per-tick path is one atomic load. On a new generation the lists are compared with the last ones
+(`Arc::ptr_eq` on each recipe's `json`, the game's own `Arc`, kept alive so no address is reused), and unchanged
+recipes are not parsed again. A table whose types are all empty (asked before a world's data exists) asks again on
+its next use, so it never sticks empty.
+
+Assumes the tables are read on the server only (machine ticks, hopper checks), where `ServerDataLoad` fires.
 
 ## 2. Formulaic Assemblicator (M05)
 
@@ -65,10 +69,19 @@ Behaviour (port of `onUpdateServer`, `checkFormula`, `recalculateRecipe`, `doSin
   auto mode off.
 - **Stock control:** two stock slots per formula cell, by kind in grid order (`stock_map`); organizing as upstream
   (managed slots first, then the free ones; nothing changes if it would not fit).
-- **Unsaved state** (matched recipe, "may try to move", "needs organizing") is kept in memory per dimension and
-  position (`MEMORY`), rebuilt as after loading when lost. The match is recomputed when the grid or formula changes;
+- **Unsaved state** (matched recipe, "may try to move", "needs organizing") is kept in memory (`MEMORY`) per dimension and
+  position, rebuilt as after loading when lost. The match is recomputed when the grid or formula changes;
   a failed lookup is not remembered. A change of the stock slots (hopper, player) re-arms moving and organizing, as
   upstream's `inputSlotChanged` listener.
+- **Memory lifetime** (manager review fix). Each Assemblicator saves a number of its own (`mekanism_fa_token`, Long,
+  made on its first tick); a memory entry belongs to that number, so a new Assemblicator built at the same position
+  starts fresh. Entries not used for 60 s (block broken, exploded, chunk unloaded) are dropped by a sweep in
+  `put_memory`, so the map does not grow. No removal hook is used here: `block_changed` lives in the Wave 4
+  bow/TNT branch's `lib.rs`, and a second implementation would clash at the merge. Checked at `8a268c6`:
+  `ServerDataLoad` fires on every world open (`game.rs`, `reload: false`) and on `/reload` after the recipe swap
+  (`world_entry.rs`); the loot table drops a plain item, so the token never leaves the block. Edge: an Assemblicator broken and
+  placed back at the same spot within 60 s from an item that kept its block entity data reuses the old entry; it
+  holds only derived state (recomputed from the formula, grid and stock), so nothing is lost or duplicated.
 - **Hoppers** fill the stock slots (all sides but the bottom) and take from the outputs (bottom). Energy from every
   side: Horizon's buffer, and `energy.rs` `acceptor` so cubes and Universal Cables push into it.
 - **Players**: the formula slot takes only Crafting Formulas, the energy slot only energy items (menu part).
@@ -99,7 +112,8 @@ Upstream: `common/item/ItemCraftingFormula.java`, `common/component/FormulaCompo
   that fits the recipe through a tag (other planks) is refused at the hopper; players and the tick accept it.
 - Partial insert of a grid stack back into stock (upstream inserts what fits) is all or nothing here.
 - Assemblicators placed before this build had no block entity; if one shows no screen, break and place it again.
-- Smelter: per-tick table conversion cost (section 1).
+- Recipe tables refresh only on `ServerDataLoad` (section 1); if Horizon ever changed recipes without that event,
+  machines would keep the old ones until the next reload.
 
 ## 5. Gates
 
@@ -127,5 +141,7 @@ Upstream: `common/item/ItemCraftingFormula.java`, `common/component/FormulaCompo
 9. Save, quit and reload during auto mode: progress, mode and stock control stay.
 10. Auto mode until stock runs dry, then refill stock by hopper: crafting resumes without pressing a button.
 11. Power by an Energy Cube or a Universal Cable beside it (not only the energy slot).
-12. Performance: with several machines running, watch the tick time. If Horizon rebuilt each recipe's `json` per
-    `recipes_of_type` call, every machine table would be parsed again each tick (section 1).
+12. `/reload` with a data pack that adds a furnace recipe: the smelter takes the new input right after the reload
+    (generation bump through `tags_updated`). Tick time with many smelters stays flat.
+13. Put planks in an Assemblicator's grid (green mark), break it, place a fresh one at the same spot within a minute
+    and put dirt in its grid: the mark stays red (no recipe remembered from the old block).
