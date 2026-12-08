@@ -124,12 +124,18 @@ pub fn save(host: &mut dyn ServerHost) {
     }
 }
 
-/// The start of a running server tick: sources decay about once a second.
+/// The start of a running server tick: the radiation of blocks removed since the last tick becomes
+/// sources (`removed`), and sources decay about once a second.
 pub fn server_tick(host: &mut dyn ServerHost) {
+    REMOVING.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    let dumps = std::mem::take(&mut *DUMPS.lock().unwrap_or_else(|e| e.into_inner()));
     if host.world_dir().is_none() {
         return;
     }
     with(host, |s| {
+        for (dimension, pos, total) in dumps {
+            s.world.radiate(&dimension, pos, total);
+        }
         if !s.world.sources.is_empty() && s.one_in(rad::TICKS_PER_SECOND as u32) {
             s.world.decay_sources();
         }
@@ -274,21 +280,42 @@ fn all_fluids(nbt: &Compound) -> Vec<(String, i32)> {
         .collect()
 }
 
-/// A block of this mod is about to break: its radioactive chemicals become a source at its place
-/// (`dumpRadiation`). Creative tanks keep theirs (`shouldDumpRadiation`); shared frequency and
-/// multiblock contents are not the broken block's. Returns whether anything was let out, so the
-/// caller drops the block without it.
-pub fn broken(host: &mut dyn ServerHost, pos: [i32; 3], id: &str, nbt: &Compound, shared: bool) -> bool {
+/// The radiation a block entity of this mod lets out when it is removed (`dumpRadiation`): its
+/// radioactive chemicals. Creative tanks keep theirs (`shouldDumpRadiation`); shared frequency
+/// and multiblock contents are not the removed block's. A player's break uses it to drop the
+/// block without them.
+pub fn dumped_by(id: &str, nbt: &Compound, shared: bool) -> f64 {
     if shared || tank::tier_of(id).is_some_and(|t| t.creative) {
-        return false;
+        return 0.0;
     }
-    let total: f64 = all_fluids(nbt).iter().filter_map(|(f, a)| rad::dumped(Some(f), *a)).sum();
-    if total <= 0.0 {
-        return false;
+    all_fluids(nbt).iter().filter_map(|(f, a)| rad::dumped(Some(f), *a)).sum()
+}
+
+/// Where a block of this mod was just replaced by another block, with its dimension: Horizon
+/// tells `block_changed` first, then `pre_remove_side_effects` (which names no dimension) for the
+/// same write. Emptied at the start of each server tick.
+static REMOVING: Mutex<Vec<(String, [i32; 3])>> = Mutex::new(Vec::new());
+/// Radiation let out by removed blocks: `(dimension, pos, total)`. The removal hook may not change
+/// the world and has no `ServerHost`, so the sources are added at the next server tick.
+static DUMPS: Mutex<Vec<(String, [i32; 3], f64)>> = Mutex::new(Vec::new());
+
+/// `block_changed`: the block of this mod at `pos` in `dimension` is being replaced.
+pub fn removing(dimension: &str, pos: [i32; 3]) {
+    REMOVING.lock().unwrap_or_else(|e| e.into_inner()).push((dimension.to_owned(), pos));
+}
+
+/// `pre_remove_side_effects` (`TileEntityMekanism.preRemoveSideEffects`): any removal on the
+/// server, a player's break, an explosion or a command alike, lets the radioactive contents out
+/// as a source at `pos`, from the next server tick on.
+pub fn removed(pos: [i32; 3], id: &str, nbt: &Compound, shared: bool) {
+    let total = dumped_by(id, nbt, shared);
+    let mut removing = REMOVING.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(at) = removing.iter().rposition(|(_, p)| *p == pos) else { return };
+    let (dimension, _) = removing.remove(at);
+    drop(removing);
+    if total > 0.0 {
+        DUMPS.lock().unwrap_or_else(|e| e.into_inner()).push((dimension, pos, total));
     }
-    let dimension = host.dimension().to_owned();
-    with(host, |s| s.world.radiate(&dimension, pos, total));
-    true
 }
 
 /// The barrel's one tank, on its top and bottom only (`RelativeSide.TOP`, `BOTTOM`).

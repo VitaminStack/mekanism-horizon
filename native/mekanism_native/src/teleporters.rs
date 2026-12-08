@@ -450,7 +450,9 @@ type Edit = Box<dyn FnOnce(&dyn Host, &mut ItemStack) + Send>;
 /// Changes of a player's main-hand stack, applied in their next `inventory_tick`: the use hooks
 /// give the stack by reference and `carried_stack` works only there (as `items.rs`).
 /// TODO(pin-move): `ItemPlace::PlayerHand` / `PlayerRef::set_inventory_slot` can now write the hand
-/// directly from `use_portable`, without this queue.
+/// directly from `use_portable`, without this queue. Not done (w4-bow-tnt-hooks): with the teleporter
+/// in the off hand a direct write would rebuild the main-hand stack (`edit_data` keeps only
+/// `custom_data`); it needs the used hand from `UseItemEvent.hand` first.
 static PENDING: Mutex<BTreeMap<u128, Vec<Edit>>> = Mutex::new(BTreeMap::new());
 
 /// SNBT of the tags an item keeps in `custom_data`; any other kind is left out.

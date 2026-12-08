@@ -101,6 +101,7 @@ mod upgrade;
 mod transporter;
 mod transporters;
 mod worn;
+mod obsidian_tnt;
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{LazyLock, Mutex};
@@ -112,10 +113,10 @@ use compat::{
 use cube::{Mode, Sides};
 use machine::Machine;
 use mod_api::{
-    ArrowLooseEvent, BlockEntityPart, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickReply,
+    BlockEntityPart, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickReply,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockPart, BlockSignalEvent, BlockState, BreakBlockEvent,
     CanEatEvent, CanPlaceItemEvent, ChunkUnloadEvent, ClientHost, ClientTickPostEvent, Compound, DrawContext,
-    EntityShootBowEvent, Flow, Hooks, Host, HostSide, InteractionResult, InventoryTickEvent, ItemBarEvent, ItemPart,
+    Flow, Hooks, Host, HostSide, InteractionResult, InventoryTickEvent, ItemBarEvent, ItemPart,
     ItemStack, LeftClickBlockEvent, LevelHost, LevelRandomHost, LevelSide, LivingBreatheEvent,
     LivingEntityUseItemFinishEvent, LivingEntityUseItemStartEvent, LivingFallEvent, LivingIncomingDamageEvent,
     LoopContext, LootDropsEvent, MenuPart, MenuSlotRulesEvent, ModContainer, ModEnergyBuffer, ModFluidTanks,
@@ -921,6 +922,14 @@ impl BlockEntityPart for MekBlock {
             _ => None,
         }
     }
+
+    /// Any removal on the server (a player, an explosion, a command): radioactive contents become a
+    /// radiation source (`TileEntityMekanism.preRemoveSideEffects`, M10, `radiations::removed`).
+    fn pre_remove_side_effects(&self, _level: &mut dyn LevelRandomHost, event: &mut mod_api::PreRemoveSideEffectsEvent<'_>) {
+        let shared = matches!(self.kind, Kind::Entangloporter | Kind::Multiblock(_));
+        let pos = [event.pos.x, event.pos.y, event.pos.z];
+        radiations::removed(pos, event.entity.id(), &event.entity.nbt, shared);
+    }
 }
 
 /// The old `menu_button` hook's body, on the old-shaped event.
@@ -990,10 +999,16 @@ impl ItemPart for MekItem {
 
     fn use_animation(&self, _host: &dyn ClientHost, event: &mut UseAnimationEvent<'_>) {
         NATIVE.gear.use_animation(event);
+        NATIVE.worn.use_animation(event);
     }
 
     fn on_use_tick(&self, host: HostSide, event: &mut OnUseTickEvent<'_>) {
         NATIVE.worn.on_use_tick(host, event);
+    }
+
+    /// The Electric Bow's shot (M11), `worn.rs`.
+    fn release_using(&self, host: HostSide, event: &mut mod_api::ReleaseUsingEvent<'_>) {
+        NATIVE.worn.release_using(host, event);
     }
 
     /// Placing a cube or tank item restores what it carries (the old `place_block`).
@@ -1142,11 +1157,14 @@ impl MekanismNative {
                 _ => {}
             }
         }
-        // Radioactive chemicals of a broken block become a radiation source there, and its drop
-        // loses them (M10, `radiations::broken`).
+        // Radioactive chemicals of a broken block become a radiation source there (on removal,
+        // `pre_remove_side_effects`), so its drop loses them (M10, `radiations::dumped_by`).
         if let Some(entity) = host.mod_block_entity(pos) {
             let shared = matches!(kind(&entity.id), Some(Kind::Entangloporter | Kind::Multiblock(_)));
-            if radiations::broken(host, pos, &entity.id, &entity.nbt, shared) {
+            // `block_changed` records the removal's dimension too; this covers a player's break should
+            // it not (the removal hook takes the last record for the position).
+            radiations::removing(host.dimension(), pos);
+            if radiations::dumped_by(&entity.id, &entity.nbt, shared) > 0.0 {
                 let place = (host.dimension().to_owned(), pos);
                 if let Some(contents) = self.broken_tanks.lock().unwrap().get_mut(&place) {
                     contents.0 = None;
@@ -1412,7 +1430,31 @@ impl Hooks for MekanismMod {
         if matches!(event.phase, mod_api::ServerTickPhase::ServerTickStart { world_running: true }) {
             radiations::server_tick(host);
             NATIVE.gear.server_tick(host);
+            obsidian_tnt::server_tick();
         }
+    }
+
+    /// A block of this package or of Mekanism: Additions replaced by another block: radiation
+    /// (`radiations::removing`, for `pre_remove_side_effects`) and Obsidian TNT (`obsidian_tnt.rs`).
+    fn block_changed(&self, level: &dyn LevelHost, event: &mut mod_api::BlockChangedEvent) {
+        let Some(old) = level.state_block(event.old).filter(|b| b.starts_with("mekanism")) else { return };
+        if level.state_block(event.new) == Some(old) {
+            return;
+        }
+        let dimension = event.dimension.key().id();
+        let pos = [event.pos.x, event.pos.y, event.pos.z];
+        radiations::removing(dimension, pos);
+        obsidian_tnt::removed(old, dimension, pos);
+    }
+
+    fn tnt_primed(&self, host: &mut dyn ServerHost, event: &mut mod_api::TntPrimedEvent) -> Flow {
+        obsidian_tnt::tnt_primed(host, event);
+        Flow::Continue
+    }
+
+    fn entity_join_level(&self, host: &mut dyn ServerHost, event: &mut mod_api::EntityJoinLevelEvent<'_>) -> Flow {
+        obsidian_tnt::entity_join_level(host, event);
+        Flow::Continue
     }
 
     fn player_died(&self, host: &mut dyn ServerHost, event: &mut PlayerDiedEvent<'_>) {
@@ -1448,14 +1490,6 @@ impl Hooks for MekanismMod {
 
     fn living_breathe(&self, _context: &dyn LoopContext, event: &mut LivingBreatheEvent<'_>) {
         NATIVE.worn.living_breathe(event);
-    }
-
-    fn arrow_loose(&self, _host: &mut dyn ServerHost, event: &mut ArrowLooseEvent<'_>) -> Flow {
-        NATIVE.worn.arrow_loose(event)
-    }
-
-    fn entity_shoot_bow(&self, host: &mut dyn ServerHost, event: &mut EntityShootBowEvent<'_>) {
-        NATIVE.worn.entity_shoot_bow(host, event);
     }
 
     fn client_tick_post(&self, host: &mut dyn ClientHost, event: &mut ClientTickPostEvent) {

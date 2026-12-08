@@ -181,7 +181,11 @@ impl State {
     /// Queue a change of the main-hand stack. The use hooks run with the player's state swapped in,
     /// where the inventory cannot be written, so `inventory_tick` applies it a moment later.
     // TODO(pin-move): `ItemPlace::PlayerHand { .. }.edit` may change the held stack inside a use hook
-    // now (not checked in game); then this queue through `inventory_tick` is not needed.
+    // now (not checked in game); then this queue through `inventory_tick` is not needed. Checked in
+    // Horizon `8a268c6` (w4-bow-tnt-hooks): `use_item` writes no stale hand back, but `edit_held` is
+    // also reached from `right_click_block`, `living_entity_use_item_finish` and `break_block`
+    // (not checked), and an off-hand use would write the main hand at once, where the queue only
+    // touches it while it holds an item of this package. Needs the used hand and those paths first.
     pub(super) fn edit_held(&self, host: &mut dyn ServerHost, change: impl FnOnce(&mut ItemStack) + Send + 'static) -> bool {
         let Some(player) = host.acting_player() else { return false };
         self.queue(player.uuid, Box::new(change));

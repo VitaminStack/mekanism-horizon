@@ -153,6 +153,17 @@ pub const BOW_CAPACITY: i32 = 120_000;
 pub const BOW_RATE: i32 = 600;
 pub const BOW_COST: i32 = 120;
 pub const BOW_FIRE_COST: i32 = 1_200;
+/// Ticks a bow can be held drawn (`BowItem.getUseDuration`).
+pub const BOW_USE_TICKS: i32 = 72_000;
+/// A draw weaker than this shoots nothing (`BowItem.releaseUsing`).
+pub const BOW_MIN_POWER: f32 = 0.1;
+/// Arrow speed of a full draw in blocks per tick (`shootFromRotation(.., power * 3, 1)`).
+pub const BOW_SPEED: f64 = 3.0;
+/// Base damage of a shot arrow (`AbstractArrow.baseDamage`).
+pub const ARROW_DAMAGE: f64 = 2.0;
+/// Seconds a fire-mode arrow burns: the mode counts as Flame, whose `projectile_spawned` effect
+/// ignites the arrow for 100 seconds (`ItemElectricBow.getEnchantmentLevel`, vanilla `flame.json`).
+pub const BOW_FIRE_SECONDS: i32 = 100;
 
 pub const RUNNERS_CAPACITY: i32 = 64_000;
 pub const RUNNERS_RATE: i32 = 320;
@@ -257,6 +268,12 @@ pub fn bow_cost(fire: bool) -> i32 {
 /// A shot is released only when the bow can pay for it.
 pub fn bow_can_shoot(energy: i32, fire: bool) -> bool {
     energy >= bow_cost(fire)
+}
+
+/// `BowItem.getPowerForTime`: the strength of a draw held `ticks`, 0 to 1 (full after 20 ticks).
+pub fn bow_power(ticks: i32) -> f32 {
+    let f = ticks.max(0) as f32 / 20.0;
+    ((f * f + f * 2.0) / 3.0).min(1.0)
 }
 
 /// Max air supply of a living entity in ticks (`LivingEntity.getMaxAirSupply`).
@@ -542,6 +559,17 @@ mod tests {
         assert!(bow_can_shoot(120, false));
         assert!(!bow_can_shoot(119, false));
         assert!(!bow_can_shoot(1_199, true));
+    }
+
+    #[test]
+    fn bow_draw_power() {
+        assert_eq!(bow_power(0), 0.0);
+        assert_eq!(bow_power(20), 1.0);
+        assert_eq!(bow_power(72_000), 1.0);
+        assert!((bow_power(10) - 1.25 / 3.0).abs() < 1e-6);
+        // Two ticks are too weak to shoot, three are enough.
+        assert!(bow_power(2) < BOW_MIN_POWER);
+        assert!(bow_power(3) >= BOW_MIN_POWER);
     }
 
     #[test]
