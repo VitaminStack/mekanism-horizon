@@ -188,7 +188,7 @@ pub(super) fn use_bucket(host: &mut dyn ServerHost, pos: [i32; 3], face: [i32; 3
         if room >= 1_000 && host.take_items(item, 1) == 1 {
             let left = host.fluid_insert(pos, face, fluid, 1_000);
             debug_assert_eq!(left, 0);
-            host.give_items("minecraft:bucket", 1);
+            give_or_drop(host, "minecraft:bucket", pos);
         }
         return true;
     }
@@ -204,7 +204,7 @@ pub(super) fn use_bucket(host: &mut dyn ServerHost, pos: [i32; 3], face: [i32; 3
         let Some(bucket) = bucket else { return false };
         if host.take_items(item, 1) == 1 {
             host.fluid_extract(dimension, pos, face, 1_000);
-            host.give_items(&bucket, 1);
+            give_or_drop(host, &bucket, pos);
         }
         return true;
     }
@@ -219,28 +219,52 @@ pub(super) fn use_bucket(host: &mut dyn ServerHost, pos: [i32; 3], face: [i32; 3
 /// bucket was used; otherwise the click goes on (the screen opens).
 pub(super) fn use_bucket_on_tanks(host: &mut dyn ServerHost, pos: [i32; 3], face: [i32; 3], item: &str) -> bool {
     let Some(first) = dir_of_normal(face) else { return false };
-    let faces = std::iter::once(first).chain((0..6).filter(move |&d| d != first));
-    if let Some(fluid) = chemicals::bucket_fluid(item) {
-        for d in faces {
-            if host.fluid_insert_exact(pos, direction(d), fluid, 1_000) {
-                host.take_items(item, 1);
-                host.give_items("minecraft:bucket", 1);
-                return true;
-            }
-        }
-    } else if item == "minecraft:bucket" {
-        for d in faces {
+    let faces: Vec<usize> = std::iter::once(first).chain((0..6).filter(|&d| d != first)).collect();
+    // Take the held bucket first, then move the fluid; a bucket whose fluid finds no tank (or an
+    // empty bucket that finds none to fill it) goes back to the player.
+    let fill = chemicals::bucket_fluid(item);
+    if fill.is_none() && item != "minecraft:bucket" {
+        return false;
+    }
+    if host.take_items(item, 1) != 1 {
+        return false;
+    }
+    let given = match fill {
+        Some(fluid) => faces
+            .iter()
+            .any(|&d| host.fluid_insert_exact(pos, direction(d), fluid, 1_000))
+            .then(|| "minecraft:bucket".to_owned()),
+        None => {
             let has_bucket = |f: &str| chemicals::fluid_bucket(f).is_some();
-            if let Some(fluid) = host.fluid_extract_exact(pos, direction(d), 1_000, &has_bucket) {
-                host.take_items(item, 1);
-                if let Some(bucket) = chemicals::fluid_bucket(&fluid) {
-                    host.give_items(&bucket, 1);
-                }
-                return true;
-            }
+            faces
+                .iter()
+                .find_map(|&d| host.fluid_extract_exact(pos, direction(d), 1_000, &has_bucket))
+                .and_then(|f| chemicals::fluid_bucket(&f))
+        }
+    };
+    match given {
+        Some(bucket) => {
+            give_or_drop(host, &bucket, pos);
+            true
+        }
+        None => {
+            give_or_drop(host, item, pos);
+            false
         }
     }
-    false
+}
+
+/// Give the acting player one `item`; when the inventory is full, drop it on top of the block at `pos`
+/// (pickup delay 10 ticks, as a player's own drop).
+fn give_or_drop(host: &mut dyn ServerHost, item: &str, pos: [i32; 3]) {
+    if host.give_items(item, 1) == 1 {
+        return;
+    }
+    let Some(level) = host.level(host.dimension()) else { return };
+    if let Some(stack) = compat::stack_of(&*host, item, 1) {
+        let [x, y, z] = pos.map(f64::from);
+        let _ = level.spawn_item(host, x + 0.5, y + 1.0, z + 0.5, stack, 10);
+    }
 }
 
 /// What a fluid tank sends its clients: its contents (Horizon's `fluids`),
