@@ -71,10 +71,11 @@ These apply to all of the following: Metallurgic Infuser, Enrichment Chamber, Cr
 
 See the table in [TOOLS.md](TOOLS.md). In short:
 
-- **Paxel** is only an axe, not a shovel (no grass path). It needs a native `item_use_on` hook.
+- **Paxel** makes dirt paths since Wave 5 (not tested in game, [sessions/w5-entities-paxel.md](sessions/w5-entities-paxel.md)); the shovel rule is coded from vanilla's `shovel.json`, a data pack that changes it is not followed.
 - **Paxel recipe** starts undamaged. It does not average the durability of the ingredients.
-- **Shield** shows the vanilla model instead of the Mekanism texture.
-- **Armor trims** have no Mekanism palettes, **no** durability tooltip (`DISPLAY_HP`), no mob spawn equipment, no advancements.
+- **Shield** shows the vanilla model instead of the Mekanism texture (Horizon's special model renderers draw only JSON models).
+- **Durability tooltip** ("HP", Wave 5) is appended at the end of the tooltip. **Mob spawn equipment** (Wave 5) is never enchanted, and its rolls are not drawn from the level's random (seeded by a copy of its state and the spawn position).
+- **Armor trims** have no Mekanism palettes; no advancements.
 - Pending tests: shield blocking, spear, horse/nautilus armor, anvil repair, enchanting, restart, multiplayer.
 
 ## Additions (`mekanismadditions`)
@@ -84,7 +85,8 @@ See [ADDITIONS.md](ADDITIONS.md). In short:
 - **Obsidian TNT** (Wave 4, not tested in game, [sessions/w4-bow-tnt-hooks.md](sessions/w4-bow-tnt-hooks.md)): radius 12 and fuse 100 ticks come from the native code in the `mekanism` package; without it (Additions alone) it explodes like vanilla TNT. Set off by another blast it keeps vanilla's short fuse (10 to 29 ticks instead of 12 to 36). No lava particles, no own entity type (it is a primed `minecraft:tnt`).
 - **Plastic Road** has no speed boost. **Glow/Transparent** have no emissive/CTM and no face culling.
 - **No lava fluid logging** for fences, slabs and Obsidian TNT.
-- **Not built:** baby mobs, balloons, walkie-talkies, spawn eggs (entities and networking are missing in Horizon content).
+- **Walkie-Talkie** (Wave 5, not tested in game): on/off and channel only; no radio (upstream's voice server, off by default there, needs microphone input and audio streaming Horizon does not have). The channel changes by a plain right click while on (no mode key).
+- **Not built:** baby mobs and spawn eggs (no creeper/skeleton/enderman template for content entity types), balloons (an own entity type only fits as `mekanism:balloon`); see [sessions/w5-entities-paxel.md](sessions/w5-entities-paxel.md).
 - Open in-game: crafting in the grid, Slick recipe in the Enrichment Chamber, Slick friction, inventory items, restart/chunk unload.
 
 ## Advanced chemistry machines (M06)

@@ -112,6 +112,9 @@ mod fission;
 mod fissions;
 mod worn;
 mod obsidian_tnt;
+mod mektools;
+mod walkie;
+mod mob_gear;
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{LazyLock, Mutex};
@@ -1532,6 +1535,28 @@ impl Hooks for MekanismMod {
     fn entity_join_level(&self, host: &mut dyn ServerHost, event: &mut mod_api::EntityJoinLevelEvent<'_>) -> Flow {
         obsidian_tnt::entity_join_level(host, event);
         Flow::Continue
+    }
+
+    /// Mekanism Tools' paxel as a shovel (`mektools.rs`).
+    fn use_item_on_block(&self, host: HostSide, event: &mut mod_api::UseItemOnBlockEvent<'_>) -> Flow {
+        if mektools::use_item_on_block(host, event) { Flow::Cancel } else { Flow::Continue }
+    }
+
+    /// Mekanism Tools' spawn equipment for zombies, skeletons and piglins (`mektools.rs`, `mob_gear.rs`).
+    fn finalize_spawn(&self, host: &dyn Host, event: &mut mod_api::FinalizeSpawnEvent<'_>) -> Flow {
+        mektools::finalize_spawn(host, event);
+        Flow::Continue
+    }
+
+    /// Mekanism Additions' Walkie-Talkie: on/off and channel (`walkie.rs`).
+    fn right_click_item(&self, host: HostSide, event: &mut mod_api::RightClickItemEvent<'_>) -> Flow {
+        if walkie::right_click_item(host, event) { Flow::Cancel } else { Flow::Continue }
+    }
+
+    /// Mekanism Tools' "HP" durability line (`mektools.rs`) and the Walkie-Talkie's state (`walkie.rs`).
+    fn item_tooltip(&self, host: &dyn ClientHost, event: &mut mod_api::ItemTooltipEvent<'_>) {
+        mektools::item_tooltip(host, event);
+        walkie::item_tooltip(host, event);
     }
 
     fn player_died(&self, host: &mut dyn ServerHost, event: &mut PlayerDiedEvent<'_>) {
