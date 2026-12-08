@@ -1390,6 +1390,13 @@ impl Hooks for MekanismMod {
         NATIVE.gear.on_equip(host, event);
     }
 
+    /// The server built its data tables (world open, `/reload`): recipe tables read them again.
+    fn tags_updated(&self, _host: HostSide, event: &mut mod_api::TagsUpdatedEvent) {
+        if matches!(event.cause, mod_api::TagsUpdateCause::ServerDataLoad { .. }) {
+            recipe::data_loaded();
+        }
+    }
+
     /// Quantum Entangloporters in the chunk give their window back before it is saved.
     fn chunk_unload(&self, host: &mut dyn ServerHost, event: &mut ChunkUnloadEvent<'_>) {
         entangloporter::unloaded(host, event.dimension, event.chunk);

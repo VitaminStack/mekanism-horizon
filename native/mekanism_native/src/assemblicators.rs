@@ -21,6 +21,8 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use mod_api::{
     ClientHost, Compound, Host, Identifier, ItemStack, MenuPart, MenuSlotRulesEvent, ModContainer, ModEnergyBuffer,
@@ -33,6 +35,9 @@ use crate::{ENERGY, ITEM_ENERGY, PROGRESS, gauge, item_buffer, key, read_energy,
 
 const AUTO: &str = "mekanism_fa_auto";
 const STOCK: &str = "mekanism_fa_stock";
+/// A number that names this block entity, so its in-memory state (`MEMORY`) is never taken over by a
+/// new Assemblicator built at the same position.
+const TOKEN: &str = "mekanism_fa_token";
 /// Item custom data of an encoded Crafting Formula (see the module doc).
 const FORMULA: &str = "mekanism_formula";
 const INVALID: &str = "mekanism_formula_invalid";
@@ -172,24 +177,83 @@ struct Memory {
     /// The stock slots as last left; a change (a hopper, a player) re-arms moving and organizing,
     /// as upstream's `inputSlotChanged` listener.
     stock: Option<Vec<Option<ItemStack>>>,
+    /// The block entity it belongs to (`TOKEN`).
+    token: i64,
+    /// When it was last put back; unused entries expire (`put_memory`).
+    used: Instant,
 }
 
 impl Memory {
     /// As after loading: organize and try to move once (`needsOrganize`, `canTryToMove`).
     fn new() -> Self {
-        Memory { cells: None, formula: None, evaluated: None, eval: Eval::default(), can_try_move: true, needs_organize: true, stock: None }
+        Memory {
+            cells: None,
+            formula: None,
+            evaluated: None,
+            eval: Eval::default(),
+            can_try_move: true,
+            needs_organize: true,
+            stock: None,
+            token: 0,
+            used: Instant::now(),
+        }
     }
 }
 
-static MEMORY: Mutex<Option<HashMap<(String, [i32; 3]), Memory>>> = Mutex::new(None);
+/// Upstream's unsaved fields per Assemblicator, by dimension and position. An entry belongs to one
+/// block entity (`token`): a new Assemblicator at the same place starts fresh. Entries of blocks that
+/// stopped ticking (broken, exploded, chunk unloaded) are dropped once unused for `EXPIRY`; all of it
+/// is rebuilt as after loading when it is gone.
+struct Memories {
+    entries: HashMap<(String, [i32; 3]), Memory>,
+    swept: Instant,
+}
 
-fn take_memory(at: &(String, [i32; 3])) -> Memory {
-    MEMORY.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).remove(at).unwrap_or_else(Memory::new)
+static MEMORY: Mutex<Option<Memories>> = Mutex::new(None);
+const EXPIRY: Duration = Duration::from_secs(60);
+
+fn memories<R>(f: impl FnOnce(&mut Memories) -> R) -> R {
+    let mut guard = MEMORY.lock().unwrap_or_else(|e| e.into_inner());
+    f(guard.get_or_insert_with(|| Memories { entries: HashMap::new(), swept: Instant::now() }))
+}
+
+fn take_memory(at: &(String, [i32; 3]), token: i64) -> Memory {
+    let found = memories(|m| m.entries.remove(at)).filter(|m| m.token == token);
+    found.unwrap_or_else(|| Memory { token, ..Memory::new() })
 }
 
 fn put_memory(at: (String, [i32; 3]), mut m: Memory, items: &[Option<ItemStack>]) {
     m.stock = Some(items[asm::INPUTS].to_vec());
-    MEMORY.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(at, m);
+    m.used = Instant::now();
+    memories(|all| {
+        all.entries.insert(at, m);
+        if all.swept.elapsed() >= EXPIRY {
+            all.entries.retain(|_, e| e.used.elapsed() < EXPIRY);
+            all.swept = Instant::now();
+        }
+    });
+}
+
+/// This block entity's `TOKEN`, made the first time it is needed (a write the caller saves).
+fn token(nbt: &Compound) -> i64 {
+    static NEXT: AtomicI64 = AtomicI64::new(0);
+    match nbt.get(&key(nbt, TOKEN)) {
+        Some(Tag::Long(t)) if *t != 0 => *t,
+        _ => {
+            if NEXT.load(Ordering::Relaxed) == 0 {
+                let seed = SystemTime::now().duration_since(UNIX_EPOCH).map_or(1, |d| d.as_nanos() as i64) | 1;
+                let _ = NEXT.compare_exchange(0, seed, Ordering::Relaxed, Ordering::Relaxed);
+            }
+            NEXT.fetch_add(2, Ordering::Relaxed)
+        }
+    }
+}
+
+fn write_token(nbt: &mut Compound, token: i64) {
+    let k = key(nbt, TOKEN);
+    if nbt.get(&k) != Some(&Tag::Long(token)) {
+        nbt.insert(k, Tag::Long(token));
+    }
 }
 
 /// One tick's or one button's work on a copy of the block entity's items.
@@ -534,7 +598,7 @@ fn start<'a>(host: &'a dyn Host, pos: [i32; 3], items: &[Option<ItemStack>], nbt
     let at = (host.dimension().to_owned(), pos);
     let mut items = items.to_vec();
     items.resize(asm::SLOTS, None);
-    let mut mem = take_memory(&at);
+    let mut mem = take_memory(&at, token(nbt));
     if mem.stock.as_deref() != Some(&items[asm::INPUTS]) {
         mem.can_try_move = true;
         mem.needs_organize = true;
@@ -592,6 +656,7 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) 
     write_int(&mut e.nbt, PROGRESS, progress);
     write_int(&mut e.nbt, AUTO, run.auto as i32);
     write_int(&mut e.nbt, STOCK, run.stock as i32);
+    write_token(&mut e.nbt, run.mem.token);
     if e.data != data {
         e.data = data;
     }
@@ -663,6 +728,7 @@ pub(super) fn button(host: &mut dyn ServerHost, event: &mut MenuButtonEvent) {
     write_int(&mut e.nbt, PROGRESS, progress);
     write_int(&mut e.nbt, AUTO, run.auto as i32);
     write_int(&mut e.nbt, STOCK, run.stock as i32);
+    write_token(&mut e.nbt, run.mem.token);
     let mut data = e.data.clone();
     data.resize(asm::DATA_LEN, 0);
     data[asm::DATA_PROGRESS] = progress;

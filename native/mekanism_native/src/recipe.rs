@@ -47,6 +47,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use mod_api::serde_json::Value;
 use mod_api::{Host, Ingredient, ItemStack};
@@ -333,20 +334,32 @@ fn positive(v: &Value) -> Option<i32> {
     v.as_i64().and_then(|a| i32::try_from(a).ok()).filter(|&a| a > 0)
 }
 
-/// The parsed recipes of one or more types, kept while the server hands out the same tables.
+/// The server's data generation: bumped by `data_loaded` each time the server has built its data
+/// tables (world open, `/reload`). Starts at 1 so a new table (generation 0) always reads once.
+static GENERATION: AtomicU64 = AtomicU64::new(1);
+
+/// The `tags_updated` hook with `TagsUpdateCause::ServerDataLoad`: the recipes in force may have
+/// changed, so every table reads them again on its next use.
+pub fn data_loaded() {
+    GENERATION.fetch_add(1, Ordering::Relaxed);
+}
+
+/// The parsed recipes of one or more types, kept for one data generation (`GENERATION`).
 ///
-/// `recipes_of_type` converts the game's table into a new `Arc<[Recipe]>` on every call, but each
-/// recipe's `json` is the game's own `Arc`, which lives until `/reload` parses the files again. The
-/// lists from the last parse are kept here (so their `json` stay alive and no freed address can come
-/// back) and compared recipe by recipe with `Arc::ptr_eq`: any new or changed recipe parses again.
+/// `recipes_of_type` converts the game's table into a new `Arc<[Recipe]>` on every call, so it is
+/// asked only once per generation, not on every machine tick. On a new generation the lists are
+/// compared with the last ones recipe by recipe (`Arc::ptr_eq` on each recipe's `json`, the game's
+/// own `Arc`, kept alive here so no freed address can come back): unchanged recipes are not parsed
+/// again. A table whose types are all empty (asked outside a world) is asked again on the next use.
 struct Table<T> {
+    generation: u64,
     sources: Vec<Arc<[mod_api::Recipe]>>,
     recipes: Vec<T>,
 }
 
 impl<T> Default for Table<T> {
     fn default() -> Self {
-        Table { sources: Vec::new(), recipes: Vec::new() }
+        Table { generation: 0, sources: Vec::new(), recipes: Vec::new() }
     }
 }
 
@@ -358,11 +371,18 @@ fn same(a: &[mod_api::Recipe], b: &[mod_api::Recipe]) -> bool {
 impl<T> Table<T> {
     /// The recipes of `kinds`, in that order, parsed by `parse`.
     fn refresh(&mut self, host: &dyn Host, kinds: &[&str], parse: impl Fn(&dyn Host, &mod_api::Recipe) -> Option<T>) -> &[T] {
+        let generation = GENERATION.load(Ordering::Relaxed);
+        if generation == self.generation {
+            return &self.recipes;
+        }
         let all: Vec<Arc<[mod_api::Recipe]>> = kinds.iter().map(|k| host.recipes_of_type(k)).collect();
         let unchanged = all.len() == self.sources.len() && all.iter().zip(&self.sources).all(|(a, b)| same(a, b));
         if !unchanged {
             self.recipes = all.iter().flat_map(|list| list.iter()).filter_map(|r| parse(host, r)).collect();
             self.sources = all;
+        }
+        if self.sources.iter().any(|list| !list.is_empty()) {
+            self.generation = generation;
         }
         &self.recipes
     }

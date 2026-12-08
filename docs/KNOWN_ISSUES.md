@@ -37,7 +37,7 @@ These apply to all of the following: Metallurgic Infuser, Enrichment Chamber, Cr
 ## Energized Smelter and Smelting Factories (built 30.11.2026, not tested in game)
 
 - Since Wave 4 they read every `minecraft:smelting` recipe (vanilla, all mods, data packs) plus any `mekanism:smelting` recipe through Horizon's `recipes_of_type`, as upstream; the `gen_smelting.py` copies are gone ([sessions/w4-vanilla-recipes.md](sessions/w4-vanilla-recipes.md)). Not tested in game.
-- Each tick asks Horizon for both recipe lists; Horizon converts its table per call. The parsed table is kept while the recipes' files are the same (`Arc::ptr_eq`), but the conversion cost per machine tick is not measured.
+- Recipe tables are read once per data load (world open, `/reload`, through `tags_updated`), not per tick.
 - Experience from smelting is not given (as in Mekanism).
 
 ## Energy Cube
