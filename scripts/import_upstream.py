@@ -567,6 +567,10 @@ def main(up):
     # Wave 6 (session w6-robit-qio): the Robit's skins, drawn by its item model and entity renderer from this atlas
     # (upstream has its own atlas `mekanism:entity/robit`, `atlases/entity/robit.json`).
     atlas['sources'].append({'type': 'minecraft:directory', 'source': 'entity/robit', 'prefix': 'entity/robit/'})
+    # Wave 6 (session w6-additions-fold): the balloon's textures, drawn by its item models and entity renderer
+    # (upstream: `mekanismadditions`' own `assets/minecraft/atlases/blocks.json`; one package holds one such file).
+    for name in ('balloon', 'balloon_string'):
+        atlas['sources'].append({'type': 'minecraft:single', 'resource': f'mekanismadditions:entity/{name}'})
     dst = content(NS) / 'assets/minecraft/atlases/blocks.json'
     dst.parent.mkdir(parents=True, exist_ok=True)
     dst.write_text(json.dumps(atlas, indent=2) + '\n', encoding='utf-8')

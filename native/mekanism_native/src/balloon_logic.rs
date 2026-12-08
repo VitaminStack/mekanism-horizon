@@ -63,8 +63,8 @@ pub enum Latch {
     None,
     /// `LATCHED_POS`: a block (upstream: the fence or block it was put on); it stays put.
     Block([i32; 3]),
-    /// `LATCHED_ENTITY`: a living entity, by network id; it follows that entity.
-    Entity(u32),
+    /// `LATCHED_ENTITY`: a living entity, by UUID (`EntityReference`); it follows that entity.
+    Entity(u128),
 }
 
 /// `ItemBalloon.use`: a free balloon beside the player's hand. `body_yaw` is `yBodyRot` in degrees.
