@@ -107,7 +107,7 @@ Missing blocks and items per mod: [PARITY.md](PARITY.md). In short (Mekanism Cor
 - **Gear and items:** MekaSuit, Meka-Tool, modules and module base, Upgrade item (`mekanism:upgrade`), Dirty Netherite Scrap. The Robit (Wave 6, not tested in game) is a cat-template living type: no crafting or repair window, only the base skin drawn, cat sounds and cat habits stay ([sessions/w6-robit-qio.md](sessions/w6-robit-qio.md)). The Portable QIO Dashboard (Wave 6) is a chest menu, not the Dashboard screen.
 - **Additions:** balloons and baby mob spawn eggs (entities not built, see [sessions/w5-entities-paxel.md](sessions/w5-entities-paxel.md)).
 - **Built, but not tested in game:** Thermal Evaporation Plant, Thermoelectric Boiler (heated coolant not ported), Industrial Turbine and Fission Reactor (Wave 4), Fusion Reactor, Lasers, SPS, pellets and antimatter, Logistical Sorter, Chargepad, Configuration Card, Network Reader (Wave 5). Notes: [TODO.md](../TODO.md) and `sessions/w4-*.md`, `sessions/w5-*.md`.
-- **Horizon limit:** entities (balloons, baby mobs, Robit) are mostly not a Horizon limit since the check of 07.12.2026, only not built ([HORIZON_REQUESTS.md](HORIZON_REQUESTS.md), request 5).
+- **Horizon limit:** entities (balloons, baby mobs) are mostly not a Horizon limit since the check of 07.12.2026, only not built. The Robit (Wave 6) is built on a cat-template living type, because general entity types at `8a268c6` are not synced, drawn or moved ([HORIZON_REQUESTS.md](HORIZON_REQUESTS.md), request 5).
 
 Current status: [TODO.md](../TODO.md).
 

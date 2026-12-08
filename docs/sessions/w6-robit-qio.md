@@ -73,7 +73,7 @@ template: a tamed cat follows its owner, teleports to them beyond 12 blocks, nev
 | Damage | `1000 * damage` energy, health reset except `/kill` | hit cancelled, energy taken next tick; `minecraft:generic_kill` passes |
 | Out of energy | off a Chargepad: `goHome` (teleport, follow off) | same (other dimension: `teleport_to_level`) |
 | Chargepad | charged like players, up to 1,024 a tick | `chargepads.rs` after the players, `robits::charge_on_pad` |
-| Follow | own goal (4/2 blocks, teleport at 144) | the cat's: `Sitting` false while following (cat distances 10/2, teleport beyond 12) |
+| Follow | own goal (4/2 blocks, teleport at 144) | the cat's: `Sitting` false while following (`FollowOwnerGoal` 10/5, teleport beyond 12) |
 | Pick-up | items in the box grown by 1.5; walk to items within 10 | same box, one entity a tick, pick-up sound; every 10 ticks `move_to` the nearest item |
 | Inventory | 27 slots + energy slot | 27 slots + smelting input/output in `mekanism:robit_items` (`ITEM_STACKS` codec); no energy slot |
 | Smelting | furnace recipes, 100 ticks at 5/tick | same (`recipe::Recipes::processing(SMELTING)`, `robit::smelt_tick`) |
@@ -97,6 +97,7 @@ charging).
 - Cat behaviour that stays: meows and purrs (cat sounds), may lie on beds and chests, brings morning gifts,
   creepers and phantoms avoid it; not fire immune (lava and fire only cost energy). Size 0.6 x 0.7 (upstream
   0.6 x 0.65). Follow distances are the cat's. A sitting (not following) Robit does not walk to items.
+- Travel cost is the distance moved, without upstream's navigation check: the cat's teleport to its owner is charged as travel.
 - Values: the 26.3 checkout's (`MAX_ENERGY` 100,000); `ae01d09` reads `robitMaxEnergy` from config.
 - Unverified: whether entity attachments with a codec save with the entity (first use of `AttachmentType` in
   this mod); the state is also kept in memory until the first tick sees it stored.

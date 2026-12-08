@@ -132,7 +132,8 @@ fn ticked_state(host: &mut dyn ServerHost, id: u32) -> Result<Option<Compound>, 
             Ok(Some(st))
         }
         Ok(None) => {
-            let Some((st, list)) = lock(&INIT).remove(&id) else { return Ok(None) };
+            // Kept until a read finds the state stored (`Ok(Some)` above).
+            let Some((st, list)) = lock(&INIT).get(&id).cloned() else { return Ok(None) };
             save(host, id, st.clone());
             save_slots(host, id, list);
             Ok(Some(st))
@@ -296,7 +297,6 @@ fn spawn(host: &mut dyn ServerHost, s: Spawn) {
     save(host, id, st.clone());
     save_slots(host, id, list.clone());
     lock(&INIT).insert(id, (st, list));
-    host.play_sound("minecraft:entity.item.pickup", at, SOUND_NEUTRAL, 0.0, 1.0);
 }
 
 /// `getItemVariant` + `drop`: the Robit as an item (energy, slots, name, skin) where it stands.
@@ -458,6 +458,7 @@ pub fn entity_tick_post(host: &mut dyn ServerHost, event: &mod_api::EntityTickPo
         }
         Err(()) => return,
     };
+    let read = st.clone();
     let Some(feet) = e.position(&*host) else { return };
     let time = super::multiblocks::game_time(&*host);
     if (time + i64::from(id)).rem_euclid(robit::HOME_CHECK_TICKS) == 0 {
@@ -502,7 +503,9 @@ pub fn entity_tick_post(host: &mut dyn ServerHost, event: &mod_api::EntityTickPo
     if changed {
         save_slots(host, id, list);
     }
-    save(host, id, st);
+    if st != read {
+        save(host, id, st);
+    }
 }
 
 /// Hits cost energy and never hurt (`actuallyHurt` restores full health), except `/kill`. True cancels.
