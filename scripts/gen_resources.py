@@ -848,6 +848,16 @@ for ns, reg in registry.items():
         for f in (ROOT / 'content' / ns / f'data/{ns}/horizon/{kind}').glob('*.json'):
             if f.stem not in reg[f'{kind}s']:
                 reg[f'{kind}s'].append(f.stem)
+    # World fluids (written by scripts/gen_chemicals.py, session w4-mod-fluids): Horizon makes the block
+    # `<id>` and the bucket `<id>_bucket` from the fluid file itself, so they get no block or item file
+    # here (a second declaration is refused); they are listed so the importer brings their blockstate,
+    # item definition, model, textures and tags.
+    for f in sorted((ROOT / 'content' / ns / f'data/{ns}/horizon/fluid').glob('*.json')):
+        world = json.loads(f.read_text(encoding='utf-8')).get('world')
+        if world is not None:
+            reg['blocks'].append(f.stem)
+            if world.get('bucket', True):
+                reg['items'].append(f'{f.stem}_bucket')
 REGISTRY.write_text(json.dumps({ns: {k: sorted(v) for k, v in reg.items()} for ns, reg in registry.items()},
                                indent=2) + '\n', encoding='utf-8')
 for ns, reg in registry.items():
