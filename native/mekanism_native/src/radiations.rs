@@ -307,6 +307,16 @@ pub fn removing(dimension: &str, pos: [i32; 3]) {
 /// `pre_remove_side_effects` (`TileEntityMekanism.preRemoveSideEffects`): any removal on the
 /// server, a player's break, an explosion or a command alike, lets the radioactive contents out
 /// as a source at `pos`, from the next server tick on.
+///
+/// The dimension comes from `removing`: in Horizon `8a268c6` every `Level.setBlock` (a player's break,
+/// an explosion via `level_set`, fire, `/setblock`, our own writes) runs `Sim::set_block` ->
+/// `chunk_set_block_state`, which tells `block_changed` (`horizon-world/src/level/update.rs:421`,
+/// `LevelAccess::observe_block_changed` -> `horizon-client/.../blocks/level_access.rs:53`) before it
+/// removes the block entity (`update.rs:447` -> `remove_entity` -> this hook, `spill.rs:914`). The only
+/// removal without `block_changed` is a piston dropping a block entity it carried
+/// (`pistons.rs:190` `land_carried`); a piston carries a block entity only where a part allows it
+/// (`piston_carries_block_entity`), which this mod never does. The hook names no dimension and its
+/// `LevelRandomHost` reaches none, so without a record nothing is let out.
 pub fn removed(pos: [i32; 3], id: &str, nbt: &Compound, shared: bool) {
     let total = dumped_by(id, nbt, shared);
     let mut removing = REMOVING.lock().unwrap_or_else(|e| e.into_inner());

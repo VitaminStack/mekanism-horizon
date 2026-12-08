@@ -42,6 +42,8 @@ vanilla `BowItem` (`getUseDuration`, `getPowerForTime`, `releaseUsing`, `shootPr
   - If `summon` fails the arrow is given back and nothing is paid.
 - Energy is booked in `bow_cost` and paid at the held slot's next `inventory_tick` (`worn.rs` `held`): the
   stack in `release_using` is read-only.
+  The booking (and the Flamethrower's fuel booking) is removed only when the selected slot holds the item
+  that booked it and the write lands; switching the hotbar slot after a shot keeps it owed (review fix).
 
 Gaps:
 - Only plain arrows: no spectral or tipped arrows, no arrow in the off hand first (vanilla's order).
@@ -96,7 +98,11 @@ Upstream: `TileEntityMekanism.preRemoveSideEffects` -> `IRadiationManager.dumpRa
 - Dimension: Horizon calls `block_changed` (with dimension and position) right before it removes the block
   entity in the same write (`horizon-world/src/level/update.rs` `chunk_set_block_state`). `block_changed`
   records `(dimension, pos)` for blocks whose id starts with `mekanism` and whose block changes;
-  `pre_remove_side_effects` takes it. A player's break also records it in `break_block`, in case
+  `pre_remove_side_effects` takes it. Order checked in the source (review): `Sim::set_block` -> `chunk_set_block_state` tells
+  `block_changed` (`update.rs:421`) before `remove_block_entity` (`update.rs:447` -> `spill.rs:914`, this hook)
+  for a player's break, an explosion (`level_set`), fire and `/setblock`. Only a piston dropping a carried
+  block entity (`pistons.rs:190`) skips `block_changed`; pistons carry a block entity only where a part
+  allows it, which this mod never does. The hook gets no dimension, so it cannot stand alone. A player's break also records it in `break_block`, in case
   `block_changed` does not.
 - The total (`radiations::dumped_by`, as before) is queued and added as a source at the next server tick
   start. The player-break path (`break_block`) no longer radiates itself; it only empties the drop when
