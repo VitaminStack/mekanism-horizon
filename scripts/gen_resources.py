@@ -219,8 +219,8 @@ put(f'data/{NS}/horizon/menu/metallurgic_infuser.json', {'slots': 3, 'data_slots
 MACHINE_MENUS = {
     'enrichment_chamber': {'slots': 2, 'data_slots': 4, 'results': [1]},
     'crusher': {'slots': 2, 'data_slots': 4, 'results': [1]},
-    # Energized Smelter: slots as the Enrichment Chamber. Its recipes are `mekanism:smelting`, made from the
-    # furnace recipes by scripts/gen_smelting.py (Horizon gives native mods no `minecraft:smelting`).
+    # Energized Smelter: slots as the Enrichment Chamber. It runs `mekanism:smelting` and every
+    # `minecraft:smelting` recipe (native/mekanism_native/src/recipe.rs).
     'energized_smelter': {'slots': 2, 'data_slots': 4, 'results': [1]},
     'osmium_compressor': {'slots': 3, 'data_slots': 6, 'results': [2]},
     'combiner': {'slots': 3, 'data_slots': 4, 'results': [2]},
@@ -272,7 +272,7 @@ for m, menu in CHEMICAL_MENUS.items():
 # the lit model. Slot order mirrors `factory::Factory::slots`: p inputs, p outputs, p secondary outputs
 # (sawing only), then one shared slot (combining: extra input; compressing, purifying, injecting, infusing: the
 # slot that fills the shared chemical tank). Data slots: energy, facing, active, tank amount, tank type, then
-# one progress per process (`factory::DATA_*`). Smelting factories run the Energized Smelter's `mekanism:smelting`.
+# one progress per process (`factory::DATA_*`). Smelting factories run the Energized Smelter's recipes (`mekanism:smelting` and `minecraft:smelting`).
 FACTORY_PROCESSES = {'basic': 3, 'advanced': 5, 'elite': 7, 'ultimate': 9}
 FACTORY_TYPES = {  # type: (secondary output per process, shared slot)
     'enriching': (False, False), 'crushing': (False, False), 'compressing': (False, True),
@@ -713,10 +713,11 @@ block('digital_miner', 'minecraft:barrel', 3.5, 16.0, extra={'state_properties':
                                                            'default_state': {'facing': 'north', 'active': 'false'}})
 SPECIAL_IDS.append('digital_miner')
 put(f'data/{NS}/horizon/menu/digital_miner.json', {'slots': 36, 'data_slots': 12, 'results': []})
-# Formulaic Assemblicator + Crafting Formula: registered only (docs/sessions/m08-special-machines.md:
-# Horizon gives a native mod no vanilla crafting recipes, so the crafting behaviour is not ported).
+# Formulaic Assemblicator + Crafting Formula (Wave 4, native/.../assemblicator.rs): formula, 18 stock
+# slots, the 3 x 3 grid, 6 outputs (results), energy; data = energy, operating ticks, flags.
 block('formulaic_assemblicator', 'minecraft:barrel', 3.5, 16.0, extra=MACHINE_STATE)
 SPECIAL_IDS.append('formulaic_assemblicator')
+put(f'data/{NS}/horizon/menu/formulaic_assemblicator.json', {'slots': 35, 'data_slots': 3, 'results': list(range(28, 34))})
 item('crafting_formula', stack=1)
 # --- end M08 ---
 # --- M08 QIO (native/.../qio.rs and qios.rs): BlockTile strength 3.5 / 16, no energy. Menus: drive

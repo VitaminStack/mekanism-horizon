@@ -59,6 +59,10 @@ pub mod oredict_tags;
 #[path = "../../../native/mekanism_native/src/oredict.rs"]
 pub mod oredict;
 
+/// Formulaic Assemblicator layout, buttons and stock control map (M05/M11).
+#[path = "../../../native/mekanism_native/src/assemblicator.rs"]
+pub mod assemblicator;
+
 /// Digital Miner rules (M08).
 #[path = "../../../native/mekanism_native/src/miner.rs"]
 pub mod miner;

@@ -758,8 +758,8 @@ pub const MACHINES: [Machine; 23] = [
         82,
     ),
     electric("mekanism:crusher", "mekanism:crushing", "Crusher", 8, "mekanism:tile.machine.crusher", 37),
-    // Mekanism's `mekanism:smelting` wraps the furnace recipes; Horizon gives native mods none of type
-    // `minecraft:smelting`, so scripts/gen_smelting.py writes them once more under this type.
+    // Mekanism's `mekanism:smelting` wraps the furnace recipes: `recipe::Recipes::processing` reads this
+    // type and every `minecraft:smelting` recipe.
     electric(
         "mekanism:energized_smelter",
         SMELTING,
@@ -1122,7 +1122,7 @@ pub fn find(block: &str) -> Option<&'static Machine> {
 
 pub const TICKS: i32 = 200;
 
-/// The Energized Smelter's recipe type: the furnace recipes, made by scripts/gen_smelting.py.
+/// The Energized Smelter's recipe type; the furnace recipes (`recipe::FURNACE`) are read with it.
 pub const SMELTING: &str = "mekanism:smelting";
 
 /// One tick of an operation that can run: spend `usage` and advance, or stall
