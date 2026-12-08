@@ -63,6 +63,9 @@ pub mod transporter;
 /// Canteen, Gauge Dropper and Atomic Disassembler rules (M11).
 #[path = "../../../native/mekanism_native/src/gear.rs"]
 pub mod gear;
+/// Module system: Meka-Tool and MekaSuit modules (W6).
+#[path = "../../../native/mekanism_native/src/module.rs"]
+pub mod module;
 /// Bins (M08).
 #[path = "../../../native/mekanism_native/src/bin.rs"]
 pub mod bin;

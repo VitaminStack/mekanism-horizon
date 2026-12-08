@@ -129,6 +129,7 @@ mod obsidian_tnt;
 mod mektools;
 mod walkie;
 mod mob_gear;
+mod module;
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{LazyLock, Mutex};
