@@ -21,6 +21,10 @@ pub mod upgrade;
 #[path = "../../../native/mekanism_native/src/factory.rs"]
 pub mod factory;
 
+/// The Chargepad's values and box (Wave 5).
+#[path = "../../../native/mekanism_native/src/chargepad.rs"]
+pub mod chargepad;
+
 /// What takes energy from a neighbouring Mekanism block, and how much.
 #[path = "../../../native/mekanism_native/src/energy.rs"]
 pub mod energy;

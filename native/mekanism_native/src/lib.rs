@@ -50,6 +50,8 @@ mod bin;
 mod boiler;
 mod boilers;
 mod bins;
+mod chargepad;
+mod chargepads;
 mod chemicals;
 mod compat;
 mod content_ids;
@@ -611,7 +613,7 @@ fn container(kind: Kind, block: &str) -> Option<ModContainer> {
         Kind::Multiblock(_) => Some(multiblocks::container(block)),
         Kind::Teleporter => Some(teleporters::container()),
         Kind::Entangloporter => Some(entangloporter::container()),
-        Kind::Special(b) => Some(special::container(b)),
+        Kind::Special(b) => special::container(b),
         // One hidden placeholder slot; all interactions are buttons.
         Kind::Cube { .. } => Some(ModContainer {
             slots: 1,

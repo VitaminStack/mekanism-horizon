@@ -9,7 +9,7 @@ use crate::compat::{
     BlockEntityTickEvent, ContainerAcceptsEvent, HostExt, MenuButtonEvent, NativeScreen, ScreenDrawEvent, ServerExt,
 };
 
-use crate::{assemblicator, assemblicators, generator, generators, miner, miners, oredicts, qios, securities, security, seismic, seismics};
+use crate::{assemblicator, assemblicators, chargepad, chargepads, generator, generators, miner, miners, oredicts, qios, securities, security, seismic, seismics};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Block {
@@ -21,6 +21,8 @@ pub enum Block {
     SecurityDesk,
     /// The Formulaic Assemblicator (`assemblicators.rs`).
     Assemblicator,
+    /// The Chargepad (`chargepads.rs`): no menu, no container.
+    Chargepad,
 }
 
 pub const OREDICTIONIFICATOR: &str = "mekanism:oredictionificator";
@@ -32,19 +34,21 @@ pub fn find(block: &str) -> Option<Block> {
         seismic::BLOCK => Some(Block::SeismicVibrator),
         security::DESK => Some(Block::SecurityDesk),
         assemblicator::BLOCK => Some(Block::Assemblicator),
+        chargepad::BLOCK => Some(Block::Chargepad),
         _ => qios::find(block).map(Block::Qio),
     }
 }
 
-pub fn container(b: Block) -> ModContainer {
-    match b {
+pub fn container(b: Block) -> Option<ModContainer> {
+    Some(match b {
         Block::Oredictionificator => oredicts::container(),
         Block::DigitalMiner => miners::container(),
         Block::Qio(p) => qios::container(p),
         Block::SeismicVibrator => seismics::container(),
         Block::SecurityDesk => securities::container(),
         Block::Assemblicator => assemblicators::container(),
-    }
+        Block::Chargepad => return None,
+    })
 }
 
 /// The miner, the vibrator and the Assemblicator hold energy (the Oredictionificator, QIO and the desk use none).
@@ -55,6 +59,7 @@ pub fn energy_buffer(b: Block) -> Option<ModEnergyBuffer> {
         Block::Qio(_) => None,
         Block::SeismicVibrator => Some(seismics::energy_buffer()),
         Block::Assemblicator => Some(assemblicators::energy_buffer()),
+        Block::Chargepad => Some(chargepads::energy_buffer()),
     }
 }
 
@@ -66,6 +71,8 @@ pub fn screen(b: Block) -> NativeScreen {
         Block::SeismicVibrator => seismics::screen(),
         Block::SecurityDesk => securities::screen(),
         Block::Assemblicator => assemblicators::screen(),
+        // Never opened: the Chargepad has no menu.
+        Block::Chargepad => NativeScreen::default(),
     }
 }
 
@@ -77,6 +84,7 @@ pub fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent, b: Block) {
         Block::SeismicVibrator => seismics::draw(host, event),
         Block::SecurityDesk => securities::draw(host, event),
         Block::Assemblicator => assemblicators::draw(host, event),
+        Block::Chargepad => {}
     }
 }
 
@@ -88,6 +96,7 @@ pub fn click(b: Block, at: [f32; 2], right: bool) -> Option<i32> {
         Block::SeismicVibrator => None,
         Block::SecurityDesk => securities::click(at),
         Block::Assemblicator => assemblicators::click(at),
+        Block::Chargepad => None,
     }
 }
 
@@ -99,6 +108,7 @@ pub fn button(host: &mut dyn ServerHost, event: &mut MenuButtonEvent, b: Block) 
         Block::SeismicVibrator => {}
         Block::SecurityDesk => securities::button(host, event),
         Block::Assemblicator => assemblicators::button(host, event),
+        Block::Chargepad => {}
     }
 }
 
@@ -110,13 +120,14 @@ pub fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, b: Bloc
         Block::SeismicVibrator => seismics::tick(host, event),
         Block::SecurityDesk => securities::tick(host, event),
         Block::Assemblicator => assemblicators::tick(host, event),
+        Block::Chargepad => chargepads::tick(host, event),
     }
 }
 
 pub fn accepts(event: &ContainerAcceptsEvent<'_>, b: Block) -> Flow {
     match b {
         Block::Oredictionificator => oredicts::accepts(event),
-        Block::DigitalMiner | Block::SeismicVibrator | Block::SecurityDesk => Flow::Continue,
+        Block::DigitalMiner | Block::SeismicVibrator | Block::SecurityDesk | Block::Chargepad => Flow::Continue,
         Block::Qio(p) => qios::accepts(event, p),
         Block::Assemblicator => if assemblicators::accepts(event) { Flow::Continue } else { Flow::Cancel },
     }
