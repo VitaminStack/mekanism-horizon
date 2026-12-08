@@ -6,6 +6,13 @@ Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon `8a268c6` (2026-12-07; unti
 
 ## [Unreleased] (as of 2026-12-08)
 
+### Wave 5: nuclear chain, SPS and Antiprotonic Nucleosynthesizer (M10)
+Built, type-checked at `8a268c6`, not tested in game; details, gaps and in-game checklist in `docs/sessions/w5-nuclear-chain.md`.
+- New items Plutonium, Polonium and Antimatter Pellets and Reprocessed Fissile Fragment with upstream's recipes (Pressurized Reaction Chamber, Chemical Injection Chamber, Chemical Oxidizer, Chemical Crystallizer) and the `c:pellets/*` tags. This makes the Fusion Reactor Frame and the Hyper-Dense, Time-Dilating and Supermassive QIO drives craftable.
+- Supercritical Phase Shifter (`sps.rs`, `spss.rs`): SPS Casing, SPS Port and Supercharged Coil; 7x7x7 multiblock with upstream's cut corners, coils behind ports, polonium to antimatter (1,000 mB polonium and 1,000,000,000 FE per mB antimatter), ports in input/output mode, screens.
+- Antiprotonic Nucleosynthesizer on the machine framework: 23 `mekanism:nucleosynthesizing` recipes, 15 FE/t, duration per recipe, antimatter tank of 10 buckets, muffling upgrade only.
+- Not yet: the Supercharged Coil recipe (needs `mekanism:laser`), the SPS kill zone, beams and sound, the Portable QIO Dashboard.
+
 ### Horizon pin moved to the installable Nightly (2026-12-08)
 - `content/mekanism/horizon-mod.toml` pins `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` (`nightly-2026-12-06-11cd443`) instead of GitLab `8a268c6`: the launcher (0.2.109-mirror.5) installs only that Nightly, built off the old GitHub history, and GitLab `8a268c6` has no installable build. The ported code compiles unchanged against its SDK.
 - Built for instance `horizon` with `horizon-launcher native-build <package> --instance horizon --version nightly-2026-12-06-11cd443` (`native-11cd443-5a5dfd29e7c6`, 146 s). `--server-output` does not work on Windows for this SDK (server engine only for Linux). Not tested in game.

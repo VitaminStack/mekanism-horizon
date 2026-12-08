@@ -89,16 +89,16 @@ See [ADDITIONS.md](ADDITIONS.md). In short:
 
 ## Advanced chemistry machines (M06)
 
-Pressurized Reaction Chamber, Isotopic Centrifuge and Solar Neutron Activator are accepted in game since 13.11.2026 ([TESTLOG.md](TESTLOG.md), "M06 acceptance"). Not tested: Reaction Chamber without energy, Activator in other biomes, the 2-block height. In Mekanism, the Centrifuge and the Activator are two blocks high. The second bounding part is missing here (see [CHEMISTRY.md](CHEMISTRY.md)). Reaction recipes with plutonium/polonium pellets are missing until the radiation system exists.
+Pressurized Reaction Chamber, Isotopic Centrifuge and Solar Neutron Activator are accepted in game since 13.11.2026 ([TESTLOG.md](TESTLOG.md), "M06 acceptance"). Not tested: Reaction Chamber without energy, Activator in other biomes, the 2-block height. In Mekanism, the Centrifuge and the Activator are two blocks high. The second bounding part is missing here (see [CHEMISTRY.md](CHEMISTRY.md)). Reaction recipes with plutonium/polonium pellets are in since Wave 5 (`docs/sessions/w5-nuclear-chain.md`, not tested in game).
 
 ## Not yet ported
 
 Missing blocks and items per mod: [PARITY.md](PARITY.md). In short (Mekanism Core unless noted):
 
 - **Systems:** radiation (Hazmat, Geiger Counter, Dosimeter, Radioactive Waste Barrel), modules (MekaSuit, Meka-Tool, Modification Station), QIO (Drive Array, Drives, Dashboard, Importer, Exporter, Redstone Adapter, Portable Dashboard).
-- **Multiblocks:** Thermal Evaporation Plant (only validator rules), Thermoelectric Boiler (casing, valve, Superheating Element, Pressure Disperser), SPS (casing, port, Supercharged Coil). Industrial Turbine and Fission/Fusion Reactor (Generators) are registered, but have no forming and no logic.
-- **Machines:** Antiprotonic Nucleosynthesizer, Laser, Laser Amplifier, Laser Tractor Beam, Logistical Sorter, Industrial Alarm, Resistive Heater, Fuelwood Heater, Dimensional Stabilizer, Cardboard Box, Robit.
-- **Items:** Configuration Card, Network Reader, Polonium/Plutonium/Antimatter pellets, Yellow Cake Uranium, Reprocessed Fissile Fragment, Dirty Netherite Scrap.
+- **Multiblocks:** Thermal Evaporation Plant (only validator rules), Thermoelectric Boiler (casing, valve, Superheating Element, Pressure Disperser). (SPS: built in Wave 5.) Industrial Turbine and Fission/Fusion Reactor (Generators) are registered, but have no forming and no logic.
+- **Machines:** Laser, Laser Amplifier, Laser Tractor Beam, Logistical Sorter, Industrial Alarm, Resistive Heater, Fuelwood Heater, Dimensional Stabilizer, Cardboard Box, Robit.
+- **Items:** Configuration Card, Network Reader, Yellow Cake Uranium, Dirty Netherite Scrap. (Pellets and the Reprocessed Fissile Fragment exist since Wave 5.)
 - **Horizon limit:** Chargepad. Entities (Additions balloons, baby mobs, walkie-talkie; Robit) are mostly not a Horizon limit since the check of 07.12.2026, only not built ([HORIZON_REQUESTS.md](HORIZON_REQUESTS.md), request 5).
 
 Current status: [TODO.md](../TODO.md).
