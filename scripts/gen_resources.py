@@ -784,6 +784,41 @@ item('seismic_reader', stack=1)
 # (import_upstream.py skips the upstream item definition).
 put(f'assets/{NS}/items/seismic_vibrator.json', {'model': {'type': 'minecraft:model', 'model': f'{NS}:block/seismic_vibrator'}})
 # --- end M08 Seismic/Security ---
+# --- Wave 5 logistics (native/.../sorter.rs, sorters.rs, chargepads.rs, cards.rs) ---
+# Logistical Sorter (`BlockLogisticalSorter`): BlockTile strength 3.5 / 16, faces any of the six ways (the front
+# pushes, the back pulls), `active` while it sends. One hidden menu slot (upstream's internal slot); data =
+# sorter.rs DATA_LEN (global settings, then 4 visible filter rows with the filter's text packed 2 chars a slot).
+block('logistical_sorter', 'minecraft:barrel', 3.5, 16.0, occludes=False, extra={
+    'state_properties': {'active': {'type': 'boolean'}}, 'default_state': {'facing': 'north', 'active': 'false'}})
+SPECIAL_IDS.append('logistical_sorter')
+put(f'data/{NS}/horizon/menu/logistical_sorter.json', {'slots': 1, 'data_slots': 121, 'results': []})
+
+
+def chargepad_boxes(facing):
+    """`BlockShapes.CHARGEPAD` (base, two stands, the port at the back), turned like the blockstate."""
+    boxes = [(0, 0, 0, 16, 1, 16), (9, 1, 12, 10, 5, 15), (6, 1, 12, 7, 5, 15), (5, 5, 12, 11, 11, 15),
+             (4, 4, 15, 12, 12, 16)]
+    turn = {'north': lambda x, z: (x, z), 'south': lambda x, z: (16 - x, 16 - z),
+            'east': lambda x, z: (16 - z, x), 'west': lambda x, z: (z, 16 - x)}[facing]
+    out = []
+    for x0, y0, z0, x1, y1, z1 in boxes:
+        (ax, az), (bx, bz) = turn(x0, z0), turn(x1, z1)
+        out.append([min(ax, bx) / 16, y0 / 16, min(az, bz) / 16, max(ax, bx) / 16, y1 / 16, max(az, bz) / 16])
+    return out
+
+
+# Chargepad (`BlockChargepad`): BlockTile strength 3.5 / 16, horizontal facing, the pad's shape (a player stands on
+# its 1/16 base); no menu. Energy and the charging live in the native mod.
+HORIZONTAL = ['north', 'south', 'east', 'west']
+CHARGEPAD_SHAPES = {'properties': ['facing'], 'values': {f: chargepad_boxes(f) for f in HORIZONTAL}}
+block('chargepad', 'minecraft:iron_block', 3.5, 16.0, sounds=STONE, occludes=False, extra={
+    'state_properties': {'facing': {'type': 'enum', 'values': HORIZONTAL}}, 'default_state': {'facing': 'north'},
+    'shapes': CHARGEPAD_SHAPES, 'collision_shapes': CHARGEPAD_SHAPES})
+SPECIAL_IDS.append('chargepad')
+# Configuration Card and Network Reader (`ItemConfigurationCard`, `ItemNetworkReader`): stack 1, uncommon.
+item('configuration_card', stack=1, rarity='uncommon')
+item('network_reader', stack=1, rarity='uncommon')
+# --- end Wave 5 logistics ---
 
 # Base tag for hand-written blocks; import_upstream.py merges Mekanism's own tags into it.
 put('data/minecraft/tags/block/mineable/pickaxe.json',

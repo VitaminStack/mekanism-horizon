@@ -69,6 +69,8 @@
     "mekanism:qio_redstone_adapter",
     "mekanism:seismic_vibrator",
     "mekanism:security_desk",
+    "mekanism:logistical_sorter",
+    "mekanism:chargepad",
     "#mekanism:bins",
     "#mekanism:chemical_tanks",
     "#mekanism:fluid_tanks",

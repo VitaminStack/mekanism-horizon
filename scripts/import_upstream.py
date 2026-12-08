@@ -532,6 +532,15 @@ def main(up):
             'cases': [{'when': 'invalid', 'model': look('crafting_formula_invalid')},
                       {'when': 'encoded', 'model': look('crafting_formula_encoded')}],
             'fallback': look('crafting_formula')}}, indent=2) + '\n', encoding='utf-8')
+    # Wave 5: the Configuration Card's model is a condition on `mekanism:config_card` (holds data), unknown to
+    # Horizon. The native mod (cards.rs) writes `encoded` as a `minecraft:custom_model_data` string instead.
+    card = content('mekanism') / 'assets/mekanism/items/configuration_card.json'
+    if card.exists():
+        look = lambda m: {'type': 'minecraft:model', 'model': f'mekanism:item/{m}'}
+        card.write_text(json.dumps({'model': {
+            'type': 'minecraft:select', 'property': 'minecraft:custom_model_data', 'index': 0,
+            'cases': [{'when': 'encoded', 'model': look('configuration_card_encoded')}],
+            'fallback': look('configuration_card')}}, indent=2) + '\n', encoding='utf-8')
     # `mekanism:holiday_selector` is a Mekanism blockstate type Horizon does not know; keep the plain model.
     for f in (content('mekanism') / 'assets/mekanism/blockstates').glob('*.json'):
         text = f.read_text(encoding='utf-8')

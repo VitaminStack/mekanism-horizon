@@ -50,6 +50,10 @@ mod bin;
 mod boiler;
 mod boilers;
 mod bins;
+mod card;
+mod cards;
+mod chargepad;
+mod chargepads;
 mod chemicals;
 mod compat;
 mod content_ids;
@@ -82,6 +86,9 @@ mod pump;
 mod pumps;
 mod radiation;
 mod radiations;
+mod readers;
+mod sorter;
+mod sorters;
 mod miner;
 mod miners;
 mod oredict;
@@ -614,7 +621,7 @@ fn container(kind: Kind, block: &str) -> Option<ModContainer> {
         Kind::Multiblock(_) => Some(multiblocks::container(block)),
         Kind::Teleporter => Some(teleporters::container()),
         Kind::Entangloporter => Some(entangloporter::container()),
-        Kind::Special(b) => Some(special::container(b)),
+        Kind::Special(b) => special::container(b),
         // One hidden placeholder slot; all interactions are buttons.
         Kind::Cube { .. } => Some(ModContainer {
             slots: 1,
@@ -752,6 +759,7 @@ impl BlockPart for MekBlock {
             Kind::Cube { .. } => event.context.pitch,
             // QIO parts but the Drive Array face any of the six ways (`FacePlacementType.SELECTED_FACE`).
             Kind::Special(special::Block::Qio(p)) if p != qios::Part::DriveArray => event.context.pitch,
+            Kind::Special(special::Block::Sorter) => event.context.pitch,
             Kind::Machine(_) | Kind::Factory(_) | Kind::Generator(_) | Kind::Pump { .. } | Kind::Special(_) => 0.0,
             Kind::Tank(t) if t.family == tank::Family::Chemical => 0.0,
             Kind::Bin(_) => 0.0,
@@ -1118,6 +1126,12 @@ impl MekanismNative {
             if item == CONFIGURATOR && sideconfigs::use_on(host, pos, face) {
                 return Flow::Cancel;
             }
+            if item == readers::ITEM && matches!(readers::use_on(host, pos), Flow::Cancel) {
+                return Flow::Cancel;
+            }
+            if item == card::ITEM && matches!(cards::use_on(host, &self.gear, pos), Flow::Cancel) {
+                return Flow::Cancel;
+            }
         }
         match kind(&host.block(pos)) {
             // Bins have no screen: every click on one is the bin's.
@@ -1320,6 +1334,10 @@ impl MekanismNative {
             event.lines.push(sideconfigs::tooltip(event.stack));
             return;
         }
+        if item == card::ITEM {
+            event.lines.extend(cards::tooltip(event.stack).map(|t| (t, 0xFF_AAAAAA)));
+            return;
+        }
         if let Some(t) = tank::tier_of(&item) {
             event.lines.push(tanks::tooltip(event.stack, t));
             return;
@@ -1352,6 +1370,9 @@ impl MekanismNative {
         }
         if item == CONFIGURATOR {
             return sideconfigs::use_item(host, &self.gear, event.stack);
+        }
+        if item == card::ITEM {
+            return cards::use_item(host, &self.gear);
         }
         if matches!(self.gear.use_item(host, event.stack), Flow::Cancel) {
             return Flow::Cancel;

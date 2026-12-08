@@ -14,6 +14,14 @@ Built, compiles (`cargo check` against `8a268c6`), not tested in game; details, 
 - Mekanism Additions: Walkie-Talkie item (recipe, models): sneak + use turns it on/off, use while on changes the channel 1..8, tooltip on/off, channel, "Voice server disabled.". No radio (upstream's voice server is off by default; Horizon has no microphone or audio streaming).
 - Not built, blockers documented: baby mobs and their spawn eggs (no creeper/skeleton/enderman template for content entity types), balloons (own entity type only possible as `mekanism:balloon`), shield texture (special model renderers draw only JSON models).
 
+### Wave 5: logistics (M07, M08)
+Built, compiles at `11cd4438`, not tested in game; details, gaps and in-game checklist in `docs/sessions/w5-logistics.md`.
+- Logistical Sorter: pulls from the inventory behind every 10 ticks through the item capability; item, tag and mod id filters (text from the item on the cursor), allow default, size mode, single item, auto-eject, round robin, redstone control and a GUI. Sends into Logistical Transporters with the existing routing (round robin aims a stack at the next destination, `Transit::target`) or inserts into any other inventory. Colours are stored without effect; 26.3 has no material filter.
+- Configuration Card: sneak + use copies side config, eject, redstone mode and filters (machines, factories, Energy Cube, Sorter, Oredictionificator, Digital Miner); use pastes onto the same block or a machine/factory of the same type; sneak + use in the air clears; encoded model and tooltip.
+- Network Reader: right click on a transmitter prints upstream's network lines (transmitters, acceptors, stored, capacity, temperature) for the connected run of that transmitter kind; on other blocks the connected networks and sides.
+- Chargepad: 4,096 FE buffer, charges the items of players standing on it through Horizon's item energy capability (up to 1,024 FE per player per tick), pressure plate clicks. The old Horizon blocker is gone.
+- The Security Desk recipe imports now (it needs the Network Reader).
+
 ### Horizon pin moved to the installable Nightly (2026-12-08)
 - `content/mekanism/horizon-mod.toml` pins `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` (`nightly-2026-12-06-11cd443`) instead of GitLab `8a268c6`: the launcher (0.2.109-mirror.5) installs only that Nightly, built off the old GitHub history, and GitLab `8a268c6` has no installable build. The ported code compiles unchanged against its SDK.
 - Built for instance `horizon` with `horizon-launcher native-build <package> --instance horizon --version nightly-2026-12-06-11cd443` (`native-11cd443-5a5dfd29e7c6`, 146 s). `--server-output` does not work on Windows for this SDK (server engine only for Linux). Not tested in game.
