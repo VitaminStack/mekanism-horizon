@@ -1,6 +1,6 @@
 # Session w6-content-parity: content-only parity gaps
 
-Content only. Branch `claude/w6-content-parity-cf78be`. Upstream: the parity pin (`upstream/mek-ae01d09`, recorded as `8f3187d5` in `docs/PARITY.md`), plus `upstream/mekanism-26.3` (Java sources, read only) and `upstream/horizon` at `8a268c6` for what Horizon reads. The package's own pin (`11cd443`) is newer than that checkout; the Horizon behaviour cited below is from `8a268c6`.
+Content only. Branch `claude/w6-content-parity-cf78be`. Upstream: the parity pin (`upstream/mek-ae01d09`, recorded as `8f3187d5` in `docs/PARITY.md`), plus `upstream/mekanism-26.3` (Java sources, read only) and `upstream/horizon` at `8a268c6` for what Horizon reads. The package's own pin (`11cd443`) is not in that checkout; the Horizon behaviour cited below is read at `8a268c6`.
 
 Native code: only `native/mekanism_native/src/content_ids.rs` (output of `scripts/gen_native_ids.py`, one new item).
 
@@ -20,7 +20,7 @@ Parity, all four mods: done 12,124 -> 12,161 of 13,069 (+37), 0 regressions; mis
 
 ## What was imported (bucket a)
 
-All by the generators, nothing by hand. Run order unchanged: `gen_resources.py`, `import_upstream.py <checkout>`, `import_generator_models.py <checkout>`, `gen_tools.py <checkout>`, `gen_additions.py <checkout>`, then `gen_native_ids.py`. Running the unchanged chain first gave no content diff.
+All by the generators, nothing by hand. Run order unchanged: `gen_resources.py`, `import_upstream.py <checkout>`, `import_generator_models.py <checkout>`, `gen_tools.py <checkout>`, `gen_additions.py <checkout>`, then `gen_native_ids.py`. Running the unchanged `gen_resources.py`, `import_upstream.py` and `import_generator_models.py` first gave no content diff (line endings only); `gen_tools.py` and `gen_additions.py` were not run unchanged first, but their only diffs after the change are the four Tools equipment files and the Additions `mineable/axe` tag.
 
 | Entries | Change | Upstream source |
 |---|---|---|
@@ -63,11 +63,17 @@ Counted over the regenerated `docs/parity.json` with an ordered classifier (ever
 | Damage-type tags of `flamethrower`, `sps`, `disassembling`; `entity_type/impact_projectiles` (`mekanism:flame`) | 6 | (c) | Native deals none of these damage types and spawns no flame entity (the flamethrower hurts with `minecraft:on_fire`). |
 | `miner_blacklist`, `incorrect_for_disassembler` (empty upstream) | 2 | (c) | Nothing here reads them (`miner.rs` has no blacklist; the disassembler's tool rules are not tag-based). An empty file would count as done without effect. |
 | Additions balloons and baby mobs: recipes, models, textures, entity/item/damage-type tags (models 11, recipes 50, tags 11, textures 18) | 90 | (c) | Blocked by entity packaging (Wave 5); `mekanismadditions:damage_type/*` is also outside the allowed tag namespaces. |
-| **Total** | **847** | | (b) 262, (c) 585 |
+| **Total left** | **847** | | (b) 262, (c) 585 |
+| Imported this session (above; 36 here plus the `items` entry `mekanism:dirty_netherite_scrap`) | 36 | (a) | |
+| **Non-done at start (these four categories)** | **883** | | |
 
 Items outside these categories: `mekanism:upgrade` stays missing, (c). Upstream has one item whose kind is a data component (`mekanism:upgrade_type`), drawn by the custom item model type `mekanism:component_item`. The port has one item per kind (`upgrade_<kind>`); only the base model and the recipe ids are shared now.
 
 ## Gaps and notes
+
+- Checks: `validate_content.py`, `parity.py --check` (0 regressions), `cargo test` in `logic/energy`, `cargo horizon-mod build` + `check` in `content/mekanismtools` and `content/mekanismadditions` pass; `assemble_mekanism.py` run: the package's `mekanism:structures` holds both parts' values and `trimmable_armor` keeps its `remove`. The `mekanism` package itself is not built here (native build, `Build-Native.ps1` not run).
+- Read in Horizon `8a268c6`: item declarations accept any vanilla template (`check_item`), `minecraft:provides_trim_material` as a string id (`component_codec.rs`), and texture references resolve through parents (`resolve.rs`), so `#upgrade` reaches `layer0`.
+- `docs/PARITY.md` records upstream `8f3187d5`; that object is a commit of this repository, not of Mekanism (the header was like that before this session; kept so the header does not move).
 
 - `native/mekanism_native/src/dictionary_tags.rs` is not regenerated: `gen_dictionary_tags.py` would add `minecraft:trimmable_armor` to `ITEM_TAGS` (407 -> 408). Left out because this session may change only `gen_native_ids.py` output in `native/`. The Dictionary does not list that tag until a session with native scope reruns it.
 - Netherite dust and the other netherite items here have no fire resistance; only the new scrap item has (as upstream's `Properties::fireResistant`). Not checked for the others.
