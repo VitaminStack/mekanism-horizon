@@ -108,6 +108,10 @@ Native (`native/mekanism_native/src`):
   - An empty bucket takes 1,000 mB of a fluid that has a bucket (the Rotary's liquid deuterium, the Liquifier's
     paste, the pump's tank).
   - The clicked face is tried first, then the others. Without a use the click goes on and the screen opens.
+  - Order (review fix): the held bucket is taken first (exactly one, else nothing happens), then the fluid
+    moves; a bucket that finds no tank goes back to the player. The result (empty or filled bucket) goes
+    into the inventory or, when it is full, drops on top of the block (`give_or_drop`, also used by the
+    Fluid Tank's `use_bucket`). Before, the fluid moved first and a failed take duplicated it.
   - Upstream does this through the machines' fluid item slots (not ported). A click works only on the Fluid Tank
     (`BlockFluidTank`) and the Dynamic Tank (`TileEntityDynamicTank`).
 - `compat.rs` (`ServerExt`): `fluid_insert_exact` and `fluid_extract_exact` move exactly one bucket in one
@@ -167,4 +171,5 @@ Native (`native/mekanism_native/src`):
    empty bucket on it takes 1,000 mB of liquid deuterium (`mekanismgenerators:deuterium_bucket`).
 9. Chemical Washer: a water bucket fills its water tank. Electric Pump: an empty bucket takes from its tank.
 10. A Chemical Tank ignores a fluid bucket (the click places the fluid in the world instead).
-11. LAN: a second player sees placed fluids and bucket colours.
+11. Full inventory: empty a brine bucket into the Separator; the empty bucket drops on top of the machine.
+12. LAN: a second player sees placed fluids and bucket colours.
