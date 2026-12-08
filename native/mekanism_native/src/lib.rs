@@ -44,6 +44,10 @@
 //! a trait mod has no energy helper for other mods' blocks, so pushes reach
 //! only Mekanism blocks (docs/upstream/horizon-energy-host.md).
 
+#[allow(dead_code)] // the upstream values, not registered yet (baby_logic.rs)
+mod baby_logic;
+mod balloon;
+pub mod balloon_logic;
 mod assemblicator;
 mod assemblicators;
 mod bin;
@@ -1468,6 +1472,7 @@ impl Hooks for MekanismMod {
         }
         r.menu_part(assemblicator::MENU, assemblicators::Menu);
         worn::register(r);
+        balloon::register(r);
     }
 
     /// Buckets on a fluid tank fill or empty it instead of opening its screen. The old hook ran on
@@ -1612,8 +1617,24 @@ impl Hooks for MekanismMod {
     }
 
     /// Mekanism Tools' paxel as a shovel (`mektools.rs`).
-    fn use_item_on_block(&self, host: HostSide, event: &mut mod_api::UseItemOnBlockEvent<'_>) -> Flow {
-        if mektools::use_item_on_block(host, event) { Flow::Cancel } else { Flow::Continue }
+    /// Mekanism Additions' balloons: sneak + use on a block latches one there (`balloon.rs`).
+    fn use_item_on_block(&self, mut host: HostSide, event: &mut mod_api::UseItemOnBlockEvent<'_>) -> Flow {
+        if mektools::use_item_on_block(host.reborrow(), event) || balloon::use_item_on_block(host, event) {
+            Flow::Cancel
+        } else {
+            Flow::Continue
+        }
+    }
+
+    /// Mekanism Additions' balloons: sneak + use on a mob latches one to it (`balloon.rs`).
+    fn entity_interact(&self, host: HostSide, event: &mut mod_api::EntityInteractEvent<'_>) -> Option<InteractionResult> {
+        balloon::entity_interact(host, event)
+    }
+
+    /// Mekanism Additions' balloons: hitting a mob pops the balloon latched to it (`balloon.rs`).
+    fn attack_entity(&self, host: &mut dyn ServerHost, event: &mut mod_api::AttackEntityEvent<'_>) -> Flow {
+        balloon::attack_entity(host, event);
+        Flow::Continue
     }
 
     /// Mekanism Tools' spawn equipment for zombies, skeletons and piglins (`mektools.rs`, `mob_gear.rs`).
@@ -1622,9 +1643,13 @@ impl Hooks for MekanismMod {
         Flow::Continue
     }
 
-    /// Mekanism Additions' Walkie-Talkie: on/off and channel (`walkie.rs`).
-    fn right_click_item(&self, host: HostSide, event: &mut mod_api::RightClickItemEvent<'_>) -> Flow {
-        if walkie::right_click_item(host, event) { Flow::Cancel } else { Flow::Continue }
+    /// Mekanism Additions' Walkie-Talkie: on/off and channel (`walkie.rs`); balloons let go (`balloon.rs`).
+    fn right_click_item(&self, mut host: HostSide, event: &mut mod_api::RightClickItemEvent<'_>) -> Flow {
+        if walkie::right_click_item(host.reborrow(), event) || balloon::right_click_item(host, event) {
+            Flow::Cancel
+        } else {
+            Flow::Continue
+        }
     }
 
     /// Mekanism Tools' "HP" durability line (`mektools.rs`) and the Walkie-Talkie's state (`walkie.rs`).

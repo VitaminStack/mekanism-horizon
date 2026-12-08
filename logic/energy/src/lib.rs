@@ -275,3 +275,7 @@ pub mod sideconfig;
 /// Mekanism Tools' spawn equipment rolls (M12, `MobEquipmentHelper`).
 #[path = "../../../native/mekanism_native/src/mob_gear.rs"]
 pub mod mob_gear;
+#[path = "../../../native/mekanism_native/src/balloon_logic.rs"]
+pub mod balloon_logic;
+#[path = "../../../native/mekanism_native/src/baby_logic.rs"]
+pub mod baby_logic;

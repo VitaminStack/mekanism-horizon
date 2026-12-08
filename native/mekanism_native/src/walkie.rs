@@ -1,9 +1,8 @@
 //! Walkie-Talkie of Mekanism: Additions (M12): on/off, channel and tooltip.
 //!
-//! `mekanismadditions` is a content-only mod; its `walkie_talkie` item is a plain item. As with
-//! Obsidian TNT (`obsidian_tnt.rs`) this package only listens to global hooks (`right_click_item`,
-//! `item_tooltip`) and names the item by id: no part, no item key, no `mekanismadditions`
-//! namespace. Without that mod nothing matches.
+//! The `walkie_talkie` item (namespace `mekanismadditions`, part of this package since Wave 6) is a
+//! plain item. As with Obsidian TNT (`obsidian_tnt.rs`) this code only listens to global hooks
+//! (`right_click_item`, `item_tooltip`) and names the item by id.
 //!
 //! Upstream: `src/additions/java/mekanism/additions/common/item/ItemWalkieTalkie.java`
 //! (`WalkieData(channel 1..8, running)`, default channel 1, off; sneak + use toggles `running`;

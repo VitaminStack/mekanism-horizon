@@ -10,7 +10,7 @@ Order: by how much of Mekanism one change unlocks.
 | 2 | Sides per block entity, position in the container hooks | Side configuration of all machines, Configurator modes, Rotary Condensentrator input/output by mode, Chemical Washer input check, Gas-Burning Generator front | none | **still missing** | solved: capabilities per `BlockSide` |
 | 3 | Mod fluids (fluid, world block, bucket) | 22 buckets and 22 fluid blocks of Mekanism and Generators, Fluidic Plenisher with Mekanism fluids | fluids only in tanks | **still missing** | solved: content `fluid/` with `world` |
 | 4 | Projectiles from mod items | Electric Bow | none (a hitscan shot would not be a bow) | **not needed**: possible with today's API | - |
-| 5 | Native entities | Robit, Balloons, baby mobs, spawn eggs, walkie-talkie network | none | **mostly not needed**: only to check again once an entity is built | - |
+| 5 | Native entities | Robit, Balloons, baby mobs, spawn eggs, walkie-talkie network | balloons server side only (Wave 6) | **mostly not needed**: only to check again once an entity is built | **open**: general entities are not tracked to clients (no render, hit, interact); no monster templates for content types |
 | 6 | Explosion strength | Obsidian TNT radius 12 and fuse time | vanilla TNT behavior | **not needed**: possible with today's API | - |
 | 7 | Saved data per entity, block breaks without a player | Radiation doses of mobs, radiation from blocks broken by explosions or pistons | only players carry a dose; only player breaks let radiation out | **narrowed**: only the block entity's last NBT on removal is missing | solved: hook `pre_remove_side_effects` |
 
@@ -100,6 +100,11 @@ A helper that matches a crafting grid (`match_crafting(grid) -> Option<ItemStack
 **Proposal.** Native entity hooks: tick, interaction (right-click on the entity), saved data, client sync, and a model or renderer reference; biome spawn rules in content.
 
 **Unlocks.** Robit, the Additions' balloons, baby mobs, spawn eggs and the walkie-talkie network. This is the largest request and the one with the least gain per effort.
+
+**Status after Wave 6 (2026-12-08, `8a268c6`, names checked in the `11cd4438` prebuilt API; [sessions/w6-additions-fold.md](sessions/w6-additions-fold.md)).** `mekanismadditions` is now a namespace of the native package, so its entity types can be declared. Two gaps remain, and these are what to ask for:
+
+- **Client tracking of general entity types** (the design's stage 5, `docs/design/mod-api/general-entity-types.md`). A `declare_general_entity` row ticks, saves and holds attachments on the server, but it is never sent to clients. As a result `register_entity_renderers` draws nothing for it, it cannot be picked, so `attack_entity` and `entity_interact` never fire for it, and projectiles do not hurt it. Typed `/summon` and selectors do not know general types either (`general.rs` `selector_target`). For the balloon this means it is invisible and unhittable. The port stands in for the hit by popping the balloon when the latched mob is hit, and it does not latch balloons to players. Asked: tracking with a spawn snapshot, renderer handoff, picking (`attack_entity`/`hurt` for general rows) and the client's `/summon` parser.
+- **Monster templates for content `entity_type`**: `minecraft:creeper`, `skeleton`, `stray`, `bogged`, `parched`, `wither_skeleton`, `enderman` (with `attributes`, a dimension scale, and `declare_spawn_placement`). Alternatively, a native general type with category `Monster` on a vanilla mob class. This unlocks the seven `mekanismadditions:baby_*` types, their biome spawns (`biome_modifier` `add_spawns`, weight `ceil(adult * 0.05)`, group size `ceil(n * 0.5)`) and the spawn eggs. Upstream's values wait in `native/mekanism_native/src/baby_logic.rs`.
 
 ## 6. Explosion strength
 

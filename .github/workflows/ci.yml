@@ -19,6 +19,11 @@ jobs:
       - name: Content validation
         run: python scripts/validate_content.py
 
+      # Merges the namespaces of the native package mekanism (mekanism, mekanismgenerators, mekanismadditions)
+      # and the native crate into target/package/mekanism; fails on two differing files at one path.
+      - name: Assemble native package
+        run: python scripts/assemble_mekanism.py
+
       # Re-evaluates the committed docs/parity.json against content/ (no upstream checkout needed);
       # fails when an entry that was done is no longer done.
       - name: Parity regression check
