@@ -51,6 +51,8 @@ pub enum Type {
     Turbine,
     /// Fission Reactor (`fission.rs`): sorted by `fission::classify`.
     Fission,
+    /// Supercritical Phase Shifter (`sps.rs`): its own shape, validated by `sps::validate`.
+    Sps,
 }
 
 /// The blocks one structure type is built from, and its rules.

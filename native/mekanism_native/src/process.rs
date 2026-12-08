@@ -6,7 +6,7 @@ use mod_api::{ClientHost, Compound, Direction, Host, ItemStack, ModContainer, Mo
 use crate::compat::{self, BlockEntityTickEvent, HostExt, NativeScreen, ScreenDrawEvent, ServerExt};
 
 use super::machine::{self, Buffer, Fluid, FluidTanks, Machine, Op, Tank};
-use super::recipe::{ChemicalInput, Reaction, Recipes};
+use super::recipe::{ChemicalInput, Nucleosynthesis, Reaction, Recipes};
 use super::upgrade::{self, Installed, Redstone, Upgrade};
 use super::{ENERGY, ITEM_ENERGY, PROGRESS, cube, facing, gauge, generator, infuser, item_buffer, key, merged, offset, read_energy, shrink, write_int};
 use super::chemicals;
@@ -30,7 +30,7 @@ pub fn installed(nbt: &Compound) -> Installed {
 fn manage_upgrades(host: &dyn Host, m: &Machine, items: &mut [Option<ItemStack>], up: &mut Installed, uninstall: i32) {
     let (Some(input), Some(output)) = (m.upgrade_slot(), m.upgrade_out_slot()) else { return };
     if let Some(stack) = &items[input] {
-        if let Some(kind) = Upgrade::from_item(&compat::item_id(host, stack)) {
+        if let Some(kind) = Upgrade::from_item(&compat::item_id(host, stack)).filter(|&k| m.supports(k)) {
             let n = upgrade::room(up, kind).min(stack.count());
             if n > 0 {
                 up[kind.index()] += n;
@@ -369,6 +369,56 @@ fn react(
     active
 }
 
+/// The nucleosynthesizing recipe the item and the tank fit now, if any (a per-tick chemical needs one
+/// tick's amount).
+fn nucleosynthesis<'a>(
+    host: &dyn Host,
+    m: &Machine,
+    recipes: &'a mut Recipes,
+    items: &[Option<ItemStack>],
+    fluids: &[Fluid],
+) -> Option<&'a Nucleosynthesis> {
+    let slot = m.input?;
+    recipes.nucleosynthesizing(host, m.recipe).iter().find(|r| {
+        items[slot].as_ref().is_some_and(|s| r.item.test(host, s) && s.count() >= r.count)
+            && fluids[0].has(&r.chemical.0, r.chemical.1)
+    })
+}
+
+/// One tick of the Antiprotonic Nucleosynthesizer (`TwoInputCachedRecipe`): the first recipe whose item and
+/// chemical it holds runs over its `duration` at `usage`, and at the end takes the item and the chemical and
+/// adds the output (a `per_tick_usage` recipe takes its chemical every tick it advances instead). Progress
+/// starts over when no recipe fits and waits while the output has no room or energy runs out. Returns
+/// whether it is running.
+fn nucleosynthesize(
+    host: &dyn Host,
+    m: &Machine,
+    recipes: &mut Recipes,
+    items: &mut [Option<ItemStack>],
+    fluids: &mut [Fluid],
+    energy: &mut i32,
+    progress: &mut i32,
+) -> bool {
+    let (Some(input), Some(output)) = (m.input, m.output) else { return false };
+    let Some(r) = nucleosynthesis(host, m, recipes, items, fluids) else {
+        *progress = 0;
+        return false;
+    };
+    let Some(out) = merged(host, items[output].as_ref(), &r.output) else { return false };
+    let active = *energy >= m.usage;
+    if active && r.per_tick {
+        fluids[0].take(r.chemical.1);
+    }
+    if machine::step(m.usage, r.duration, energy, progress) {
+        if !r.per_tick {
+            fluids[0].take(r.chemical.1);
+        }
+        items[input] = items[input].as_ref().and_then(|s| shrink(s, r.count));
+        items[output] = Some(out);
+    }
+    active
+}
+
 /// One tick of the Isotopic Centrifuge: one operation of the first recipe whose chemical the input
 /// tank holds, at `usage`; without energy or room it waits. Returns whether it ran.
 fn centrifuge(host: &dyn Host, m: &Machine, t: &FluidTanks, recipes: &mut Recipes, fluids: &mut [Fluid], energy: &mut i32) -> bool {
@@ -462,6 +512,7 @@ pub fn accepts(host: &mut dyn ServerHost, m: &Machine, recipes: &mut Recipes, ta
         Op::Transmute | Op::Activate => {
             tank == 0 && chemical && recipes.transmuting(host, m.recipe).iter().any(|r| r.input.0 == fluid)
         }
+        Op::Nucleosynthesize => tank == 0 && chemical && recipes.nucleosynthesizing(host, m.recipe).iter().any(|r| r.chemical.0 == fluid),
         Op::Infuse => chemical && recipes.infusing(host, m.recipe).iter().any(|r| r.partner(fluid).is_some()),
         Op::Separate => {
             tank == machine::SEPARATOR_INPUT && !chemical && recipes.separating(host, m.recipe).iter().any(|r| r.input.0 == fluid)
@@ -570,6 +621,8 @@ pub fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, m: &Mac
         active = crystallize(host, m, recipes, &mut items, &mut fluids, &mut energy, &mut progress);
     } else if let (Op::React, Some(t)) = (m.op, m.tanks) {
         active = react(host, m, t, recipes, &mut items, &mut fluids, &mut energy, &mut progress);
+    } else if m.op == Op::Nucleosynthesize {
+        active = nucleosynthesize(host, m, recipes, &mut items, &mut fluids, &mut energy, &mut progress);
     } else {
         match recipe {
             None => progress = 0,
@@ -643,6 +696,10 @@ pub fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, m: &Mac
             reaction(host, m, recipes, &items, &fluids).map_or(0, |r| (progress * m.ticks / r.duration).clamp(0, m.ticks))
         }
         Op::React => 0,
+        // The same for the nucleosynthesizer's recipe duration.
+        Op::Nucleosynthesize if progress > 0 => nucleosynthesis(host, m, recipes, &items, &fluids)
+            .map_or(0, |r| (progress * m.ticks / r.duration).clamp(0, m.ticks)),
+        Op::Nucleosynthesize => 0,
         // The screen counts in the table's ticks, whatever the speed upgrades make of them.
         _ => (progress as i64 * base.ticks as i64 / m.ticks as i64) as i32,
     };

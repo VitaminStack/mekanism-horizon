@@ -1,6 +1,9 @@
 {
   "replace": false,
   "values": [
-    "#mekanism:structures/common"
+    "#mekanism:structures/common",
+    "mekanism:sps_casing",
+    "mekanism:sps_port",
+    "mekanism:supercharged_coil"
   ]
 }

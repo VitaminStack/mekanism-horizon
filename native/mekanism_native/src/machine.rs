@@ -5,7 +5,7 @@
 //! Condensentrator, Chemical Dissolution Chamber, Chemical Washer, Chemical
 //! Crystallizer, Nutritional Liquifier, Pigment Extractor, Pigment Mixer,
 //! Painting Machine, Pressurized Reaction Chamber, Isotopic Centrifuge, Solar
-//! Neutron Activator), and the operation they share. The parts that
+//! Neutron Activator, Antiprotonic Nucleosynthesizer), and the operation they share. The parts that
 //! need no Horizon types, so their tests run in `logic/energy`; recipes are in
 //! `recipe.rs`, the tick and screen in `process.rs`.
 //!
@@ -312,6 +312,9 @@ pub enum Op {
     /// The same, at the rate the sun and biome allow, without energy: the Solar Neutron Activator
     /// (`activating`).
     Activate,
+    /// An item (slot 0) and a chemical (tank 0) make an item (slot 1) over each recipe's own duration:
+    /// the Antiprotonic Nucleosynthesizer (`nucleosynthesizing`).
+    Nucleosynthesize,
 }
 
 #[derive(Clone, Copy)]
@@ -397,11 +400,14 @@ impl Machine {
     /// recipe energy sets its buffer here, keeps `getMaxEnergy` on its table storage.
     pub fn upgraded(&self, installed: &upgrade::Installed) -> Machine {
         let [speed, energy, _] = *installed;
+        // Kinds the machine does not take count as none (its buffer is declared from `max_capacity`).
+        let speed = if self.supports(upgrade::Upgrade::Speed) { speed } else { 0 };
+        let energy = if self.supports(upgrade::Upgrade::Energy) { energy } else { 0 };
         let mut m = *self;
         if self.solar() {
             return m;
         }
-        if !matches!(self.op, Op::React) {
+        if !self.recipe_duration() {
             m.ticks = upgrade::ticks(self.ticks as u32, speed) as i32;
         }
         m.usage = upgrade::energy_per_tick(self.usage as u64, speed, energy).min(i32::MAX as u64) as i32;
@@ -465,7 +471,7 @@ impl Machine {
 
     /// Whether it works on its fluid and chemical tanks alone (no item input).
     pub fn tank_op(&self) -> bool {
-        !matches!(self.op, Op::Item | Op::Crystallize | Op::React)
+        !matches!(self.op, Op::Item | Op::Crystallize | Op::React | Op::Nucleosynthesize)
     }
 
     /// Whether it needs no energy (the Solar Neutron Activator).
@@ -473,9 +479,22 @@ impl Machine {
         matches!(self.op, Op::Activate)
     }
 
-    /// Highest value the saved progress takes: the reaction chamber counts its recipe's duration.
+    /// Highest value the saved progress takes: the reaction chamber and the nucleosynthesizer count
+    /// their recipe's duration.
     pub const fn max_progress(&self) -> i32 {
-        if matches!(self.op, Op::React) { 65_535 } else { self.ticks }
+        if self.recipe_duration() { 65_535 } else { self.ticks }
+    }
+
+    /// Whether each recipe sets the operation's duration (`duration`), not the table's `ticks`.
+    pub const fn recipe_duration(&self) -> bool {
+        matches!(self.op, Op::React | Op::Nucleosynthesize)
+    }
+
+    /// Whether the machine takes upgrades of `kind` (`AttributeUpgradeSupport`): the nucleosynthesizer only
+    /// muffling (`upgrade_support/nucleosynthesizer`: muffling and XP containment, which is item-only here),
+    /// every other machine all three.
+    pub const fn supports(&self, kind: upgrade::Upgrade) -> bool {
+        !matches!(self.op, Op::Nucleosynthesize) || matches!(kind, upgrade::Upgrade::Muffling)
     }
 
     /// The tank an item machine takes its chemical from (the Dissolution Chamber's
@@ -754,7 +773,21 @@ pub const CHEMICAL_TANKS: FluidTanks = FluidTanks {
     outputs: &[1],
 };
 
-pub const MACHINES: [Machine; 23] = [
+/// The Antiprotonic Nucleosynthesizer (`TileEntityAntiprotonicNucleosynthesizer`): the antimatter gauge left
+/// (`MAX_GAS` 10 buckets), the item input right of it and the output right of the bar. Upstream's screen is
+/// wider (196) with the gas-item slot at its left edge; laid out on the 176 x 166 machine screen here.
+const NUCLEOSYNTHESIZER_SLOT_POS: [[f32; 2]; 2] = [[54.0, 35.0], [116.0, 35.0]];
+pub const NUCLEOSYNTHESIZER_TANKS: FluidTanks = FluidTanks {
+    tanks: &[FluidTank { gauge: [26.0, 14.0, 18.0, 56.0], max: 10_000 }],
+    inputs: &[0],
+    outputs: &[],
+};
+/// `UsageConfig.antiprotonicNucleosynthesizer` (FE per tick) and `BASE_TICKS_REQUIRED` (20 s, the duration
+/// without a recipe; each recipe has its own).
+const NUCLEOSYNTHESIZER_USAGE: i32 = 15;
+const NUCLEOSYNTHESIZER_TICKS: i32 = 400;
+
+pub const MACHINES: [Machine; 24] = [
     electric(
         "mekanism:enrichment_chamber",
         "mekanism:enriching",
@@ -1097,9 +1130,26 @@ pub const MACHINES: [Machine; 23] = [
         sound_ticks: 0,
         ..electric("mekanism:solar_neutron_activator", "mekanism:activating", "Solar Neutron Activator", 0, "", 0)
     },
+    Machine {
+        ticks: NUCLEOSYNTHESIZER_TICKS,
+        op: Op::Nucleosynthesize,
+        tanks: Some(&NUCLEOSYNTHESIZER_TANKS),
+        slot_pos: &NUCLEOSYNTHESIZER_SLOT_POS,
+        progress_bar: [76.0, 40.0, 32.0, 8.0],
+        ..electric(
+            "mekanism:antiprotonic_nucleosynthesizer",
+            "mekanism:nucleosynthesizing",
+            "Antiprotonic Nucleosynthesizer",
+            NUCLEOSYNTHESIZER_USAGE,
+            "mekanism:tile.machine.antiprotonic_nucleosynthesizer",
+            NUCLEOSYNTHESIZER_SOUND_TICKS,
+        )
+    },
 ];
 
 const PRC_SOUND_TICKS: i32 = 49;
+/// `tile/antiprotonic_nucleosynthesizer.ogg` (231,068 samples at 44.1 kHz) in ticks, rounded up.
+const NUCLEOSYNTHESIZER_SOUND_TICKS: i32 = 105;
 const CENTRIFUGE_SOUND_TICKS: i32 = 110;
 
 const OXIDIZER_SOUND_TICKS: i32 = 44;
@@ -1972,5 +2022,21 @@ mod tests {
             assert_eq!(number(&text, "slots"), m.all_slots(), "{id} slots");
             assert_eq!(number(&text, "data_slots"), m.data_slots(), "{id} data slots");
         }
+    }
+
+    #[test]
+    fn nucleosynthesizer_as_upstream() {
+        let m = machine("mekanism:antiprotonic_nucleosynthesizer");
+        assert_eq!((m.usage, m.ticks, m.storage), (15, 400, 60));
+        assert_eq!((m.input, m.output, m.tanks.unwrap().tanks[0].max), (Some(0), Some(1), 10_000));
+        assert!(!m.tank_op() && m.recipe_duration(), "an item machine whose recipe sets the duration");
+        assert_eq!(m.max_progress(), 65_535, "recipes run up to 1,250 ticks");
+        assert!(m.supports(upgrade::Upgrade::Muffling));
+        assert!(!m.supports(upgrade::Upgrade::Speed) && !m.supports(upgrade::Upgrade::Energy));
+        assert!(machine("mekanism:crusher").supports(upgrade::Upgrade::Speed));
+        // Two own slots, then energy, upgrade in and out; one tank of data.
+        assert_eq!((m.all_slots(), m.data_len()), (5, 6));
+        assert_eq!(m.max_capacity(), 60, "no energy upgrade grows its buffer");
+        assert_eq!(m.upgraded(&[8, 8, 1]).usage, 15);
     }
 }

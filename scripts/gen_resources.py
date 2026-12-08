@@ -262,6 +262,8 @@ CHEMICAL_MENUS = {
     'pressurized_reaction_chamber': {'slots': 2, 'data_slots': 10, 'results': [1]},
     'isotopic_centrifuge': {'slots': 1, 'data_slots': 8, 'results': []},
     'solar_neutron_activator': {'slots': 1, 'data_slots': 10, 'results': []},
+    # Antiprotonic Nucleosynthesizer (W5): 0 input item, 1 output item (results); its antimatter tank (4-5).
+    'antiprotonic_nucleosynthesizer': {'slots': 2, 'data_slots': 6, 'results': [1]},
 }
 for m, menu in CHEMICAL_MENUS.items():
     block(m, 'minecraft:barrel', 3.5, 16.0, extra={'default_state': {'facing': 'north'}})
@@ -916,6 +918,29 @@ put(f'assets/{NS}/blockstates/debug_radioactive_source.json',
     {'variants': {'': {'model': f'{NS}:block/debug_radioactive_source'}}})
 put(f'assets/{NS}/items/debug_radioactive_source.json',
     {'model': {'type': 'minecraft:model', 'model': f'{NS}:block/debug_radioactive_source'}})
+
+# --- W5 nuclear chain (M10, session w5-nuclear-chain) ---
+# Pellets and the Reprocessed Fissile Fragment (`MekanismItems`: the pellets are plain items with a coloured name,
+# the fragment `Rarity.RARE`). Their recipes (Pressurized Reaction Chamber, Chemical Injection Chamber, Chemical
+# Oxidizer, Chemical Crystallizer) and the `c:pellets/*` tags are upstream's, brought by import_upstream.py.
+for pellet in ('pellet_antimatter', 'pellet_plutonium', 'pellet_polonium'):
+    item(pellet)
+item('reprocessed_fissile_fragment', rarity='rare')
+# Supercritical Phase Shifter (native/.../sps.rs, spss.rs): casing and port are shell blocks with a menu
+# (BlockBasicMultiblock 5 / 9; data = sps.rs DATA_LEN 12); the port's `active` is its mode (false input, true output),
+# as upstream's blockstate. The Supercharged Coil (BlockTile 3.5 / 16, not a full cube) sits inside behind a port and
+# has no block entity; its `facing` (upstream: the clicked face) is turned toward its port when the SPS forms.
+SPS_DATA_SLOTS = 12
+block('sps_casing', 'minecraft:barrel', 5.0, 9.0, extra=MULTIBLOCK_STATE)
+block('sps_port', 'minecraft:barrel', 5.0, 9.0, extra={
+    'state_properties': {'formed': {'type': 'boolean'}, 'active': {'type': 'boolean'}},
+    'default_state': {'facing': 'north', 'formed': 'false', 'active': 'false'}})
+for mid in ('sps_casing', 'sps_port'):
+    put(f'data/{NS}/horizon/menu/{mid}.json', {'slots': 1, 'data_slots': SPS_DATA_SLOTS, 'results': [0]})
+block('supercharged_coil', 'minecraft:iron_block', 3.5, 16.0, sounds=STONE, occludes=False, extra={
+    'state_properties': {'facing': {'type': 'enum', 'values': ['down', 'up', 'north', 'south', 'west', 'east']}},
+    'default_state': {'facing': 'up'}})
+# --- end W5 nuclear chain ---
 
 # Hand-written content stays declared too, so the importer covers it.
 for ns, reg in registry.items():
