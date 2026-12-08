@@ -66,9 +66,11 @@ Behaviour (port of `onUpdateServer`, `checkFormula`, `recalculateRecipe`, `doSin
 - **Stock control:** two stock slots per formula cell, by kind in grid order (`stock_map`); organizing as upstream
   (managed slots first, then the free ones; nothing changes if it would not fit).
 - **Unsaved state** (matched recipe, "may try to move", "needs organizing") is kept in memory per dimension and
-  position (`MEMORY`), rebuilt as after loading when lost. The match is recomputed when the grid or formula changes.
+  position (`MEMORY`), rebuilt as after loading when lost. The match is recomputed when the grid or formula changes;
+  a failed lookup is not remembered. A change of the stock slots (hopper, player) re-arms moving and organizing, as
+  upstream's `inputSlotChanged` listener.
 - **Hoppers** fill the stock slots (all sides but the bottom) and take from the outputs (bottom). Energy from every
-  side.
+  side: Horizon's buffer, and `energy.rs` `acceptor` so cubes and Universal Cables push into it.
 - **Players**: the formula slot takes only Crafting Formulas, the energy slot only energy items (menu part).
 
 ## 3. Crafting Formula (M11)
@@ -123,3 +125,7 @@ Upstream: `common/item/ItemCraftingFormula.java`, `common/component/FormulaCompo
 8. Invalid: encode a formula from a data-pack recipe, remove the recipe, `/reload`, put the formula back: it turns
    invalid (red model, "Invalid").
 9. Save, quit and reload during auto mode: progress, mode and stock control stay.
+10. Auto mode until stock runs dry, then refill stock by hopper: crafting resumes without pressing a button.
+11. Power by an Energy Cube or a Universal Cable beside it (not only the energy slot).
+12. Performance: with several machines running, watch the tick time. If Horizon rebuilt each recipe's `json` per
+    `recipes_of_type` call, every machine table would be parsed again each tick (section 1).

@@ -169,12 +169,15 @@ struct Memory {
     eval: Eval,
     can_try_move: bool,
     needs_organize: bool,
+    /// The stock slots as last left; a change (a hopper, a player) re-arms moving and organizing,
+    /// as upstream's `inputSlotChanged` listener.
+    stock: Option<Vec<Option<ItemStack>>>,
 }
 
 impl Memory {
     /// As after loading: organize and try to move once (`needsOrganize`, `canTryToMove`).
     fn new() -> Self {
-        Memory { cells: None, formula: None, evaluated: None, eval: Eval::default(), can_try_move: true, needs_organize: true }
+        Memory { cells: None, formula: None, evaluated: None, eval: Eval::default(), can_try_move: true, needs_organize: true, stock: None }
     }
 }
 
@@ -184,7 +187,8 @@ fn take_memory(at: &(String, [i32; 3])) -> Memory {
     MEMORY.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).remove(at).unwrap_or_else(Memory::new)
 }
 
-fn put_memory(at: (String, [i32; 3]), m: Memory) {
+fn put_memory(at: (String, [i32; 3]), mut m: Memory, items: &[Option<ItemStack>]) {
+    m.stock = Some(items[asm::INPUTS].to_vec());
     MEMORY.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(at, m);
 }
 
@@ -253,7 +257,12 @@ impl Run<'_> {
         if self.mem.evaluated.as_ref() == Some(&key) {
             return;
         }
-        let matched = craft(self.host, &key.0).ok().flatten();
+        // A failed lookup (no level) is not remembered: the next call asks again.
+        let Ok(matched) = craft(self.host, &key.0) else {
+            self.mem.eval = Eval::default();
+            self.mem.evaluated = None;
+            return;
+        };
         let eval = match (&key.1, matched) {
             (Some(want), Some((id, output, remainders))) if *want == id => Eval { output: Some(output), remainders, is_recipe: true },
             (None, Some((_, output, remainders))) => Eval { output: Some(output), remainders, is_recipe: true },
@@ -525,7 +534,12 @@ fn start<'a>(host: &'a dyn Host, pos: [i32; 3], items: &[Option<ItemStack>], nbt
     let at = (host.dimension().to_owned(), pos);
     let mut items = items.to_vec();
     items.resize(asm::SLOTS, None);
-    let run = Run { host, items, mem: take_memory(&at), auto: read_energy(nbt, AUTO) != 0, stock: read_energy(nbt, STOCK) != 0 };
+    let mut mem = take_memory(&at);
+    if mem.stock.as_deref() != Some(&items[asm::INPUTS]) {
+        mem.can_try_move = true;
+        mem.needs_organize = true;
+    }
+    let run = Run { host, items, mem, auto: read_energy(nbt, AUTO) != 0, stock: read_energy(nbt, STOCK) != 0 };
     (at, run)
 }
 
@@ -581,7 +595,7 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) 
     if e.data != data {
         e.data = data;
     }
-    put_memory(at, run.mem);
+    put_memory(at, run.mem, &run.items);
 }
 
 /// The GUI buttons (`GuiInteraction`); each does nothing where upstream's button is inactive.
@@ -654,7 +668,7 @@ pub(super) fn button(host: &mut dyn ServerHost, event: &mut MenuButtonEvent) {
     data[asm::DATA_PROGRESS] = progress;
     data[asm::DATA_FLAGS] = run.flags(false);
     e.data = data;
-    put_memory(at, run.mem);
+    put_memory(at, run.mem, &run.items);
 }
 
 /// Hoppers fill the stock slots and take from the outputs; the bottom takes outputs only.

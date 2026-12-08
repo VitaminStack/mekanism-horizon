@@ -44,6 +44,10 @@ pub fn acceptor(block: &str, installed: &upgrade::Installed) -> Option<Acceptor>
     if block == miner::BLOCK {
         return Some(Acceptor { capacity: miner::CAPACITY, rate: miner::CAPACITY, sided: false });
     }
+    if block == super::assemblicator::BLOCK {
+        let c = super::assemblicator::CAPACITY;
+        return Some(Acceptor { capacity: c, rate: c, sided: false });
+    }
     // Upstream takes energy only from the back (`BACK_ONLY`); Horizon's faces are per block type.
     if block == super::seismic::BLOCK {
         return Some(Acceptor { capacity: super::seismic::CAPACITY, rate: super::seismic::CAPACITY, sided: false });
