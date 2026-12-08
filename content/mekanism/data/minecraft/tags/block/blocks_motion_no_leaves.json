@@ -56,6 +56,7 @@
     "mekanism:qio_exporter",
     "mekanism:qio_redstone_adapter",
     "mekanism:security_desk",
-    "mekanism:seismic_vibrator"
+    "mekanism:seismic_vibrator",
+    "mekanism:antiprotonic_nucleosynthesizer"
   ]
 }

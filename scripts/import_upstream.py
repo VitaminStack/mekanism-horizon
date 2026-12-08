@@ -64,7 +64,8 @@ MACHINE_RECIPES = {'mekanism:metallurgic_infusing', 'mekanism:chemical_conversio
                    'mekanism:purifying', 'mekanism:injecting', 'mekanism:oxidizing', 'mekanism:chemical_infusing',
                    'mekanism:separating', 'mekanism:rotary', 'mekanism:dissolution', 'mekanism:washing',
                    'mekanism:crystallizing', 'mekanism:pigment_extracting', 'mekanism:pigment_mixing',
-                   'mekanism:painting', 'mekanism:reaction', 'mekanism:centrifuging', 'mekanism:activating'}
+                   'mekanism:painting', 'mekanism:reaction', 'mekanism:centrifuging', 'mekanism:activating',
+                   'mekanism:nucleosynthesizing'}
 # Recipes whose `input` and `output` are both chemicals.
 CHEMICAL_TO_CHEMICAL = {'mekanism:centrifuging', 'mekanism:activating'}
 # Chemicals with Mekanism's infuse-type attribute: what the Metallurgic Infuser takes.
@@ -86,7 +87,8 @@ SOUNDS = {
          'tile.machine.chemical_dissolution_chamber', 'tile.machine.chemical_washer',
          'tile.machine.chemical_crystallizer', 'tile.machine.nutritional_liquifier',
          'tile.machine.pigment_extractor', 'tile.machine.pigment_mixer', 'tile.machine.painting_machine',
-         'tile.machine.pressurized_reaction_chamber', 'tile.machine.isotopic_centrifuge'],
+         'tile.machine.pressurized_reaction_chamber', 'tile.machine.isotopic_centrifuge',
+         'tile.machine.antiprotonic_nucleosynthesizer'],
     'mekanismgenerators': ['tile.generator.heat', 'tile.generator.solar', 'tile.generator.bio',
                            'tile.generator.wind', 'tile.generator.gas'],
 }
