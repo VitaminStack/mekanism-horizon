@@ -219,8 +219,8 @@ put(f'data/{NS}/horizon/menu/metallurgic_infuser.json', {'slots': 3, 'data_slots
 MACHINE_MENUS = {
     'enrichment_chamber': {'slots': 2, 'data_slots': 4, 'results': [1]},
     'crusher': {'slots': 2, 'data_slots': 4, 'results': [1]},
-    # Energized Smelter: slots as the Enrichment Chamber. Its recipes are `mekanism:smelting`, made from the
-    # furnace recipes by scripts/gen_smelting.py (Horizon gives native mods no `minecraft:smelting`).
+    # Energized Smelter: slots as the Enrichment Chamber. It runs `mekanism:smelting` and every
+    # `minecraft:smelting` recipe (native/mekanism_native/src/recipe.rs).
     'energized_smelter': {'slots': 2, 'data_slots': 4, 'results': [1]},
     'osmium_compressor': {'slots': 3, 'data_slots': 6, 'results': [2]},
     'combiner': {'slots': 3, 'data_slots': 4, 'results': [2]},
@@ -272,7 +272,7 @@ for m, menu in CHEMICAL_MENUS.items():
 # the lit model. Slot order mirrors `factory::Factory::slots`: p inputs, p outputs, p secondary outputs
 # (sawing only), then one shared slot (combining: extra input; compressing, purifying, injecting, infusing: the
 # slot that fills the shared chemical tank). Data slots: energy, facing, active, tank amount, tank type, then
-# one progress per process (`factory::DATA_*`). Smelting factories run the Energized Smelter's `mekanism:smelting`.
+# one progress per process (`factory::DATA_*`). Smelting factories run the Energized Smelter's recipes (`mekanism:smelting` and `minecraft:smelting`).
 FACTORY_PROCESSES = {'basic': 3, 'advanced': 5, 'elite': 7, 'ultimate': 9}
 FACTORY_TYPES = {  # type: (secondary output per process, shared slot)
     'enriching': (False, False), 'crushing': (False, False), 'compressing': (False, True),

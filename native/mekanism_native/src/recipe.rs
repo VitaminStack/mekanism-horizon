@@ -38,11 +38,15 @@
 //! - chemical to chemical (`centrifuging`, `activating`): `input` {`ingredient`, `amount`},
 //!   `output` {`id`, `amount`}, read as a `Transmutation`.
 //!
+//! - furnace (`minecraft:smelting`, for the Energized Smelter): the game's typed parse, its first
+//!   ingredient and result (`Recipe::furnace`), not the file.
+//!
 //! A recipe that names an unknown item is skipped, as Mekanism skips recipes
 //! whose ingredients do not resolve. Chemicals stay ids here: each machine
 //! matches them against the types its buffer takes (`machine::Buffer`).
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use mod_api::serde_json::Value;
 use mod_api::{Host, Ingredient, ItemStack};
@@ -51,6 +55,7 @@ use crate::compat::HostExt;
 
 use super::chemicals;
 use super::infuser;
+use super::machine;
 
 /// A chemical a recipe uses from the machine's buffer.
 pub struct ChemicalInput {
@@ -118,6 +123,20 @@ impl Recipe {
             chemical_output,
             secondary,
         })
+    }
+}
+
+/// Vanilla's furnace recipe type, which the Energized Smelter runs as well as its own.
+pub const FURNACE: &str = "minecraft:smelting";
+
+impl Recipe {
+    /// A furnace recipe as one of the smelter's (`WrappedSmelterRecipe`): its one ingredient makes its
+    /// result, from the game's own parse. One without an ingredient or a result is skipped, as upstream
+    /// skips a furnace recipe whose input is empty.
+    fn furnace(r: &mod_api::Recipe) -> Option<Self> {
+        let input = r.ingredients.first()?.clone();
+        let output = r.results.first()?.clone();
+        Some(Recipe { input, count: 1, extra: None, chemical: None, output: Some(output), chemical_output: None, secondary: None })
     }
 }
 
@@ -314,30 +333,43 @@ fn positive(v: &Value) -> Option<i32> {
     v.as_i64().and_then(|a| i32::try_from(a).ok()).filter(|&a| a > 0)
 }
 
-/// The parsed recipes of one type, kept while the server's table for it is
-/// the same one (its slice's address and length); `/reload` gives new ones.
+/// The parsed recipes of one or more types, kept while the server hands out the same tables.
+///
+/// `recipes_of_type` converts the game's table into a new `Arc<[Recipe]>` on every call, but each
+/// recipe's `json` is the game's own `Arc`, which lives until `/reload` parses the files again. The
+/// lists from the last parse are kept here (so their `json` stay alive and no freed address can come
+/// back) and compared recipe by recipe with `Arc::ptr_eq`: any new or changed recipe parses again.
 struct Table<T> {
-    key: [usize; 2],
+    sources: Vec<Arc<[mod_api::Recipe]>>,
     recipes: Vec<T>,
 }
 
 impl<T> Default for Table<T> {
     fn default() -> Self {
-        Table { key: [0; 2], recipes: Vec::new() }
+        Table { sources: Vec::new(), recipes: Vec::new() }
     }
 }
 
+/// Whether two lists of recipes are the same parse of the same files.
+fn same(a: &[mod_api::Recipe], b: &[mod_api::Recipe]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| Arc::ptr_eq(&x.json, &y.json))
+}
+
 impl<T> Table<T> {
-    fn refresh(&mut self, host: &dyn Host, kind: &str, parse: fn(&dyn Host, &Value) -> Option<T>) -> &[T] {
-        let all = host.recipes_of_type(kind);
-        // TODO(pin-move): `recipes_of_type` hands out the game's cached `Arc` now; keeping it and
-        // comparing with `Arc::ptr_eq` would rule out a freed table's address coming back after `/reload`.
-        let key = [all.as_ptr() as usize, all.len()];
-        if key != self.key {
-            self.key = key;
-            self.recipes = all.iter().filter_map(|r| parse(host, &r.json)).collect();
+    /// The recipes of `kinds`, in that order, parsed by `parse`.
+    fn refresh(&mut self, host: &dyn Host, kinds: &[&str], parse: impl Fn(&dyn Host, &mod_api::Recipe) -> Option<T>) -> &[T] {
+        let all: Vec<Arc<[mod_api::Recipe]>> = kinds.iter().map(|k| host.recipes_of_type(k)).collect();
+        let unchanged = all.len() == self.sources.len() && all.iter().zip(&self.sources).all(|(a, b)| same(a, b));
+        if !unchanged {
+            self.recipes = all.iter().flat_map(|list| list.iter()).filter_map(|r| parse(host, r)).collect();
+            self.sources = all;
         }
         &self.recipes
+    }
+
+    /// The recipes of one type whose file is read by `parse`.
+    fn refresh_json(&mut self, host: &dyn Host, kind: &str, parse: fn(&dyn Host, &Value) -> Option<T>) -> &[T] {
+        self.refresh(host, &[kind], |h, r| parse(h, &r.json))
     }
 }
 
@@ -357,48 +389,55 @@ pub struct Recipes {
 }
 
 impl Recipes {
-    /// The recipes of a processing machine's type.
+    /// The recipes of a processing machine's type. The Energized Smelter's (`machine::SMELTING`) are
+    /// `MekanismRecipeType.getRecipesUncached`'s: the `mekanism:smelting` recipes, then every furnace
+    /// recipe (`minecraft:smelting`) of the game, its mods and data packs.
     pub fn processing(&mut self, host: &dyn Host, kind: &'static str) -> &[Recipe] {
-        self.processing.entry(kind).or_default().refresh(host, kind, Recipe::parse)
+        let table = self.processing.entry(kind).or_default();
+        if kind == machine::SMELTING {
+            table.refresh(host, &[kind, FURNACE], |h, r| if r.kind == FURNACE { Recipe::furnace(r) } else { Recipe::parse(h, &r.json) })
+        } else {
+            table.refresh_json(host, kind, Recipe::parse)
+        }
     }
 
     /// The Chemical Infuser's and Pigment Mixer's recipes (`kind` is the recipe type).
     pub fn infusing(&mut self, host: &dyn Host, kind: &'static str) -> &[Infusion] {
-        self.infusion.entry(kind).or_default().refresh(host, kind, Infusion::parse)
+        self.infusion.entry(kind).or_default().refresh_json(host, kind, Infusion::parse)
     }
 
     /// The Electrolytic Separator's recipes.
     pub fn separating(&mut self, host: &dyn Host, kind: &'static str) -> &[Separation] {
-        self.separation.refresh(host, kind, Separation::parse)
+        self.separation.refresh_json(host, kind, Separation::parse)
     }
 
     /// The Rotary Condensentrator's recipes.
     pub fn rotating(&mut self, host: &dyn Host, kind: &'static str) -> &[Rotation] {
-        self.rotation.refresh(host, kind, Rotation::parse)
+        self.rotation.refresh_json(host, kind, Rotation::parse)
     }
 
     /// The Chemical Washer's recipes.
     pub fn washing(&mut self, host: &dyn Host, kind: &'static str) -> &[Washing] {
-        self.washing.refresh(host, kind, Washing::parse)
+        self.washing.refresh_json(host, kind, Washing::parse)
     }
 
     /// The Chemical Crystallizer's recipes.
     pub fn crystallizing(&mut self, host: &dyn Host, kind: &'static str) -> &[Crystal] {
-        self.crystal.refresh(host, kind, Crystal::parse)
+        self.crystal.refresh_json(host, kind, Crystal::parse)
     }
 
     /// The Pressurized Reaction Chamber's recipes.
     pub fn reacting(&mut self, host: &dyn Host, kind: &'static str) -> &[Reaction] {
-        self.reaction.refresh(host, kind, Reaction::parse)
+        self.reaction.refresh_json(host, kind, Reaction::parse)
     }
 
     /// The Isotopic Centrifuge's or the Solar Neutron Activator's recipes (`kind` is their type).
     pub fn transmuting(&mut self, host: &dyn Host, kind: &'static str) -> &[Transmutation] {
-        self.transmutation.entry(kind).or_default().refresh(host, kind, Transmutation::parse)
+        self.transmutation.entry(kind).or_default().refresh_json(host, kind, Transmutation::parse)
     }
 
     /// The chemical conversions (item to chemical) into any buffer.
     pub fn conversion(&mut self, host: &dyn Host) -> &[Conversion] {
-        self.conversion.refresh(host, infuser::CONVERSION, Conversion::parse)
+        self.conversion.refresh_json(host, infuser::CONVERSION, Conversion::parse)
     }
 }

@@ -15,7 +15,7 @@ The chain of Mekanism's 5x processing as it runs here. The amount and time of th
 | 5 | Purification Chamber | `purifying` | 1 shard + 1 mB oxygen per tick | 1 clump (`clump_iron`) |
 | 6 | Crusher | `crushing` | 1 clump | 1 dirty dust (`dirty_dust_iron`) |
 | 7 | Enrichment Chamber | `enriching` | 1 dirty dust | 1 dust (`dust_iron`) |
-| 8 | Energized Smelter (since 30.11.2026, not tested in game) or Furnace / Blast Furnace | `mekanism:smelting` / `smelting` | 1 dust | 1 ingot |
+| 8 | Energized Smelter (since 30.11.2026, not tested in game) or Furnace / Blast Furnace | `mekanism:smelting` + `minecraft:smelting` / `smelting` | 1 dust | 1 ingot |
 
 1,000 mB of slurry make 5 crystals and, in the end, **5 ingots per ore** (vanilla: 1; enrichment route: 2).
 Raw ore blocks give 6,000 mB of slurry at 2 mB acid per tick. Tested in game on 2026-11-11
@@ -40,7 +40,7 @@ Dissolution and Washer with `/data merge` (acid, water).
 
 ## Limits (Horizon / not built yet)
 
-- **Energized Smelter** runs on a copy of the furnace recipes as `mekanism:smelting` (`scripts/gen_smelting.py`), because Horizon gives native mods no `minecraft:smelting` recipes (TODO M05). The in-game chain test of 11.11.2026 used a vanilla furnace for step 8.
+- **Energized Smelter** runs every furnace recipe (`minecraft:smelting`, read through Horizon `recipes_of_type` since Wave 4; built, not tested in game) and any `mekanism:smelting` recipe. The in-game chain test of 11.11.2026 used a vanilla furnace for step 8.
 - No pipes/tubes: the chain runs through directly adjacent machines (ejection into neighbors) or by hand.
 - No water bucket for machines (Horizon's bucket hook only applies to tanks): water comes from a Fluid Tank next to the Washer.
 - Chemical item slots (fill/empty tanks by item), energy slot, upgrades, side config and redstone are missing, as on the other chemistry machines.
