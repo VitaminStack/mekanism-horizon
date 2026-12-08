@@ -118,7 +118,7 @@ Build: `scripts/Build-Native.ps1` (native + content package `mekanism`), then st
 6. Logic adapter:
    - Activation mode: a lever turns the reactor on/off;
    - Temperature/Damaged/Depleted/Critical Waste modes: a redstone lamp lights when the condition holds.
-7. Hot zone, in survival: stand inside the bounds while it burns (leave a gap in the roof). The Geiger counter/Dosimeter dose rises.
+7. Hot zone, in survival: stand inside the bounds while it burns (teleport into the interior; a gap in the shell unforms the reactor). The Geiger counter/Dosimeter dose rises.
 8. Meltdown, in a throwaway world: no coolant, rate at max, activate. Damage climbs past 100 %, then one or more explosions within 5 s at random blocks of the reactor, and radiation around it. Then damage is 75 % and the reactor is off. Rebuild it: no new explosions.
 9. Waste overflow: fill the waste tank (no Output Waste port), keep burning. Radiation is released at the centre.
 10. Break and re-place a casing: contents, damage and rate limit are kept. Restart the world: all of these are kept.

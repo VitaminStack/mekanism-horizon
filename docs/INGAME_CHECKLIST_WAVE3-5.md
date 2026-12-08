@@ -15,12 +15,14 @@ Expected values come from the session docs in [sessions/](sessions/) (named per 
 | 1 | 0 (build, smoke), 1 (energy, networks), 2 (machines, sided I/O), 3 (fluids, buckets), 5 (logistics), 9 (restart sweep for 1 to 5) | old 0.2.0 world copy + new creative flat world `W6Base` |
 | 2 | 4 (multiblocks, nuclear), 6 (gear, items), 7 (Tools/Additions), 9 (restart sweep for 4), 8 (destructive, separate world) | creative flat world `W6Reactors`, then throwaway world `W6Boom` |
 
+The Wave 1 and 2 items of WAVE3 (factories, Tier Installers, QIO, Seismic Vibrator, Security Desk, radiation gear, Jetpacks, LAN security) are a separate pass with WAVE3 worlds A to F; this plan runs only the WAVE3 steps it cites.
+
 Minimum per TODO item: the checks marked **★** are the ones that confirm the item. The other checks are detail; skip them if time is short.
 
 ## Conventions
 
 - **TODO key** at the end of each check names the `TODO.md` item it confirms. The keys are listed in [TODO keys](#todo-keys) with the first words of the item, so the report maps straight onto `TODO.md`.
-- **Do not move** while you run the commands of one group: all `~` coordinates are relative to where you stand. Start each group on flat ground with about 20 free blocks around you, at least 30 blocks away from the last group.
+- **Do not move** while you run the commands of one group: all `~` coordinates are relative to where you stand. Start each group on flat ground with about 20 free blocks around you, at least 30 blocks away from the last group. **At the start of each group, note your block position from F3 (X Y Z).** Whenever you walked or teleported during a group, run `/tp @s X Y Z` with those numbers before the next `~` command.
 - `/fill ... hollow` has never been tried in Horizon. If it is refused, build the shell by hand (or with `/fill` per face).
 - `horizon-ctl`: `%APPDATA%\horizon-launcher\versions\<native>\horizon-ctl.exe state|command|setblock|quit`. Wait for `player.block_pos` in `state` before the first world command (earlier ones crash Horizon).
 - Read values with `/data get block <x y z>` where a check names an NBT key.
@@ -40,6 +42,8 @@ Chemicals are Horizon tank contents with the id `mekanism:chemical/<name>`. A cr
 
 Unverified: the exact `/data merge` form. It follows `tanks.rs` `read_fluid` (Horizon's `fluids` list, keys `Fluid` and `Amount`); earlier runs used `/data merge` on tanks (TESTLOG, M06) but did not log the command. Then open the tank screen and set auto-eject (down), and put a `mekanism:basic_pressurized_tube` (chemicals) or `mekanism:basic_mechanical_pipe` (fluids) below it, touching the target. For water: `mekanism:creative_fluid_tank`, right click with a water bucket.
 
+**Feeding a multiblock port or valve.** A port or valve in a shell face touches exactly one outside block, so it takes one feed or one output, never both. The groups below give each feed its own port with exact coordinates: the tube (or pipe) goes in the outside block Q of the port, the creative tank on top of Q (`Q` + 1 in y), auto-eject down. Tube networks hold one chemical each: keep feeds with different chemicals on different faces so their tubes do not touch.
+
 Ids used below: `steam`, `sodium`, `fissile_fuel`, `deuterium`, `tritium`, `fusion_fuel`, `polonium`, `antimatter`, `nuclear_waste`, `hydrogen` (all `mekanism:chemical/...`, `chemicals_table.rs`, `fission.rs`, `fusion.rs`, `sps.rs`). The turbine valve takes only `mekanism:chemical/steam`, not the world fluid `mekanism:steam` (`turbines.rs` `accepts`).
 
 ---
@@ -57,7 +61,7 @@ Source: [w3-pin-move.md](sessions/w3-pin-move.md) §6, [w4-mod-fluids.md](sessio
   ```powershell
   powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\Build-Content.ps1"
   ```
-- [ ] **S0.3 ★** Start Horizon (instance `horizon`, Nightly `nightly-2026-12-06-11cd443`). Expected: the mod list shows `mekanism` (native package, with the `mekanismgenerators` namespace), `mekanismtools`, `mekanismadditions`; the launcher log shows no "declared twice", no registration refusal and no namespace clash; only the known warning for the placed feature `mekanism:salt`. TODO: M00 pin
+- [ ] **S0.3 ★** `<game folder>\horizon-mods.txt` (or the launcher's mod list) has `mod.mekanism:true`, `mod.mekanismtools:true`, `mod.mekanismadditions:true` ([INSTALL.md](INSTALL.md); new mods start off). `mekanismgenerators` is no separate mod any more: it is a namespace of the `mekanism` package. Start Horizon (instance `horizon`, Nightly `nightly-2026-12-06-11cd443`). Expected: the mod list shows `mekanism` (native package, with the `mekanismgenerators` namespace), `mekanismtools`, `mekanismadditions`; the launcher log shows no "declared twice", no registration refusal and no namespace clash; only the known warning for the placed feature `mekanism:salt`. TODO: M00 pin
 - [ ] **S0.4** Log: no tag load errors for `c:entity_type/*`, `mekanism:entity_type/*`, `mekanism:damage_type/*`, `minecraft:damage_type/*` ([w3-content-parity.md](sessions/w3-content-parity.md) 5). TODO: M02 assets
 - [ ] **S0.5 ★** Create the creative flat world `W6Base`. Expected: it loads, no crash; `/give @s mekanism:creative_energy_cube` works. TODO: M00 pin
 - [ ] **S0.6 ★** **Old world from 0.2.0** (copy it first): energy cubes keep energy and side config; machines keep items, progress, energy; fluid and chemical tanks keep contents (a brine tank keeps its amount); generators keep fuel and energy. Machines next to pipes, hoppers and cubes work as before: a hopper above fills the input, from a side the second slot, a hopper below takes outputs; chemical machines eject into tubes on every side; cables power machines on every side ([w4-sided-io.md](sessions/w4-sided-io.md) 1, [w4-mod-fluids.md](sessions/w4-mod-fluids.md) 4). TODO: M00 pin
@@ -70,10 +74,10 @@ Source: [w5-networks.md](sessions/w5-networks.md) "In-game checklist", throughpu
 
 Setup: `/time set noon`. `/give @s mekanism:basic_universal_cable 192`, `/give @s mekanismgenerators:solar_generator 4`, `/give @s mekanism:basic_energy_cube`, `/give @s mekanism:configurator`, `/give @s mekanism:network_reader`.
 
-- [ ] **E1 ★** Solar Generator, then a line of 20 Basic cables, then a Basic Energy Cube at the end. Expected: the cube charges; energy arrives in the same tick it enters (no walking along the line). Known: no cable arm toward the generator. TODO: M03 cables
+- [ ] **E1 ★** `/setblock ~1 ~1 ~ mekanismgenerators:solar_generator`, the first cable directly below it (`/setblock ~1 ~ ~ mekanism:basic_universal_cable`; the Solar Generator outputs only downward), then `/fill ~2 ~ ~ ~20 ~ ~ mekanism:basic_universal_cable` and `/setblock ~21 ~ ~ mekanism:basic_energy_cube`. Expected: the cube charges; energy arrives in the same tick it enters (no walking along the line). Known: no cable arm toward the generator. TODO: M03 cables
 - [ ] **E2** Cube full: the 10 cables nearest the cube store up to 80,000 FE (8,000 per Basic cable; read 2 or 3 cables with `/data get block`, key `energy`, or use the Network Reader, check L6). Break one cable in the middle: both halves keep their energy minus the broken cable's share. TODO: M03 cables
 - [ ] **E3** Capacity per tier: replace one Basic cable with `mekanism:ultimate_universal_cable`. Expected: the Network Reader (L6) lists it in the same network and the capacity grows by 8,184,000 (cable 8,000 / 128,000 / 1,024,000 / 8,192,000). Whether mixed tiers join one network is not stated in the session doc: note what happens. TODO: M03 cables
-- [ ] **E4 ★** Load test: a 150-cable Basic line over several chunks from 4 Solar Generators to 6 machines (Energy rig without the creative cube). Check TPS (F3 or `/debug start`) with the line empty, flowing and backed up (machines off): no visible lag spike. Note the stored energy of 3 cables. TODO: M03 load test
+- [ ] **E4 ★** Load test: a 150-cable Basic line over several chunks from 4 Solar Generators (each with a cable of the line directly below it) to 6 machines (Energy rig without the creative cube). Check TPS (F3 or `/debug start`) with the line empty, flowing and backed up (machines off): no visible lag spike. Note the stored energy of 3 cables. TODO: M03 load test
 - [ ] **E5** Chunk border: walk away until half of the E4 line unloads, come back. Expected: energy flows again, the 3 noted cables hold the same total as before. TODO: M03 cables
 - [ ] **E6 ★** Configurator, Configurate mode (sneak + use in the air until the action bar says `Configurate`): right click a cable shows "Connection type: Normal"; sneak + right click cycles Push, Pull, None. None removes the arm and splits the network. Pull on the side of an Energy Cube draws from it. A generator pushing into a Push side is refused. TODO: M03 cables
 - [ ] **E7** Only if a mod with FE blocks is installed: the cable shows an arm and charges it; Pull takes from it. TODO: M03 cables
@@ -150,13 +154,16 @@ Source: [w4-turbine-fission.md](sessions/w4-turbine-fission.md) "Turbine", value
 /setblock ~4 ~3 ~4 mekanismgenerators:electromagnetic_coil
 /setblock ~2 ~3 ~4 mekanismgenerators:turbine_vent
 /setblock ~4 ~1 ~2 mekanismgenerators:turbine_valve
+/setblock ~6 ~1 ~4 mekanismgenerators:turbine_valve
 /give @s mekanismgenerators:turbine_blade 2
 ```
 
+Feeds: steam valve `~4 ~1 ~2` (north face), Q = `~4 ~1 ~1`: `/setblock ~4 ~1 ~1 mekanism:basic_pressurized_tube`, steam tank `~4 ~2 ~1` (Supply rig with `mekanism:chemical/steam`; place it in T3). Energy valve `~6 ~1 ~4` (east face): `/setblock ~7 ~1 ~4 mekanism:basic_energy_cube`. Vent `~2 ~3 ~4` (west face): `/setblock ~1 ~3 ~4 mekanism:basic_fluid_tank` (T4).
+
 - [ ] **T1 ★** Open the shell beside the rotor: `/setblock ~2 ~1 ~4 minecraft:air`. Through the hole, right click the rotor twice with a blade (state `blades=2`); right click with an empty hand gives one back (then put it in again). Close the shell: `/setblock ~2 ~1 ~4 mekanismgenerators:turbine_casing`. Expected: all members `formed=true`; the casing screen shows steam 0 / capacity, energy, flow, blades 2, coils 1, vents 1. **Derived:** steam capacity 1,600,000 mB (lower volume 5 x 5 x 1 rotor = 25, x 64,000). TODO: M09 Turbine
 - [ ] **T2** An even width (rebuild 6 wide) does not form. TODO: M09 Turbine
-- [ ] **T3 ★** Steam in: Supply rig with `mekanism:chemical/steam` and a tube to the valve (or the Boiler's valve output). Expected: flow > 0, energy rises, a cable/cube beside the valve receives energy. **Derived:** max flow 32,000 mB/t (vents 1 x 32,000 is below 25 x 8 dispersers x 1,280). TODO: M09 Turbine
-- [ ] **T4** `/setblock ~4 ~3 ~3 mekanismgenerators:saturating_condenser` (above the complex): water comes out of the vent into a tank beside it; with a full vent tank nothing runs. Without a condenser, no water. TODO: M09 Turbine
+- [ ] **T3 ★** Steam in: `/setblock ~4 ~2 ~1 mekanism:creative_chemical_tank`, `/data merge block ~4 ~2 ~1 {fluids:[{Fluid:"mekanism:chemical/steam",Amount:1000}]}`, auto-eject down into the tube at `~4 ~1 ~1` (or the Boiler's valve output into that tube). Expected: flow > 0, energy rises, the cube at `~7 ~1 ~4` beside the energy valve receives energy. **Derived:** max flow 32,000 mB/t (vents 1 x 32,000 is below 25 x 8 dispersers x 1,280). TODO: M09 Turbine
+- [ ] **T4** `/setblock ~4 ~3 ~3 mekanismgenerators:saturating_condenser` (above the complex), `/setblock ~1 ~3 ~4 mekanism:basic_fluid_tank` (outside the vent): water comes out of the vent into that tank; with a full vent tank nothing runs. Without a condenser, no water. TODO: M09 Turbine
 - [ ] **T5** Dump button cycles Idle / Dumping excess / Dumping. Dumping with steam in: steam drops, no energy. TODO: M09 Turbine
 - [ ] **T6** Break a casing: all members unform. Place it again: re-forms with the same steam and energy. Break the rotor with 2 blades: drops the rotor + 2 blades. TODO: M09 Turbine
 
@@ -176,17 +183,28 @@ Source: [w4-turbine-fission.md](sessions/w4-turbine-fission.md) "Fission Reactor
 /setblock ~4 ~2 ~4 mekanismgenerators:fission_fuel_assembly
 /setblock ~4 ~3 ~4 mekanismgenerators:control_rod_assembly
 /setblock ~2 ~2 ~4 mekanismgenerators:fission_reactor_port
+/setblock ~4 ~4 ~3 mekanismgenerators:fission_reactor_port
 /setblock ~6 ~2 ~4 mekanismgenerators:fission_reactor_port
 /setblock ~4 ~2 ~2 mekanismgenerators:fission_reactor_port
 /setblock ~4 ~2 ~6 mekanismgenerators:fission_reactor_logic_adapter
 ```
 
+Ports and their outside blocks:
+
+| Port | Role (screen button) | Outside |
+|---|---|---|
+| `~2 ~2 ~4` (west) | input: coolant | `/setblock ~1 ~2 ~4 mekanism:basic_mechanical_pipe`, `/setblock ~1 ~3 ~4 mekanism:creative_fluid_tank` (water bucket, auto-eject down) |
+| `~4 ~4 ~3` (roof) | input: fissile fuel | `/setblock ~4 ~5 ~3 mekanism:basic_pressurized_tube`, `/setblock ~4 ~6 ~3 mekanism:creative_chemical_tank` + `/data merge block ~4 ~6 ~3 {fluids:[{Fluid:"mekanism:chemical/fissile_fuel",Amount:1000}]}`, auto-eject down |
+| `~6 ~2 ~4` (east) | Output Coolant | `/setblock ~7 ~2 ~4 mekanism:basic_chemical_tank` |
+| `~4 ~2 ~2` (north) | Output Waste | `/setblock ~4 ~2 ~1 mekanism:basic_chemical_tank` |
+| adapter `~4 ~2 ~6` (south) | logic adapter | `~4 ~2 ~7`: lever or `minecraft:redstone_lamp` (X5) |
+
 - [ ] **X1 ★** Formed within 10 s. Screen: temperature about 300 K, fuel capacity 16,000 mB (2 assemblies x 8,000), rate limit 0.1 mB/t. **Derived:** cooled coolant capacity 12,500,000 mB (volume 125 x 100,000). Set the port at `~6 ~2 ~4` to Output Coolant and `~4 ~2 ~2` to Output Waste (screen button). TODO: M10 Fission
 - [ ] **X2** A column without a control rod (`/setblock ~4 ~3 ~4 minecraft:air`) does not form; put the rod back. Structural glass on a face is refused; `mekanismgenerators:reactor_glass` is allowed. TODO: M10 Fission
-- [ ] **X3 ★** Input port `~2 ~2 ~4`: water by pipe (creative fluid tank), fissile fuel by the Supply rig (`mekanism:chemical/fissile_fuel`). Coolant and fuel bars fill. Activate: burn = rate limit, temperature rises, steam leaves the Output Coolant port into a Chemical Tank (or the turbine valve), nuclear waste leaves the Output Waste port into a Chemical Tank. SCRAM stops it. Rate buttons step 0.1 / 1, clamped to 0..2 mB/t. TODO: M10 Fission
-- [ ] **X4** Sodium as coolant (Supply rig `mekanism:chemical/sodium`): superheated sodium leaves the Output Coolant port. TODO: M10 Fission
-- [ ] **X5** Logic adapter: Activation mode, a lever beside it turns the reactor on/off; Temperature/Damaged/Depleted/Critical Waste modes light a redstone lamp beside it when the condition holds (dust may not connect; the lamp reads it). TODO: M10 Fission
-- [ ] **X6** Hot zone, survival: stand inside the bounds while it burns (leave a gap in the roof). Dosimeter (`/give @s mekanism:dosimeter`) dose rises. TODO: M10 Fission, M10 radiation
+- [ ] **X3 ★** Feeds as in the table: water into `~2 ~2 ~4`, fissile fuel into `~4 ~4 ~3`. Coolant and fuel bars fill. Activate: burn = rate limit, temperature rises, steam leaves the Output Coolant port into the tank at `~7 ~2 ~4`, nuclear waste leaves the Output Waste port into the tank at `~4 ~2 ~1`. SCRAM stops it. Rate buttons step 0.1 / 1, clamped to 0..2 mB/t. TODO: M10 Fission
+- [ ] **X4** Sodium as coolant: replace the coolant feed with a tube at `~1 ~2 ~4` and a creative chemical tank of `mekanism:chemical/sodium` at `~1 ~3 ~4`; empty the tank at `~7 ~2 ~4` first (break and replace it). Expected: superheated sodium leaves the Output Coolant port. TODO: M10 Fission
+- [ ] **X5** Logic adapter: Activation mode, a lever at `~4 ~2 ~7` turns the reactor on/off; Temperature/Damaged/Depleted/Critical Waste modes light a `minecraft:redstone_lamp` at `~4 ~2 ~7` when the condition holds (dust may not connect; the lamp reads it). TODO: M10 Fission
+- [ ] **X6** Hot zone, survival: while it burns, `/gamemode survival` and `/tp @s ~3 ~1 ~3` (inside the shell; with your noted position: X+3, Y+1, Z+3). An opened roof would unform the reactor. Dosimeter (`/give @s mekanism:dosimeter`) dose rises. TODO: M10 Fission, M10 radiation
 - [ ] **X7** Break and re-place a casing: contents, damage and rate limit kept. TODO: M10 Fission
 
 Meltdown and waste overflow are in section 8 (throwaway world).
@@ -210,8 +228,18 @@ Source: [w5-nuclear-chain.md](sessions/w5-nuclear-chain.md). Gives:
 - [ ] **P1 ★** Crafting/recipe book: SPS Casing, SPS Port, Supercharged Coil (needs `mekanism:laser`), Antiprotonic Nucleosynthesizer, Fusion Reactor Frame (`#c:pellets/polonium`), Hyper-Dense/Time-Dilating/Supermassive QIO drives craft. TODO: M10 pellets, M12 Frame
 - [ ] **P2 ★** Chain: debug radioactive source next to a Chemical Tank (nuclear waste), waste into an Isotopic Centrifuge (10 mB waste -> 1 mB plutonium) and a Solar Neutron Activator (10 mB -> 1 mB polonium); Pressurized Reaction Chamber with fluorite dust (`/give @s mekanism:dust_fluorite 4`), 1,000 mB water and 1,000 mB plutonium (or polonium), 100 ticks: one pellet + 1,000 mB spent nuclear waste. Shortcut: Supply rig with `mekanism:chemical/plutonium`. TODO: M10 pellets
 - [ ] **P3** Plutonium pellet in the Chemical Injection Chamber with salt (hydrogen chloride): 4 fragments; a fragment in the Chemical Oxidizer: 2,000 mB fissile fuel. TODO: M10 fuel chain
-- [ ] **P4 ★** SPS 7x7x7, new area, origin `~2 ~ ~2`. The cut corners take any block, so a full hollow cube works: `/fill ~2 ~ ~2 ~8 ~6 ~8 mekanism:sps_casing hollow`, ports in two face centres `/setblock ~2 ~3 ~5 mekanism:sps_port`, `/setblock ~8 ~3 ~5 mekanism:sps_port`, coils right behind them `/setblock ~3 ~3 ~5 mekanism:supercharged_coil`, `/setblock ~7 ~3 ~5 mekanism:supercharged_coil`. Expected: casing screen "formed" (a coil placed into a finished shell can take up to 200 ticks), coils turn toward their ports. Remove a port: not formed. A coil not behind a port blocks forming ("a coil is not connected to a port"). TODO: M10 SPS
-- [ ] **P5 ★** Polonium into the port at `~2 ~3 ~5` (Supply rig `mekanism:chemical/polonium`, tube), creative energy cube on that port: progress rises; 1,000 mB polonium + 1,000,000,000 FE -> 1 mB antimatter. Switch the other port to output (screen button, model changes), tube into a Chemical Tank: antimatter arrives. A port without a coil keeps its energy. TODO: M10 SPS
+- [ ] **P4 ★** SPS 7x7x7, new area, origin `~2 ~ ~2`. The cut corners take any block (`sps.rs` `ALLOWED_GRID`), so a full hollow cube works:
+  ```
+  /fill ~2 ~ ~2 ~8 ~6 ~8 mekanism:sps_casing hollow
+  /setblock ~2 ~3 ~5 mekanism:sps_port
+  /setblock ~3 ~3 ~5 mekanism:supercharged_coil
+  /setblock ~8 ~3 ~5 mekanism:sps_port
+  /setblock ~7 ~3 ~5 mekanism:supercharged_coil
+  /setblock ~5 ~6 ~5 mekanism:sps_port
+  /setblock ~5 ~3 ~2 mekanism:sps_port
+  ```
+  Ports: `~2 ~3 ~5` and `~8 ~3 ~5` energy (coil behind), `~5 ~6 ~5` (roof) polonium in, `~5 ~3 ~2` (north) antimatter out. Expected: casing screen "formed" (a coil placed into a finished shell can take up to 200 ticks), coils turn toward their ports. Remove a port: not formed. A coil not behind a port blocks forming ("a coil is not connected to a port"). TODO: M10 SPS
+- [ ] **P5 ★** Energy: `/setblock ~1 ~3 ~5 mekanism:creative_energy_cube[facing=east]` and `/setblock ~9 ~3 ~5 mekanism:creative_energy_cube[facing=west]` (fronts on the coil ports; if they do not charge, turn them with the Configurator). Polonium: `/setblock ~5 ~7 ~5 mekanism:basic_pressurized_tube`, `/setblock ~5 ~8 ~5 mekanism:creative_chemical_tank` + `/data merge block ~5 ~8 ~5 {fluids:[{Fluid:"mekanism:chemical/polonium",Amount:1000}]}`, auto-eject down. Output: port `~5 ~3 ~2` to output (screen button, model changes), `/setblock ~5 ~3 ~1 mekanism:basic_chemical_tank`. Expected: progress rises; 1,000 mB polonium + 1,000,000,000 FE -> 1 mB antimatter, which arrives in the tank at `~5 ~3 ~1`. The roof port (no coil) passes no energy. TODO: M10 SPS
 - [ ] **P6** Break and rebuild the SPS: tanks and progress survive. TODO: M10 SPS
 - [ ] **P7** Antimatter: Chemical Crystallizer 1,000 mB -> Antimatter Pellet; pellet in the Oxidizer -> 1,000 mB antimatter. TODO: M10 pellets
 - [ ] **P8 ★** Nucleosynthesizer (Energy rig): antimatter by tube, coal in slot 0: diamond after 1,000 ticks at 15 FE/t, 4 mB antimatter used at the end. Speed/energy upgrades stay in the upgrade slot without effect; muffling silences it. TODO: M10 Nucleosynthesizer
@@ -224,11 +252,23 @@ Source: [w5-fusion-lasers.md](sessions/w5-fusion-lasers.md). `/give @s mekanism:
 - [ ] **U2 ★** Laser powered by cables (20 FE/t, buffer 80 FE): `active` while firing; digs stone in about 7,500 ticks (150,000 FE); bedrock never; a mob in the beam takes damage and burns. `/tick rate 1000` speeds this up. TODO: M10 Lasers
 - [ ] **U3** Laser into an amplifier: it fills (buffer 5,000,000 FE); min/max/delay on its screen; redstone control High stops it without a signal; output Entity Detection gives 15 while a mob stands in its beam; Energy Contents follows the buffer. TODO: M10 Lasers
 - [ ] **U4** Amplifier into a tractor beam aimed at a block: drops land in its 27 slots; dropped items in the beam are taken; a hopper below pulls them out. TODO: M10 Lasers
-- [ ] **U5 ★** Fusion Reactor, new area, origin `~2 ~ ~2`. Frames on ignored corner cells are allowed, so: `/fill ~2 ~ ~2 ~6 ~4 ~6 mekanismgenerators:fusion_reactor_frame hollow`, then `/setblock ~4 ~4 ~4 mekanismgenerators:fusion_reactor_controller` (top middle), `/setblock ~2 ~2 ~4 mekanismgenerators:fusion_reactor_port`, `/setblock ~6 ~2 ~4 mekanismgenerators:fusion_reactor_port`, `/setblock ~4 ~2 ~2 mekanismgenerators:fusion_reactor_logic_adapter`, `/setblock ~4 ~2 ~6 mekanismgenerators:laser_focus_matrix`, `/setblock ~4 ~ ~4 mekanismgenerators:reactor_glass`. Expected: all members `formed`, the controller lights up (`active`). If the full shell is refused, build only the frame grid of the session doc ("Structure"). TODO: M10 Fusion
+- [ ] **U5 ★** Fusion Reactor, new area, origin `~2 ~ ~2`. The ignored cells of each face take any block (session doc "Structure"), so a full frame shell works; members go on the 5 casing cells of a face (centre and its 4 neighbours):
+  ```
+  /fill ~2 ~ ~2 ~6 ~4 ~6 mekanismgenerators:fusion_reactor_frame hollow
+  /setblock ~4 ~4 ~4 mekanismgenerators:fusion_reactor_controller
+  /setblock ~2 ~2 ~4 mekanismgenerators:fusion_reactor_port
+  /setblock ~6 ~2 ~4 mekanismgenerators:fusion_reactor_port
+  /setblock ~4 ~2 ~2 mekanismgenerators:fusion_reactor_port
+  /setblock ~4 ~2 ~6 mekanismgenerators:fusion_reactor_port
+  /setblock ~5 ~2 ~2 mekanismgenerators:fusion_reactor_logic_adapter
+  /setblock ~4 ~3 ~6 mekanismgenerators:laser_focus_matrix
+  /setblock ~4 ~ ~4 mekanismgenerators:reactor_glass
+  ```
+  Ports: `~2 ~2 ~4` (west) deuterium in: tube `~1 ~2 ~4`, creative chemical tank `~1 ~3 ~4` with `mekanism:chemical/deuterium`; `~6 ~2 ~4` (east) tritium in: tube `~7 ~2 ~4`, tank `~7 ~3 ~4` with `mekanism:chemical/tritium`; `~4 ~2 ~2` (north) water in: pipe `~4 ~2 ~1`, creative fluid tank `~4 ~3 ~1`; `~4 ~2 ~6` (south) output: `/setblock ~4 ~2 ~7 mekanism:basic_energy_cube`. Adapter `~5 ~2 ~2`: lamp at `~5 ~2 ~1`. Expected: all members `formed`, the controller lights up (`active`). If the full shell is refused, build only the frame grid of the session doc ("Structure"). TODO: M10 Fusion
 - [ ] **U6** Hohlraum: `/give @s mekanismgenerators:hohlraum`, right click a Chemical Tank holding D-T fuel (`mekanism:chemical/fusion_fuel`): fills with 10 mB. Only a Hohlraum fits the controller's slot. TODO: M10 Fusion
-- [ ] **U7 ★** Deuterium and tritium into the port at `~2 ~2 ~4` (Supply rig, tubes); rate buttons -10/-2/+2/+10 change the injection rate (even, default 2). Creative right click on the Laser Focus Matrix (plasma to 1e9 K) with the Hohlraum in: the Hohlraum is used up and the reactor burns; energy rises; the port at `~6 ~2 ~4` in output mode (screen button) feeds a cube. Laser ignition (about 1e9 FE in a short time) is optional. TODO: M10 Fusion
-- [ ] **U8** Water into the input port: steam comes out of the output-mode port into a Chemical Tank. TODO: M10 Fusion
-- [ ] **U9** Logic adapter Ready/Capacity/Depleted give redstone at the right times (lamp beside it); breaking it or the reactor stops it. TODO: M10 Fusion
+- [ ] **U7 ★** Deuterium and tritium feeds on (west and east ports, input mode); rate buttons -10/-2/+2/+10 change the injection rate (even, default 2). Creative right click on the Laser Focus Matrix (plasma to 1e9 K) with the Hohlraum in: the Hohlraum is used up and the reactor burns; energy rises; the port at `~4 ~2 ~6` in output mode (screen button) feeds the cube at `~4 ~2 ~7`. Laser ignition (about 1e9 FE in a short time) is optional. TODO: M10 Fusion
+- [ ] **U8** Water feed on (north port): replace the cube at `~4 ~2 ~7` with `mekanism:basic_chemical_tank`; steam comes out of the output-mode port into it. TODO: M10 Fusion
+- [ ] **U9** Logic adapter Ready/Capacity/Depleted give redstone at the right times (lamp at `~5 ~2 ~1`); breaking it or the reactor stops it. TODO: M10 Fusion
 - [ ] **U10** Break a frame: the reactor dissolves; rebuild: the state comes back. TODO: M10 Fusion
 
 ## 5. Logistics (session 1, `W6Base`)
@@ -244,12 +284,12 @@ Gives: `/give @s mekanism:logistical_sorter 2`, `/give @s mekanism:basic_logisti
 - [ ] **L5 ★** Card: sneak + click a configured Crusher (side config from M6, a redstone mode), click another Crusher (same config and mode), click `mekanism:elite_crushing_factory` (accepted, "Injected"), click an Enrichment Chamber (red "Unequal"), sneak + use in the air (cleared, plain model). On sorters: filters copied. TODO: M07 Card and Reader
 - [ ] **L6 ★** Reader on the E1 cable line, on the F7 pipe with water, on the Energy Cube (connected sides): prints transmitters, acceptors, stored, capacity. TODO: M07 Card and Reader
 - [ ] **L7 ★** Chargepad (Energy rig): stand on it with a discharged Energy Tablet or Atomic Disassembler: it charges (up to 1,024 FE per tick, buffer 4,096 FE), pressure plate clicks on start and stop; step off, it stops. Charge the Electric Bow for G1 here. TODO: M08 Chargepad
-- [ ] **L8 ★** Entangloporter, chunk unload without duplication (re-test after `e121476`): E1 and E2 at the base on channel 1, a hopper under E2 into a chest. `/tp @s ~600 ~ ~600`, place E3 on channel 1, put 10 diamonds into E3, `/tp @s ~-600 ~ ~-600` (E3's chunk unloads). Expected: what E3 held in its window when it unloaded is not reachable at the base (the chest may get fewer than 10 now). Save and quit, restart, go to E3 and back. Expected: chest + all three Entangloporters hold exactly 10 diamonds, never more. Repeat once with 1,000 mB water (fluid) and hydrogen (chemical) instead of diamonds; also run WAVE3 B4.1 to B4.3 here. TODO: M08 Entangloporter
+- [ ] **L8 ★** Entangloporter, chunk unload without duplication (re-test after `e121476`). Base: E1 and E2 on channel 1, nothing attached. `/tp @s ~600 ~ ~600`, place E3 on channel 1, put 10 diamonds into E3's slot (screen), `/tp` back to the base (E3's chunk unloads with its window). Save and quit, restart. At the base: hopper under E2 into chest A, wait 10 s, count A. Then `/tp` to E3, hopper under E3 into chest B, wait 10 s, count B; `/tp` back, wait 10 s, count A again. Expected: A + B = exactly 10 diamonds; more than 10 is the duplication bug. Repeat once with 1,000 mB water and with hydrogen (Gauge Dropper or a tank under the hopper's place); also run WAVE3 B4.1 to B4.3 here. TODO: M08 Entangloporter
 
 ## 6. Gear and items (session 2)
 
 - [ ] **G1 ★** Electric Bow ([w4-bow-tnt-hooks.md](sessions/w4-bow-tnt-hooks.md) 1 to 5), survival, charged, `/give @s minecraft:arrow 16`: right click draws with the bow pose; release after about 1 s shoots (crit particles at full draw); one arrow and 120 FE gone. A 2-tick tap shoots nothing. No arrows: no shot, no energy used. Below 120 FE: no shot, arrow stays. Sneak + right click "fire mode on": next arrow burns, sets the target on fire, 1,200 FE per shot. Creative: shoots without arrows or energy; arrow cannot be picked up. Survival arrows can be picked up. TODO: M11 Electric Bow
-- [ ] **G2 ★** HDPE chain ([w3-hdpe-plastic.md](sessions/w3-hdpe-plastic.md)): substrate + ethene + oxygen in the Pressurized Reaction Chamber gives `mekanism:hdpe_pellet`; 3 pellets in the Enrichment Chamber give 1 `mekanism:hdpe_sheet`; 2x2 pellets give `mekanism:hdpe_rod`; 2 rods give `mekanism:hdpe_stick`. Pigment Mixer and Solar Neutron Activator recipes show and craft. Names: uncommon yellow, elytra epic purple. TODO: M02 assets
+- [ ] **G2 ★** HDPE chain ([w3-hdpe-plastic.md](sessions/w3-hdpe-plastic.md)): substrate + ethene + oxygen in the Pressurized Reaction Chamber gives `mekanism:hdpe_pellet`; 3 pellets in the Enrichment Chamber give 1 `mekanism:hdpe_sheet`; 2x2 pellets give `mekanism:hdpe_rod`; 2 rods give `mekanism:hdpe_stick`. Pigment Mixer and Solar Neutron Activator recipes show and craft. Names: uncommon yellow, elytra epic purple. TODO: M06 HDPE
 - [ ] **G3 ★** `/give @s mekanism:hdpe_elytra` (or craft it): wear in the chest slot, glide like an elytra with firework boost; wings use the HDPE texture; durability 648 drops while gliding; at 1 left it stops gliding and shows the broken model; repair with an HDPE Sheet in the anvil; Unbreaking/Mending apply. TODO: M11 Elytra
 - [ ] **G4** Languages ([w3-content-parity.md](sessions/w3-content-parity.md) 1, 2): English names unchanged ("Speed Upgrade"); German, French, Chinese (Simplified) show translated names; untranslated keys fall back to English, not the raw key. TODO: M02 assets
 - [ ] **G5** Radiation tags (w3-content-parity 4): near a radioactive source with a shield raised you still take damage; no knockback from radiation damage. Run in section 8's world. TODO: M02 assets
@@ -271,8 +311,8 @@ Source: [w5-entities-paxel.md](sessions/w5-entities-paxel.md), [w3-hdpe-plastic.
 
 - [ ] **D1 ★** Obsidian TNT ([w4-bow-tnt-hooks.md](sessions/w4-bow-tnt-hooks.md) 6, 7): `/give @s mekanismadditions:obsidian_tnt 4`, flint and steel: 5 s fuse, crater clearly larger than vanilla TNT (radius 12); the primed block looks like obsidian TNT. Redstone and fire: same. Next to exploding TNT: chain with a short fuse, radius 12. Vanilla TNT beside it still has 4 s and radius 4. TODO: M12 Obsidian TNT
 - [ ] **D2 ★** Radiation release on any removal (w4-bow-tnt-hooks 8): `/setblock ~1 ~ ~ mekanism:debug_radioactive_source`, `/setblock ~2 ~ ~ mekanism:basic_chemical_tank` (fills with nuclear waste). Blow the tank up with TNT: the Geiger Counter shows radiation at its place. Again with `/setblock ~2 ~ ~ minecraft:air`: same. Breaking by hand: radiation once (not double), the dropped tank is empty. TODO: M10 radiation
-- [ ] **D3** Fission waste overflow: reactor of 4d without an Output Waste port, keep burning until the waste tank is full: radiation is released at the centre. TODO: M10 Fission
-- [ ] **D4 ★** Meltdown: reactor of 4d, no coolant, rate at max (2 mB/t), activate. Damage climbs past 100 %, then one or more explosions (expect about 1 to 3) within 5 s at random reactor blocks, radiation around it; then damage 75 %, reactor off. Rebuild: no new explosions. TODO: M10 Fission
+- [ ] **D3** Fission waste overflow: rebuild the 4d reactor here with its commands and feeds, but `/setblock ~4 ~2 ~2 mekanismgenerators:fission_reactor_casing` instead of the Output Waste port; keep burning until the waste tank is full: radiation is released at the centre. TODO: M10 Fission
+- [ ] **D4 ★** Meltdown: the 4d reactor rebuilt here with the fuel feed only (no coolant feed), rate at max (2 mB/t), activate. Damage climbs past 100 %, then one or more explosions (expect about 1 to 3) within 5 s at random reactor blocks, radiation around it; then damage 75 %, reactor off. Rebuild: no new explosions. TODO: M10 Fission
 
 ## 9. Restart sweep (once per session, at the end)
 
@@ -337,6 +377,7 @@ No row yet (Wave 3 to 5 block entities): Formulaic Assemblicator, Industrial Tur
 | M06 fluids | M06 "Fluids: water, steam, brine, lithium..." | F1 |
 | M06 pipes | M06 "Mechanical Pipes and Pressurized Tubes" (Wave 5 networks note; item is ticked for the old logic) | F7, R1 |
 | M06 conductors | M06 "Thermodynamic Conductors and heat system" (Wave 5 None side; item is ticked) | E8 |
+| M06 HDPE | M06 "Pressurized Reaction Chamber, Isotopic Centrifuge, Solar Neutron Activator" and "Nutritional Liquifier, Pigment Extractor, Pigment Mixer..." (ticked; only their Wave 3 HDPE notes are untested) | G2 |
 | M07 Configurator | M07 "Configurator: rotate, side selection, redstone modes." | M5 |
 | M07 Card and Reader | M07 "Configuration Card and Network Reader." and M11 "... Network Reader ..." | L5, L6 |
 | M07 Sorter | M07 "Logistical Sorter and production-ready automation." | L2, R1 |
