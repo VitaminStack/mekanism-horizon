@@ -390,6 +390,18 @@ pub struct Modules(pub Vec<Installed>);
 pub enum Refusal {
     Unsupported,
     Full,
+    /// The module cannot work in Horizon (`unavailable`).
+    Unavailable,
+}
+
+/// Why a module type cannot work in Horizon, for the ones the station refuses to install.
+/// - Color Modulation: the station has no colour input and the MekaSuit has no worn model to tint
+///   (docs/HORIZON_REQUESTS.md §9).
+pub fn unavailable(id: &str) -> Option<&'static str> {
+    match id {
+        "mekanism:color_modulation_unit" => Some("Not available in Horizon: no colour picker and no worn MekaSuit model"),
+        _ => None,
+    }
 }
 
 impl Modules {
@@ -412,6 +424,9 @@ impl Modules {
 
     /// `ModuleContainer.canInstall`.
     pub fn can_install(&self, container: Container, def: &Def) -> Result<(), Refusal> {
+        if unavailable(def.id).is_some() {
+            return Err(Refusal::Unavailable);
+        }
         if !def.supports(container) {
             return Err(Refusal::Unsupported);
         }
@@ -921,6 +936,298 @@ pub fn suit_attributes(c: Container, m: &Modules) -> Vec<(&'static str, &'static
     out
 }
 
+// --- suit module effects (`GearConfig` mekasuit, `GeneratorsGearConfig`) -------------------------
+
+/// `mekaSuitEnergyUsageVisionEnhancement`: FE a tick while the Vision Enhancement Unit is on.
+pub const VISION_ENERGY: i32 = 500;
+/// Night vision lasts this long when given (`ClientTickHandler`: 220 ticks, hidden) and is given
+/// again once less than `VISION_REFRESH` ticks are left (below 200 the screen starts to blink).
+pub const VISION_TICKS: i32 = 220;
+pub const VISION_REFRESH: i32 = 201;
+
+/// `ModuleMagneticAttractionUnit.Range`.
+pub const MAGNET_RANGES: [f32; 5] = [0.0, 1.0, 3.0, 5.0, 10.0];
+/// `mekaSuitEnergyUsageItemAttraction`: FE per item pulled, times the range.
+pub const MAGNET_ENERGY: i32 = 250;
+
+/// The magnet's range for config index `index` (0 = off).
+pub fn magnet_range(index: u32) -> f32 {
+    MAGNET_RANGES[(index as usize).min(4)]
+}
+
+/// `ceil(250 * range)`: FE per item pulled.
+pub fn magnet_cost(range: f32) -> i32 {
+    (MAGNET_ENERGY as f32 * range).ceil() as i32
+}
+
+/// `ModuleMagneticAttractionUnit.pullItem`: the item's new motion. `min(diff, 1)` per axis, less
+/// the player's motion, a fifth of it.
+pub fn magnet_pull(player: [f64; 3], player_motion: [f64; 3], item: [f64; 3]) -> [f64; 3] {
+    std::array::from_fn(|i| ((player[i] - item[i]).min(1.0) - player_motion[i]) * 0.2)
+}
+
+/// `mekaSuitEnergyUsageNutritionalInjection`: FE per food point.
+pub const NUTRITION_ENERGY: i32 = 20_000;
+/// `nutritionalPasteMBPerFood` and `nutritionalPasteSaturation`.
+pub const PASTE_PER_FOOD: i32 = 50;
+pub const PASTE_SATURATION: f32 = 0.8;
+/// `mekaSuitNutritionalMaxStorage`: the helmet's paste tank, 128 buckets.
+pub const PASTE_CAPACITY: i32 = 128_000;
+pub const MAX_FOOD: i32 = 20;
+
+/// `ModuleNutritionalInjectionUnit.tickServer`: food points to fill from `paste` mB with `energy`
+/// FE (all three limits; 0 when full).
+pub fn nutrition(food: i32, paste: i32, energy: i32) -> i32 {
+    (MAX_FOOD - food).max(0).min(paste.max(0) / PASTE_PER_FOOD).min(energy.max(0) / NUTRITION_ENERGY)
+}
+
+/// `FoodData.eat(nutrition, saturationModifier)`: the new food level and saturation.
+pub fn eat(food: i32, saturation: f32, n: i32, modifier: f32) -> (i32, f32) {
+    let food = (food + n).clamp(0, MAX_FOOD);
+    (food, (saturation + n as f32 * modifier * 2.0).clamp(0.0, food as f32))
+}
+
+/// FE per unit of breath: 2 x hydrogen's fuel energy density (2 FE/mB, the `chemical_attribute_fuel`
+/// data map).
+pub const BREATHING_ENERGY: i32 = 4;
+
+/// `ModuleElectrolyticBreathingUnit.getMaxRate`: 2^count in water at eye level, half in rain.
+pub fn breathing_rate(count: u8, in_water: bool, in_rain: bool) -> i32 {
+    let max = 1 << count.min(8);
+    if in_water {
+        max
+    } else if in_rain {
+        max / 2
+    } else {
+        0
+    }
+}
+
+/// One tick of breathing: `(air given, hydrogen made, energy used)` at `rate` with `energy` FE, the
+/// player's `air` of `max_air`, and room for `room` mB of hydrogen in the jetpack and hand.
+pub fn breathe(rate: i32, energy: i32, air: i32, max_air: i32, room: i32) -> (i32, i32, i32) {
+    let max_rate = rate.min(energy.max(0) / BREATHING_ENERGY);
+    if max_rate <= 0 {
+        return (0, 0, 0);
+    }
+    let hydrogen = room.clamp(0, 2 * max_rate);
+    let oxygen = max_rate.min(max_air - air).max(0);
+    let used = ((hydrogen + 1) / 2).max(oxygen);
+    (oxygen, hydrogen, used * BREATHING_ENERGY)
+}
+
+/// `mekaSuitEnergyUsagePotionTick`: FE per effect sped up per tick; each is sped up 9 ticks.
+pub const INHALATION_ENERGY: i32 = 40_000;
+pub const INHALATION_SPEEDUP: i32 = 9;
+/// `mekaSuitMagicDamageRatio` and `mekaSuitEnergyUsageMagicReduce`: the Inhalation Purification
+/// Unit takes all magic damage for 1,000 FE a point.
+pub const MAGIC_RATIO: f32 = 1.0;
+pub const MAGIC_ENERGY: i32 = 1_000;
+
+/// `mekaSuitInventoryChargeRate`: FE a tick the Charge Distribution Unit gives the inventory.
+pub const INVENTORY_CHARGE_RATE: i32 = 10_000;
+
+/// `ModuleChargeDistributionUnit.chargeSuit`: the energy of the worn pieces evened out (each
+/// `(energy, capacity)`), the total kept; a piece's share never passes its capacity.
+pub fn distribute(pieces: &[(i32, i32)]) -> Vec<i32> {
+    let total: i64 = pieces.iter().map(|p| i64::from(p.0.max(0))).sum();
+    let mut out = vec![0i64; pieces.len()];
+    let mut left = total;
+    let mut open: Vec<usize> = (0..pieces.len()).collect();
+    while left > 0 && !open.is_empty() {
+        let share = left / open.len() as i64;
+        let extra = left % open.len() as i64;
+        let mut next = Vec::new();
+        let mut given = 0;
+        for (k, &i) in open.iter().enumerate() {
+            let want = share + i64::from((k as i64) < extra);
+            let room = i64::from(pieces[i].1) - out[i];
+            let add = want.min(room);
+            out[i] += add;
+            given += add;
+            if out[i] < i64::from(pieces[i].1) {
+                next.push(i);
+            }
+        }
+        left -= given;
+        if given == 0 {
+            break;
+        }
+        open = next;
+    }
+    out.into_iter().map(|v| v as i32).collect()
+}
+
+/// `mekaSuitEnergyUsageGravitationalModulation`: FE a tick while flying in survival; the boost key
+/// costs 4 times that (`BOOST_ENERGY_MULTIPLIER`).
+pub const GRAVITY_ENERGY: i32 = 1_000;
+pub const GRAVITY_BOOST_MULTIPLIER: i32 = 4;
+/// `SprintBoost` of the Gravitational Modulating and Locomotive Boosting Units.
+pub const SPRINT_BOOSTS: [f32; 5] = [0.0, 0.05, 0.1, 0.25, 0.5];
+/// `mekaSuitEnergyUsageSprintBoost`.
+pub const SPRINT_ENERGY: i32 = 100;
+
+pub fn sprint_boost(index: u32) -> f32 {
+    SPRINT_BOOSTS[(index as usize).min(4)]
+}
+
+/// `ModuleLocomotiveBoostingUnit.canFunction`: `clampToInt(100 * boost / 0.1)` FE a tick.
+pub fn sprint_cost(boost: f32) -> i32 {
+    (f64::from(SPRINT_ENERGY) * f64::from(boost) / 0.1).clamp(0.0, f64::from(i32::MAX)) as i32
+}
+
+/// `ModuleLocomotiveBoostingUnit.tick`: the boost, a fifth in the air and a fifth in water.
+pub fn sprint_push(boost: f32, on_ground: bool, in_water: bool) -> f32 {
+    let mut b = boost;
+    if !on_ground {
+        b /= 5.0;
+    }
+    if in_water {
+        b /= 5.0;
+    }
+    b
+}
+
+/// `Entity.moveRelative(amount, (0, 0, 1))`: forward along the yaw (degrees).
+pub fn forward(amount: f32, yaw: f32) -> [f64; 3] {
+    let (sin, cos) = (yaw.to_radians().sin(), yaw.to_radians().cos());
+    [f64::from(-sin * amount), 0.0, f64::from(cos * amount)]
+}
+
+/// `ModuleHydraulicPropulsionUnit.JumpBoost`.
+pub const JUMP_BOOSTS: [f32; 5] = [0.0, 0.5, 1.0, 3.0, 5.0];
+/// `mekaSuitBaseJumpEnergyUsage`.
+pub const JUMP_ENERGY: i32 = 1_000;
+
+pub fn jump_boost(index: u32) -> f32 {
+    JUMP_BOOSTS[(index as usize).min(4)]
+}
+
+/// `CommonPlayerTickHandler.onLivingJump`: `ceil(1000 * boost / 0.1)` FE a jump.
+pub fn jump_cost(boost: f32) -> i32 {
+    (JUMP_ENERGY as f32 * boost / 0.1).ceil() as i32
+}
+
+/// The upward push of a boosted jump: the square root while the Locomotive Boosting Unit runs.
+pub fn jump_push(boost: f32, sprint_boosting: bool) -> f32 {
+    if sprint_boosting { boost.sqrt() } else { boost }
+}
+
+/// `mekaSuitSolarRechargingRate`: FE a tick at the peak, per unit.
+pub const SOLAR_RATE: f64 = 500.0;
+
+/// `ModuleSolarRechargingUnit.tickServer`: `clampToInt(500 * peak * brightness * units)` when the
+/// sun is seen (0 otherwise).
+pub fn solar_charge(units: u8, sees_sun: bool, brightness: f32, peak: f32) -> i32 {
+    if !sees_sun {
+        return 0;
+    }
+    (SOLAR_RATE * f64::from(peak) * f64::from(brightness) * f64::from(units)).clamp(0.0, f64::from(i32::MAX)) as i32
+}
+
+/// `mekaSuitGeothermalChargingRate`: FE a tick per unit per scaled degree.
+pub const GEOTHERMAL_RATE: f64 = 10.0;
+/// `HeatAPI.AMBIENT_TEMP` and lava's temperature (`FluidType` default for hot fluids: 1300 K).
+pub const AMBIENT_TEMP: f64 = 300.0;
+pub const LAVA_TEMP: f64 = 1_300.0;
+/// `mekaSuitHeatDamageReductionRatio`: the share of fire damage the unit takes, at 8 units.
+pub const HEAT_RATIO: f32 = 0.8;
+
+/// `ModuleGeothermalGeneratorUnit.tickServer`: `fluid_height` of lava over the legs (0 to
+/// `leg_height`; under 0.25 does not count), at least 200 degrees on fire.
+pub fn geothermal_charge(units: u8, lava_height: f64, leg_height: f64, on_fire: bool) -> i32 {
+    let mut degrees = if lava_height >= 0.25 { (LAVA_TEMP - AMBIENT_TEMP) * lava_height.min(leg_height) / leg_height } else { 0.0 };
+    if on_fire && degrees < 200.0 {
+        degrees = 200.0;
+    }
+    (f64::from(units) * GEOTHERMAL_RATE * degrees).clamp(0.0, f64::from(i32::MAX)) as i32
+}
+
+/// The share of fire damage the Geothermal Generator Unit takes (no energy).
+pub fn heat_ratio(units: u8) -> f32 {
+    HEAT_RATIO * f32::from(units.min(8)) / 8.0
+}
+
+/// `mekaSuitJetpackMaxStorage`: hydrogen per installed Jetpack Unit (24 buckets).
+pub const JETPACK_STORAGE: i32 = 24_000;
+/// `ModuleJetpackUnit.ThrustMultiplier`.
+pub const THRUST_MULTS: [f32; 5] = [0.5, 1.0, 2.0, 3.0, 4.0];
+
+/// The jetpack unit's hydrogen tank.
+pub fn jetpack_capacity(units: u8) -> i32 {
+    JETPACK_STORAGE * i32::from(units)
+}
+
+/// `ItemMekaSuitArmor.useJetpackFuel`: `ceil(mult)` mB a tick (thrust 0.15 per mB) of the mode's
+/// multiplier (hover has its own).
+pub fn jet_fuel(jetpack: &Installed) -> i32 {
+    let hover = jetpack.get("jetpack_mode") == 1;
+    let i = jetpack.get(if hover { "jetpack_mult.hover" } else { "jetpack_mult" });
+    THRUST_MULTS[(i as usize).min(4)].ceil() as i32
+}
+
+/// `ItemMekaSuitArmor` laser dissipation and refraction per piece (`LaserDissipationHandler`).
+pub fn laser(c: Container) -> (f32, f32) {
+    match c {
+        Container::Helmet => (0.15, 0.2),
+        Container::Body => (0.3, 0.4),
+        Container::Pants => (0.1875, 0.25),
+        Container::Boots => (0.1125, 0.15),
+        Container::Tool => (0.0, 0.0),
+    }
+}
+
+// --- Meka-Tool area modules -----------------------------------------------------------------------
+
+/// `ModuleBlastingUnit.BlastRadius`: the radius per config index.
+pub fn blast_radius(index: u32) -> i32 {
+    index.min(4) as i32
+}
+
+/// `IBlastingItem.findPositions`: the blasted plane around `pos` for the side hit (`face`: 0 down,
+/// 1 up, 2 north, 3 south, 4 west, 5 east). Up and down: a flat square; the sides: from one below
+/// to `2r - 1` above.
+pub fn blast_positions(pos: [i32; 3], face: usize, r: i32) -> Vec<[i32; 3]> {
+    if r <= 0 {
+        return Vec::new();
+    }
+    let (lo, hi) = match face {
+        0 | 1 => ([-r, 0, -r], [r, 0, r]),
+        4 | 5 => ([0, -1, -r], [0, 2 * r - 1, r]),
+        _ => ([-r, -1, 0], [r, 2 * r - 1, 0]),
+    };
+    let mut out = Vec::new();
+    for x in lo[0]..=hi[0] {
+        for y in lo[1]..=hi[1] {
+            for z in lo[2]..=hi[2] {
+                out.push([pos[0] + x, pos[1] + y, pos[2] + z]);
+            }
+        }
+    }
+    out
+}
+
+/// The side of a block a look direction hits: the opposite of its strongest axis.
+pub fn hit_face(look: [f64; 3]) -> usize {
+    let a = look.map(f64::abs);
+    if a[1] >= a[0] && a[1] >= a[2] {
+        if look[1] < 0.0 { 1 } else { 0 }
+    } else if a[0] >= a[2] {
+        if look[0] < 0.0 { 5 } else { 4 }
+    } else if look[2] < 0.0 {
+        3
+    } else {
+        2
+    }
+}
+
+/// `ModuleFarmingUnit.FarmingRadius`: the diameter per config index.
+pub const FARMING_DIAMETERS: [i32; 5] = [0, 1, 3, 5, 7];
+/// `mekaToolEnergyUsageHoe`, `...Shovel`, `...Axe`: FE per block.
+pub const FARMING_ENERGY: i32 = 10;
+/// `mekaToolEnergyUsageShearEntity` / `...ShearBlock` and the entity radius per Shearing Unit.
+pub const SHEAR_ENTITY_ENERGY: i32 = 10;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1161,5 +1468,72 @@ mod tests {
         assert_eq!(id, "mekanism:excavation_escalation_unit");
         assert_eq!(text, "Efficiency: 32");
         assert!(Modules::default().change_mode().is_none());
+    }
+
+    #[test]
+    fn color_modulation_is_refused() {
+        let m = Modules::default();
+        assert_eq!(m.can_install(Container::Helmet, d("mekanism:color_modulation_unit")), Err(Refusal::Unavailable));
+        assert!(unavailable("mekanism:energy_unit").is_none());
+    }
+
+    #[test]
+    fn suit_numbers_match_upstream() {
+        assert_eq!(magnet_cost(magnet_range(1)), 250);
+        assert_eq!(magnet_cost(magnet_range(4)), 2_500);
+        let v = magnet_pull([0.0, 64.0, 0.0], [0.0; 3], [3.0, 64.5, -0.5]);
+        assert!((v[0] + 0.6).abs() < 1e-9 && (v[1] + 0.1).abs() < 1e-9 && (v[2] - 0.1).abs() < 1e-9);
+        // 6 food missing, 200 mB = 4 foods, energy for 5.
+        assert_eq!(nutrition(14, 200, 100_000), 4);
+        assert_eq!(nutrition(20, 50_000, i32::MAX), 0);
+        assert_eq!(eat(14, 0.0, 4, PASTE_SATURATION), (18, 6.4));
+        assert_eq!(breathing_rate(4, true, true), 16);
+        assert_eq!(breathing_rate(4, false, true), 8);
+        assert_eq!(breathing_rate(4, false, false), 0);
+        // Rate 16, 10 air missing, room for 5 mB: 10 air for 40 FE.
+        assert_eq!(breathe(16, 1_000, 290, 300, 5), (10, 5, 40));
+        assert_eq!(breathe(16, 3, 0, 300, 100), (0, 0, 0));
+        assert_eq!(distribute(&[(100, 1_000), (0, 1_000), (50, 30)]), vec![60, 60, 30]);
+        assert_eq!(distribute(&[(7, 100), (0, 100)]).iter().sum::<i32>(), 7);
+        assert_eq!(sprint_cost(sprint_boost(1)), 50);
+        assert_eq!(sprint_cost(sprint_boost(4)), 500);
+        assert!((sprint_push(0.5, false, true) - 0.02).abs() < 1e-6);
+        let f = forward(1.0, 90.0);
+        assert!((f[0] + 1.0).abs() < 1e-6 && f[2].abs() < 1e-6);
+        assert_eq!(jump_cost(jump_boost(1)), 5_000);
+        assert_eq!(jump_cost(jump_boost(4)), 50_000);
+        assert_eq!(jump_push(4.0, true), 2.0);
+        assert_eq!(solar_charge(2, true, 1.0, 1.0), 1_000);
+        assert_eq!(solar_charge(2, false, 1.0, 1.0), 0);
+        assert_eq!(geothermal_charge(1, 0.7, 0.7, false), 10_000);
+        assert_eq!(geothermal_charge(2, 0.0, 0.7, true), 4_000);
+        assert_eq!(geothermal_charge(1, 0.2, 0.7, false), 0);
+        assert_eq!(heat_ratio(4), 0.4);
+        assert_eq!(jetpack_capacity(3), 72_000);
+    }
+
+    #[test]
+    fn jetpack_fuel_follows_the_mode() {
+        let mut m = Modules::default();
+        m.install(Container::Body, d("mekanism:jetpack_unit"), 4);
+        let id = "mekanism:jetpack_unit";
+        assert_eq!(jet_fuel(m.get(id).unwrap()), 1);
+        m.set_value(id, 1, 4);
+        assert_eq!(jet_fuel(m.get(id).unwrap()), 4);
+        m.set_value(id, 0, 1);
+        m.set_value(id, 2, 0);
+        assert_eq!(jet_fuel(m.get(id).unwrap()), 1);
+    }
+
+    #[test]
+    fn blasting_planes() {
+        assert_eq!(blast_positions([0, 0, 0], 1, 1).len(), 9);
+        let side = blast_positions([0, 10, 0], 2, 2);
+        assert_eq!(side.len(), 5 * 5);
+        assert!(side.iter().all(|p| p[2] == 0 && (9..=13).contains(&p[1])));
+        assert!(blast_positions([0, 0, 0], 1, 0).is_empty());
+        assert_eq!(hit_face([0.0, -1.0, 0.1]), 1);
+        assert_eq!(hit_face([0.9, 0.1, 0.1]), 4);
+        assert_eq!(hit_face([0.1, 0.1, -0.9]), 3);
     }
 }
