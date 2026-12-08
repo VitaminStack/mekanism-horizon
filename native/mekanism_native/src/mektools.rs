@@ -99,3 +99,34 @@ pub fn item_tooltip(host: &dyn ClientHost, event: &mut ItemTooltipEvent<'_>) {
     let left = max.saturating_sub(stack.damage());
     event.lines.push((Text::translate(HP_KEY, vec![Text::literal(left.to_string())]), 0xFF_FFFFFF));
 }
+
+/// `MobEquipmentHelper.onLivingSpecialSpawn` (NeoForge's `FinalizeSpawnEvent`, before the mob's own
+/// `finalizeSpawn`, as here): Mekanism Tools armour on zombies, skeletons and piglins, weapons on
+/// zombies (`mob_gear.rs`). Items the game does not know (no `mekanismtools`) are skipped.
+pub fn finalize_spawn(host: &dyn Host, event: &mut mod_api::FinalizeSpawnEvent<'_>) {
+    let Some(kind) = crate::mob_gear::kind(event.kind) else { return };
+    let hard = event.difficulty.base >= 3;
+    let seed = crate::mob_gear::seed(&[
+        event.dimension.as_bytes(),
+        event.kind.as_bytes(),
+        &event.pos[0].to_le_bytes(),
+        &event.pos[1].to_le_bytes(),
+        &event.pos[2].to_le_bytes(),
+    ]);
+    let gear = crate::mob_gear::roll(kind, hard, event.difficulty.special_multiplier(), crate::mob_gear::rolls(seed));
+    for (slot, item) in gear {
+        let slot = match slot {
+            crate::mob_gear::Slot::MainHand => EquipmentSlot::MainHand,
+            crate::mob_gear::Slot::Feet => EquipmentSlot::Feet,
+            crate::mob_gear::Slot::Legs => EquipmentSlot::Legs,
+            crate::mob_gear::Slot::Chest => EquipmentSlot::Chest,
+            crate::mob_gear::Slot::Head => EquipmentSlot::Head,
+        };
+        if !matches!(event.mob.equipment(host, slot), Ok(None)) {
+            continue;
+        }
+        if let Some(stack) = compat::stack_of(host, &item, 1) {
+            let _ = event.edits.set_equipment(event.mob, slot, Some(stack));
+        }
+    }
+}

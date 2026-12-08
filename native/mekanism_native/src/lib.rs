@@ -114,6 +114,7 @@ mod worn;
 mod obsidian_tnt;
 mod mektools;
 mod walkie;
+mod mob_gear;
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{LazyLock, Mutex};
@@ -1539,6 +1540,12 @@ impl Hooks for MekanismMod {
     /// Mekanism Tools' paxel as a shovel (`mektools.rs`).
     fn use_item_on_block(&self, host: HostSide, event: &mut mod_api::UseItemOnBlockEvent<'_>) -> Flow {
         if mektools::use_item_on_block(host, event) { Flow::Cancel } else { Flow::Continue }
+    }
+
+    /// Mekanism Tools' spawn equipment for zombies, skeletons and piglins (`mektools.rs`, `mob_gear.rs`).
+    fn finalize_spawn(&self, host: &dyn Host, event: &mut mod_api::FinalizeSpawnEvent<'_>) -> Flow {
+        mektools::finalize_spawn(host, event);
+        Flow::Continue
     }
 
     /// Mekanism Additions' Walkie-Talkie: on/off and channel (`walkie.rs`).

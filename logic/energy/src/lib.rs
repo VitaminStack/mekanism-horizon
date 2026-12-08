@@ -249,3 +249,7 @@ pub mod qio;
 /// Side configuration and Configurator modes (Wave 4, sided I/O).
 #[path = "../../../native/mekanism_native/src/sideconfig.rs"]
 pub mod sideconfig;
+
+/// Mekanism Tools' spawn equipment rolls (M12, `MobEquipmentHelper`).
+#[path = "../../../native/mekanism_native/src/mob_gear.rs"]
+pub mod mob_gear;
