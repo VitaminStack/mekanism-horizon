@@ -241,6 +241,16 @@ enum Kind {
     Radiation(radiations::Block),
 }
 
+/// Whether the acting player may break the block at `pos`: only those its security lets in may break
+/// an owned block (`BlockMekanism.getDestroyProgress`), and private storage only its owner. Checked
+/// for the clicked block and for every block of an area break (vein mining, blasting).
+pub(crate) fn may_break(host: &mut dyn ServerHost, pos: [i32; 3]) -> bool {
+    if !securities::allowed(host, pos) {
+        return false;
+    }
+    !matches!(kind(&host.block(pos)), Some(Kind::Storage(_))) || storages::allowed(host, pos)
+}
+
 fn kind(block: &str) -> Option<Kind> {
     if let Some((capacity, rate)) = cube::tier(block) {
         return Some(Kind::Cube { capacity, rate });
@@ -1245,10 +1255,9 @@ impl MekanismNative {
     /// Remember what a cube or tank holds before a player breaks it, for its drop.
     fn break_block(&self, host: &mut dyn ServerHost, event: &mut BreakBlockEvent<'_>) -> Flow {
         let pos = event.pos;
-        // Only those its security lets in may break an owned block (`BlockMekanism.getDestroyProgress`).
         // Checked first: the Disassembler's and the Meka-Tool's area breaks below must not run for a
         // block the player may not break.
-        if !securities::allowed(host, pos) {
+        if !may_break(host, pos) {
             return Flow::Cancel;
         }
         if matches!(self.gear.destroy_block(host, event), Flow::Cancel) {
@@ -1257,9 +1266,8 @@ impl MekanismNative {
         self.modules.destroy_block(host, event);
         self.hums.lock().unwrap().remove(&(host.dimension().to_owned(), pos));
         cardboards::broken(host, pos);
-        // Private storage cannot be broken by anyone else; a bin remembers its contents.
+        // A bin remembers its contents.
         match kind(&host.block(pos)) {
-            Some(Kind::Storage(_)) if !storages::allowed(host, pos) => return Flow::Cancel,
             Some(Kind::Bin(t)) => bins::broken(host, pos, t),
             Some(Kind::Teleporter) => teleporters::forget(host, pos),
             Some(Kind::Entangloporter) => entangloporter::broken(host, pos),

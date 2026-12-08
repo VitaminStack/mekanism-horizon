@@ -695,7 +695,7 @@ impl State {
                 if cost > energy {
                     continue;
                 }
-                if crate::securities::allowed(host, p) && host.destroy_block(p, Some(&held), false).is_some() {
+                if crate::may_break(host, p) && host.destroy_block(p, Some(&held), false).is_some() {
                     energy -= cost;
                 }
             }
@@ -712,8 +712,8 @@ impl State {
                     if cost > energy {
                         continue;
                     }
-                    // Each block of the vein is checked against its owner's security too.
-                    if crate::securities::allowed(host, p) && host.destroy_block(p, Some(&held), false).is_some() {
+                    // Each block of the vein is checked against its owner's security and privacy too.
+                    if crate::may_break(host, p) && host.destroy_block(p, Some(&held), false).is_some() {
                         energy -= cost;
                     }
                 }

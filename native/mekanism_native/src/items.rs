@@ -502,8 +502,8 @@ impl State {
             let found = gear::vein(event.pos, limit, |p| host.block(p) == block);
             self.veining.store(true, Ordering::Relaxed);
             for p in &found {
-                // `false`: the drops spawn as for any break.
-                if host.destroy_block(*p, Some(&held), false).is_some() {
+                // `false`: the drops spawn as for any break. Each block is checked like the clicked one.
+                if crate::may_break(host, *p) && host.destroy_block(*p, Some(&held), false).is_some() {
                     spent += gear::MINE_COST;
                 }
             }

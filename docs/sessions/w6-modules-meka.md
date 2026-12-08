@@ -132,9 +132,10 @@ energy, as upstream; HORIZON_REQUESTS §8 is answered.
 
 ### Review fixes
 
-- **Security:** `break_block` (`lib.rs`) checks `securities::allowed` before the Atomic Disassembler's and the
-  Meka-Tool's area breaks run; the Meka-Tool's vein and blasting loops (`modules::destroy_block`) check it again for
-  every extra block, so a locked block is never broken by a neighbour's vein or plane.
+- **Security:** `break_block` (`lib.rs`) checks `may_break` (security, and private storage only by its owner) before
+  the Atomic Disassembler's and the Meka-Tool's area breaks run; the Disassembler's vein (`items.rs`) and the
+  Meka-Tool's vein and blasting loops (`modules::destroy_block`) check it again for every extra block, so a locked or
+  private block is never broken by a neighbour's vein or plane.
 - **Damage absorption:** `living_incoming_damage` runs once per hit on the server. The energy owed by a piece now
   adds up per tick, and each hit first takes off what earlier hits of the same tick already owe, so two hits in one
   tick are both paid and never spend the same FE twice. The pending hit cost is taken out of its mutex before the slot
@@ -244,3 +245,6 @@ Deviations from upstream:
 24. A laser at a full suit with Laser Dissipation: much less damage.
 25. Meka-Tool: Blasting (3 x 3 and more, sides from one below), Farming (till/path/strip area, logs keep their
     axis), Shearing a sheep (wool drops, 10 FE); grass and torches cost half the destroy energy.
+26. Review fixes: a vein or blasting area (Meka-Tool and Disassembler) next to another player's locked block or
+    private storage leaves that block; clicking it breaks nothing. Two hits in one tick (two mobs, or an arrow and a
+    melee hit) on a powered MekaSuit: both absorbed, the energy drops by both costs.
