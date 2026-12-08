@@ -1416,6 +1416,15 @@ impl Hooks for MekanismMod {
         NATIVE.gear.on_equip(host, event);
     }
 
+    /// A machine's in-memory side config state goes with its block.
+    fn block_changed(&self, _level: &dyn mod_api::LevelHost, event: &mut mod_api::BlockChangedEvent) {
+        sideconfigs::block_changed([event.pos.x, event.pos.y, event.pos.z], event.old.block() != event.new.block());
+    }
+
+    fn level_unload(&self, _host: &mut dyn ServerHost, event: &mut mod_api::LevelUnloadEvent<'_>) {
+        sideconfigs::level_unloaded(event.dimension);
+    }
+
     /// Quantum Entangloporters in the chunk give their window back before it is saved.
     fn chunk_unload(&self, host: &mut dyn ServerHost, event: &mut ChunkUnloadEvent<'_>) {
         entangloporter::unloaded(host, event.dimension, event.chunk);

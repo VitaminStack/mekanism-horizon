@@ -126,7 +126,9 @@ Menu JSONs: every machine menu (`content/mekanism/data/mekanism/horizon/menu/<ma
 - **Configurator:** the in-air use a client sends right after a click on a block is ignored for 250 ms
   (one remembered click time per player), so a sneak + click on a block does not change the mode. Wrench in creative mode drops nothing (creative
   breaks have no drops); upstream also refuses dismantling radioactive blocks (not checked here).
-- Item eject countdown is per position in memory (not saved); the map is not pruned when a machine is removed.
+- Item eject countdown is per position in memory (not saved). It goes when another block replaces the
+  machine (`block_changed`) or its level unloads (`level_unload`). Empty mode takes the slots only once the
+  level is known and puts back every stack that did not spawn.
 
 ## 5. In-game checklist (Nightly `8a268c6`)
 
