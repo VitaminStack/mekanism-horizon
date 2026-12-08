@@ -116,13 +116,26 @@ fn post(event: Event) {
     apply(registry, event);
 }
 
-/// Runs `f` on the networks of `kind` in `dimension`, after the queued events.
-fn with_networks<R>(dimension: &str, kind: Kind, f: impl FnOnce(&mut Networks) -> R) -> R {
+/// Runs `f` on the networks of `kind` in `dimension`, after the queued events. `None` when the
+/// registry is held already.
+///
+/// `f` calls the host while it holds the lock (`give`, `fluid_insert`, `energy_insert`,
+/// `fluid_extract_exact`, `change_mod_block_entity`). Those calls run other mods' capability
+/// handlers and our own providers. Nothing checked proves that none of them can tick a block entity
+/// or fire a hook that reaches here again on the same thread, and a std `Mutex` is not re-entrant.
+/// So this only tries the lock. A nested call gets `None`: that transmitter skips its network step
+/// for the tick, and its share stays in its own saved data (nothing is lost). Events from inside
+/// `f` are queued by `post`.
+fn with_networks<R>(dimension: &str, kind: Kind, f: impl FnOnce(&mut Networks) -> R) -> Option<R> {
     ANY.store(true, Ordering::Relaxed);
-    let mut guard = REGISTRY.lock().unwrap_or_else(|p| p.into_inner());
+    let mut guard = match REGISTRY.try_lock() {
+        Ok(guard) => guard,
+        Err(TryLockError::Poisoned(p)) => p.into_inner(),
+        Err(TryLockError::WouldBlock) => return None,
+    };
     let registry = guard.get_or_insert_with(HashMap::new);
     drain(registry);
-    f(registry.entry((dimension.to_owned(), kind)).or_default())
+    Some(f(registry.entry((dimension.to_owned(), kind)).or_default()))
 }
 
 /// Counts server ticks (`lib.rs` `server_tick`).
@@ -400,7 +413,8 @@ fn network_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, t: 
     let arms = with_networks(dimension, t.kind, |nets| {
         let mut world = HostWorld { host: &mut *host, tier: *t };
         nets.tick_member(now, &mut own, &mut world)
-    });
+    })
+    .unwrap_or(false);
     write_share(t, &mut event.entity.nbt, &own.node);
     if arms {
         show_arms(host, pos, t, &modes);

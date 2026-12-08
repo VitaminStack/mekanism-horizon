@@ -244,7 +244,9 @@ pub(super) fn broken(host: &mut dyn ServerHost, pos: [i32; 3]) {
 }
 
 /// `chunk_unload`: the members in the chunk give their whole window back, the item too, so the
-/// loaded members still reach it. Their chunk is saved with empty windows.
+/// loaded members still reach it. Horizon fires `chunk_unload` after the chunk's last save, so the
+/// emptied windows are not saved: the chunk keeps its full windows on disk.
+/// TODO(w5-review): on reload that content exists twice (saved window and pool); not fixed here.
 pub(super) fn unloaded(host: &mut dyn ServerHost, dimension: &str, chunk: [i32; 2]) {
     let members = tp::with(host, |s, _| s.registry.members_in_chunk(FKind::Inventory, dimension, chunk));
     for (_, member) in members {

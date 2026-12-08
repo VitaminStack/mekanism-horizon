@@ -19,7 +19,8 @@
 //!   (`pullFromAcceptors`; a cable takes what the network has room for). None connects nothing.
 //!
 //! How it is done here. Horizon has no per-block-entity save hook. The chunk is saved before
-//! `chunk_unload`, and changes made there are lost. So nothing may live only in memory between ticks:
+//! `chunk_unload` (Horizon `native_chunks_unloaded`: "after their last save"), and changes made there
+//! are lost, so the unload path writes no NBT. So nothing may live only in memory between ticks:
 //! - **The share in a transmitter's own saved data is the truth.** That is the cable's `energy`
 //!   and the pipe's or tube's tank. The sum of the shares is the network's buffer. A save at any
 //!   moment holds every unit exactly once, and old per-block buffers are already valid shares.
