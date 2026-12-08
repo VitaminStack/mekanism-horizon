@@ -70,7 +70,7 @@ Behaviour (port of `onUpdateServer`, `checkFormula`, `recalculateRecipe`, `doSin
 - **Stock control:** two stock slots per formula cell, by kind in grid order (`stock_map`); organizing as upstream
   (managed slots first, then the free ones; nothing changes if it would not fit).
 - **Unsaved state** (matched recipe, "may try to move", "needs organizing") is kept in memory (`MEMORY`) per dimension and
-  position (`MEMORY`), rebuilt as after loading when lost. The match is recomputed when the grid or formula changes;
+  position, rebuilt as after loading when lost. The match is recomputed when the grid or formula changes;
   a failed lookup is not remembered. A change of the stock slots (hopper, player) re-arms moving and organizing, as
   upstream's `inputSlotChanged` listener.
 - **Memory lifetime** (manager review fix). Each Assemblicator saves a number of its own (`mekanism_fa_token`, Long,
