@@ -31,7 +31,9 @@ too (it needed the Network Reader).
 
 ## 2. Logistical Sorter (`sorter.rs`, `sorters.rs`)
 
-- **Tick.** A per-position delay (not saved): first send 3 ticks after load, then every 10 ticks; the
+- **Tick.** A delay in the block entity (`mekanism_sorter_delay`, ticks + 1; Wave 5 review fix: it was a
+  global per-position map that was never cleared, grew without bound and handed a new sorter at an old
+  position the old countdown): first send 3 ticks after placing, then every 10 ticks; the
   `active` state goes off at 6 ticks left. When the redstone mode (`mekanism_redstone`: ignored, high, low,
   pulse) refuses, the delay waits at 0 as upstream.
 - **Home and front.** Home is the block behind (`pos - facing`), read through the item capability on the
@@ -104,7 +106,7 @@ gets up to 1,024 FE into the first item that takes energy (main inventory, armou
   sorter has none); no wildcards (no text entry); item filters compare ids only (fuzzy and exact alike);
   min/max move by one per click; at most 16 filters; items a transporter cannot deliver do not go back to
   the sorter; no sound; no transporter arm toward the sorter; settings are not kept on the item when
-  broken; the delay is not saved.
+  broken.
 - Card: no frequencies, QIO filters or upgrades; a paste onto a running Digital Miner does not restart
   its scan. A machine-to-factory paste is allowed as upstream, but the port's factories read neither side
   config nor redstone mode yet, so those keys do nothing there.

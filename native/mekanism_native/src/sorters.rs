@@ -13,10 +13,8 @@
 //!
 //! Saved in the block entity NBT: `mekanism_sorter_filters` (`sorter::save`), `mekanism_sorter`
 //! (`Settings::to_bits`), `mekanism_sorter_rr` (`x,y,z` of the last round-robin destination),
-//! `mekanism_sorter_scroll`, and the machines' `mekanism_redstone`/`mekanism_powered`.
-
-use std::collections::HashMap;
-use std::sync::Mutex;
+//! `mekanism_sorter_scroll`, `mekanism_sorter_delay` (ticks to the next send + 1; 0 or missing: a
+//! fresh sorter), and the machines' `mekanism_redstone`/`mekanism_powered`.
 
 use mod_api::{ClientHost, Compound, Direction, DrawContext, HostTransaction, ItemResource, ItemStack, ModContainer, ServerHost, Tag};
 
@@ -33,8 +31,9 @@ const SCROLL: &str = "mekanism_sorter_scroll";
 pub(super) const REDSTONE: &str = "mekanism_redstone";
 const POWERED: &str = "mekanism_powered";
 
-/// Ticks until each sorter's next send (`delayTicks`, not saved upstream either).
-static DELAY: Mutex<Option<HashMap<(String, [i32; 3]), u8>>> = Mutex::new(None);
+/// `delayTicks` + 1, in the block entity (upstream keeps it in memory): a new sorter at an old
+/// position starts fresh and nothing outlives the block.
+const DELAY: &str = "mekanism_sorter_delay";
 
 fn read_string(nbt: &Compound, name: &'static str) -> String {
     match nbt.get(&key(nbt, name)) {
@@ -256,12 +255,11 @@ fn operate(host: &mut dyn ServerHost, pos: [i32; 3], nbt: &mut Compound, filters
 pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) {
     let pos = event.pos;
     let dimension = host.dimension().to_owned();
-    let left = {
-        let mut guard = DELAY.lock().unwrap();
-        let left = guard.get_or_insert_with(HashMap::new).entry((dimension.clone(), pos)).or_insert(sorter::FIRST_DELAY + 1);
-        *left = left.saturating_sub(1);
-        *left
+    let left = match read_energy(&event.entity.nbt, DELAY) {
+        n if n <= 0 => sorter::FIRST_DELAY,
+        n => (n - 2).clamp(0, i32::from(sorter::DELAY)) as u8,
     };
+    let mut next = left;
     let (filters, s) = load(&event.entity.nbt);
     let powered = host.neighbor_signal(&dimension, pos) > 0;
     let redstone = Redstone::from_index(read_energy(&event.entity.nbt, REDSTONE));
@@ -277,10 +275,11 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) 
             active = true;
             host.set_block_property_at(pos, "active", "true");
         }
-        DELAY.lock().unwrap().get_or_insert_with(HashMap::new).insert((dimension, pos), sorter::DELAY);
+        next = sorter::DELAY;
     }
     let e = &mut *event.entity;
     write_int(&mut e.nbt, POWERED, powered as i32);
+    write_int(&mut e.nbt, DELAY, i32::from(next) + 1);
     let scroll = sorter::clamp_scroll(read_energy(&e.nbt, SCROLL).max(0) as usize, filters.len());
     let data = sorter::menu_data(&s, &filters, scroll, active, redstone.index());
     if e.data != data {
