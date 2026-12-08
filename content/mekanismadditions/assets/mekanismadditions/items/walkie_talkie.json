@@ -1,0 +1,69 @@
+{
+  "model": {
+    "type": "minecraft:select",
+    "property": "minecraft:custom_model_data",
+    "index": 0,
+    "cases": [
+      {
+        "when": "ch1",
+        "model": {
+          "type": "minecraft:model",
+          "model": "mekanismadditions:item/walkie_talkie_ch1"
+        }
+      },
+      {
+        "when": "ch2",
+        "model": {
+          "type": "minecraft:model",
+          "model": "mekanismadditions:item/walkie_talkie_ch2"
+        }
+      },
+      {
+        "when": "ch3",
+        "model": {
+          "type": "minecraft:model",
+          "model": "mekanismadditions:item/walkie_talkie_ch3"
+        }
+      },
+      {
+        "when": "ch4",
+        "model": {
+          "type": "minecraft:model",
+          "model": "mekanismadditions:item/walkie_talkie_ch4"
+        }
+      },
+      {
+        "when": "ch5",
+        "model": {
+          "type": "minecraft:model",
+          "model": "mekanismadditions:item/walkie_talkie_ch5"
+        }
+      },
+      {
+        "when": "ch6",
+        "model": {
+          "type": "minecraft:model",
+          "model": "mekanismadditions:item/walkie_talkie_ch6"
+        }
+      },
+      {
+        "when": "ch7",
+        "model": {
+          "type": "minecraft:model",
+          "model": "mekanismadditions:item/walkie_talkie_ch7"
+        }
+      },
+      {
+        "when": "ch8",
+        "model": {
+          "type": "minecraft:model",
+          "model": "mekanismadditions:item/walkie_talkie_ch8"
+        }
+      }
+    ],
+    "fallback": {
+      "type": "minecraft:model",
+      "model": "mekanismadditions:item/walkie_talkie"
+    }
+  }
+}
