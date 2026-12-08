@@ -36,9 +36,8 @@ These apply to all of the following: Metallurgic Infuser, Enrichment Chamber, Cr
 
 ## Energized Smelter and Smelting Factories (built 30.11.2026, not tested in game)
 
-- **Recipes are a copy.** Horizon gives native mods no `minecraft:smelting` recipes. `scripts/gen_smelting.py` writes the furnace recipes of the four content mods once more as `mekanism:smelting`; Mekanism Tools' ingot recipes ship in `mekanismtools` and only exist with it.
-- **Vanilla furnace recipes only with the local game.** `python scripts/gen_smelting.py --vanilla <client jar>` adds them before a build. They are Mojang's data and not in the repository: a build without that step smelts only Mekanism's own dusts (osmium, iron, gold, copper and others to ingots).
-- **Other mods' furnace recipes are missing.** Mekanism's smelter runs every furnace recipe of every mod. A real fix needs Horizon, see [HORIZON_REQUESTS.md](HORIZON_REQUESTS.md).
+- Since Wave 4 they read every `minecraft:smelting` recipe (vanilla, all mods, data packs) plus any `mekanism:smelting` recipe through Horizon's `recipes_of_type`, as upstream; the `gen_smelting.py` copies are gone ([sessions/w4-vanilla-recipes.md](sessions/w4-vanilla-recipes.md)). Not tested in game.
+- Each tick asks Horizon for both recipe lists; Horizon converts its table per call. The parsed table is kept while the recipes' files are the same (`Arc::ptr_eq`), but the conversion cost per machine tick is not measured.
 - Experience from smelting is not given (as in Mekanism).
 
 ## Energy Cube
@@ -100,7 +99,7 @@ Missing blocks and items per mod: [PARITY.md](PARITY.md). In short (Mekanism Cor
 - **Multiblocks:** Thermal Evaporation Plant (only validator rules), Thermoelectric Boiler (casing, valve, Superheating Element, Pressure Disperser), SPS (casing, port, Supercharged Coil). Industrial Turbine and Fission/Fusion Reactor (Generators) are registered, but have no forming and no logic.
 - **Machines:** Antiprotonic Nucleosynthesizer, Laser, Laser Amplifier, Laser Tractor Beam, Logistical Sorter, Industrial Alarm, Resistive Heater, Fuelwood Heater, Dimensional Stabilizer, Cardboard Box, Robit.
 - **Items:** Configuration Card, Network Reader, Polonium/Plutonium/Antimatter pellets, Yellow Cake Uranium, Reprocessed Fissile Fragment, Dirty Netherite Scrap.
-- **Horizon limit:** Formulaic Assemblicator behavior (no vanilla crafting recipes), Chargepad, mod fluid buckets/blocks. Entities (Additions balloons, baby mobs, walkie-talkie; Robit) are mostly not a Horizon limit since the check of 07.12.2026, only not built ([HORIZON_REQUESTS.md](HORIZON_REQUESTS.md), request 5).
+- **Horizon limit:** Chargepad, mod fluid buckets/blocks. Entities (Additions balloons, baby mobs, walkie-talkie; Robit) are mostly not a Horizon limit since the check of 07.12.2026, only not built ([HORIZON_REQUESTS.md](HORIZON_REQUESTS.md), request 5).
 
 Current status: [TODO.md](../TODO.md).
 
@@ -112,7 +111,7 @@ Open a GitHub issue with the Horizon build (commit/nightly), native build name, 
 
 Details and feasibility per item: [ITEM_HOOKS.md](ITEM_HOOKS.md).
 
-- **Not registered**: Hazmat, MekaSuit, Meka-Tool, Geiger Counter, Dosimeter, Network Reader, Portable QIO Dashboard. A craftable item without a function would be fake. Reasons: missing systems (radiation, modules, QIO). The HDPE-Reinforced Elytra is registered since Wave 3 (plain elytra, [sessions/w3-hdpe-plastic.md](sessions/w3-hdpe-plastic.md)). The Crafting Formula is registered but has no function (Formulaic Assemblicator blocker).
+- **Not registered**: Hazmat, MekaSuit, Meka-Tool, Geiger Counter, Dosimeter, Network Reader, Portable QIO Dashboard. A craftable item without a function would be fake. Reasons: missing systems (radiation, modules, QIO). The HDPE-Reinforced Elytra is registered since Wave 3 (plain elytra, [sessions/w3-hdpe-plastic.md](sessions/w3-hdpe-plastic.md)). The Crafting Formula works since Wave 4 (encode, invalid mark, sneak-use clear; not tested in game).
 - **Wave 1 gear** ([sessions/m11-gear.md](sessions/m11-gear.md)): Flamethrower, Free Runners and Scuba are accepted in game. The Flamethrower is a hitscan cone instead of a flame entity, Heat mode acts like Combat. Jetpack, Armored Jetpack and Armored Free Runners are built but not accepted in game. No armor model on the body, no key binding for modes (sneak + right-click instead), the Scuba Tank is on by default.
 - **Electric Bow**: built, but does not shoot yet. Earlier noted as blocked; since the check of 07.12.2026 not a Horizon limit: `use_duration`/`use_animation`, `release_using` and `Host::summon` of an arrow are in the trait ([HORIZON_REQUESTS.md](HORIZON_REQUESTS.md), request 4).
 - **Atomic Disassembler**: only the modes Normal and Vein Mining (sneak plus right-click). Slow, Fast and Off are missing. The mining speed is a fixed component. Energy only charges through Horizon's cubes and tablet logic, with no charging slot in the item. Without energy it mines nothing.
@@ -145,7 +144,7 @@ Results: [TESTLOG.md](TESTLOG.md), "Wave 1 acceptance". Session notes: [sessions
 - **Teleporter, Portable Teleporter, Quantum Entangloporter**: accepted in game for teleport, items and energy. Entangloporter fluids, chemicals and members in different dimensions are not tested. Frequencies are written only when the world is saved: after a crash, changes since the last autosave are lost, and Entangloporter contents can be duplicated. Channel selection by buttons instead of a text field; GUI labels overlap.
 - **Digital Miner**: accepted in game. Static buffer 100,000 FE, simplified filter (9 item slots + one block tag), search state is not saved, no redstone, upgrades or side configuration.
 - **Oredictionificator**: accepted in game. At most 8 filters, tags only from the generated table. The GUI hint overlaps "Inventory".
-- **Formulaic Assemblicator**: block and item only, no behavior (Horizon limit, see above).
+- **Formulaic Assemblicator** (Wave 4, built, not tested in game, [sessions/w4-vanilla-recipes.md](sessions/w4-vanilla-recipes.md)): crafts through the game's crafting recipes. Not ported: upgrades, redstone control, side config and auto-eject, ghost items of the formula in the grid, grid slots locked in auto mode, flushing a cached grid match on `/reload` (it refreshes when the grid changes). Hoppers check stock slots against the formula's stored item ids only: an item that fits through a tag is refused at the hopper. Assemblicators placed before the pin move may need to be re-placed if they have no block entity. Buttons are coloured squares with a letter (tooltips name them).
 - **Log**: warning on load for the placed feature `mekanism:salt`.
 
 ## Seismic Vibrator and Security Desk (Wave 2, built 06.12.2026, not tested in game)

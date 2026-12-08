@@ -4,7 +4,14 @@ All notable changes, grouped by milestone from [TODO.md](TODO.md). Source: Git h
 
 Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon `8a268c6` (2026-12-07; until 0.3.0 Nightly 2026-11-08 `fdc87ae`).
 
-## [Unreleased] (as of 2026-12-07)
+## [Unreleased] (as of 2026-12-08)
+
+### Wave 4: vanilla recipes (M05, M11)
+Built, compiles at `8a268c6`, not tested in game; details and in-game checklist in `docs/sessions/w4-vanilla-recipes.md`.
+- Energized Smelter and Smelting Factories read every `minecraft:smelting` recipe (vanilla, all mods, data packs) and any `mekanism:smelting` recipe through `recipes_of_type`, as upstream. `scripts/gen_smelting.py`, its 32 generated `mekanism:smelting` copies and the `--vanilla` step are removed.
+- Recipe tables are kept while the recipe files are the same (`Arc::ptr_eq` on each recipe's file) instead of comparing slice addresses.
+- Formulaic Assemblicator: crafting grid matched through the game's crafting recipes (`LevelRef::recipe_for`), formula slot, auto mode (40 ticks, 5 FE/t, 20 FE buffer), stock control, fill/empty grid, craft single/all, encode. New menu `formulaic_assemblicator` (35 slots).
+- Crafting Formula: encoded formula on the item (`custom_data.mekanism_formula`), invalid mark when its recipe is gone, sneaking use clears it, tooltip, item model by state (`custom_model_data` strings).
 
 ### Horizon pin 8a268c6 (M00)
 Ported, compiles at `8a268c6`, not tested in game (needs the new Nightly in the launcher); details, API mapping, risks and in-game checklist in `docs/sessions/w3-pin-move.md`.

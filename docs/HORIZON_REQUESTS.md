@@ -6,7 +6,7 @@ Order: by how much of Mekanism one change unlocks.
 
 | # | Request | Unlocks | Workaround now | Status at `fdc87ae` (pinned) | Status at HEAD `8a268c6` |
 |---|---|---|---|---|---|
-| 1 | Vanilla recipes for native mods | Energized Smelter and Smelting Factories with all furnace recipes, Formulaic Assemblicator, Crafting Formula | Furnace recipes copied as `mekanism:smelting` (`scripts/gen_smelting.py`), without other mods' recipes | **still missing** | solved: `recipes_of_type("minecraft:smelting")` |
+| 1 | Vanilla recipes for native mods | Energized Smelter and Smelting Factories with all furnace recipes, Formulaic Assemblicator, Crafting Formula | none needed since Wave 4 (copies removed) | **still missing** | solved: `recipes_of_type("minecraft:smelting")`, `LevelRef::recipe_for`; **used** since Wave 4 ([sessions/w4-vanilla-recipes.md](sessions/w4-vanilla-recipes.md)) |
 | 2 | Sides per block entity, position in the container hooks | Side configuration of all machines, Configurator modes, Rotary Condensentrator input/output by mode, Chemical Washer input check, Gas-Burning Generator front | none | **still missing** | solved: capabilities per `BlockSide` |
 | 3 | Mod fluids (fluid, world block, bucket) | 22 buckets and 22 fluid blocks of Mekanism and Generators, Fluidic Plenisher with Mekanism fluids | fluids only in tanks | **still missing** | solved: content `fluid/` with `world` |
 | 4 | Projectiles from mod items | Electric Bow | none (a hitscan shot would not be a bow) | **not needed**: possible with today's API | - |
@@ -58,6 +58,8 @@ Per request:
 A helper that matches a crafting grid (`match_crafting(grid) -> Option<ItemStack>`) would spare every mod its own shaped/shapeless matcher, but the JSON is enough.
 
 **Unlocks.** Energized Smelter and the 4 Smelting Factories with every mod's furnace recipes (and without the copy step), the Formulaic Assemblicator and the Crafting Formula. `scripts/gen_smelting.py` and the `mekanism:smelting` copies can then go.
+
+**Done in Wave 4** ([sessions/w4-vanilla-recipes.md](sessions/w4-vanilla-recipes.md)): the smelter reads `minecraft:smelting` through `recipes_of_type`, the Assemblicator matches its grid with `LevelRef::recipe_for("minecraft:crafting")`; `gen_smelting.py` and the copies are removed. Open observation, no request: `recipes_of_type` converts the whole table on every call, so a per-tick reader pays that cost; a reload counter or a stable `Arc` would let mods skip it.
 
 ## 2. Sides per block entity and the position in the container hooks
 
