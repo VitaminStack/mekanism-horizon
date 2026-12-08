@@ -117,6 +117,16 @@ A helper that matches a crafting grid (`match_crafting(grid) -> Option<ItemStack
 
 **Unlocks.** Radiation sickness for mobs (and the Dosimeter on a mob), radiation from waste barrels and tanks lost to explosions.
 
+## 8. Block hardness for native item rules
+
+**Problem.** The Meka-Tool's energy per block depends on the block's hardness (`ItemMekaTool.getDestroyEnergy`:
+half for blocks of hardness 0, as grass or torches). The native mod sees a block id and its state, not its
+destroy time ([sessions/w6-modules-meka.md](sessions/w6-modules-meka.md)).
+
+**Proposal.** A host read `block_hardness(state) -> f32` (vanilla `BlockState.getDestroySpeed`), both sides.
+
+**Unlocks.** Upstream's Meka-Tool and vein mining energy for soft blocks.
+
 ## Not a Horizon limit
 
 Listed as blockers elsewhere, but feasible with today's API:
