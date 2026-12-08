@@ -111,6 +111,41 @@ fn energy_in(data: &Compound) -> i32 {
     read_energy(data, ENERGY_KEY).max(0)
 }
 
+/// A module container's stored energy.
+pub fn energy_of(stack: &ItemStack) -> i32 {
+    compat::custom_data(stack).map_or(0, |d| energy_in(&d))
+}
+
+/// Add `d` FE (negative: take) to the module container in a player's `slot`, read fresh.
+pub fn add_energy(host: &mut dyn ServerHost, uuid: u128, slot: i32, d: i32) {
+    items::rewrite_slot(host, uuid, slot, move |s| edit(s, |_, e| *e = e.saturating_add(d)));
+}
+
+/// The tank a module adds to its piece (`ItemMekaSuitArmor` tank specs): hydrogen for the
+/// Jetpack Unit, `24,000 mB` a unit, in the body armour; nutritional paste for the Nutritional
+/// Injection Unit, 128,000 mB, in the helmet. `(chemical, capacity)`.
+pub fn tank(stack: &ItemStack) -> Option<(&'static str, i32)> {
+    let m = modules_of(stack);
+    match container_of(stack)? {
+        Container::Body => match m.count("mekanism:jetpack_unit") {
+            0 => None,
+            n => Some((gear::HYDROGEN, module::jetpack_capacity(n))),
+        },
+        Container::Helmet if m.count("mekanism:nutritional_injection_unit") > 0 => Some((gear::NUTRITIONAL_PASTE, module::PASTE_CAPACITY)),
+        _ => None,
+    }
+}
+
+/// `ModuleJetpackUnit.onRemoved` and the paste tank alike: what no longer fits the tank is let out.
+fn clamp_tank(stack: &mut ItemStack) {
+    let (fluid, have) = items::fluid_of(stack);
+    let Some(fluid) = fluid else { return };
+    let cap = tank(stack).filter(|(f, _)| *f == fluid).map_or(0, |(_, c)| c);
+    if have > cap {
+        items::set_fluid(stack, Some(&fluid), cap);
+    }
+}
+
 /// Energy capacity and charge rate of a module container (`ModuleEnergyUnit`).
 fn limits(data: &Compound) -> (i32, i32) {
     let m = read_data(data);
@@ -132,6 +167,7 @@ fn edit(stack: &mut ItemStack, change: impl FnOnce(&mut Modules, &mut i32)) {
         let energy = energy.clamp(0, m.capacity());
         d.insert(key(d, ENERGY_KEY), Tag::Int(energy));
     });
+    clamp_tank(stack);
 }
 
 /// A stack of `n` modules of type `def`, as the module recipes make them.
@@ -221,11 +257,15 @@ pub fn tooltip(stack: &ItemStack) -> Vec<(Text, u32)> {
                 Container::Boots => "MekaSuit Boots",
             })
             .collect();
-        return vec![
+        let mut lines = vec![
             (Text::translate(format!("description.{}", def.id.replace(':', ".")), Vec::new()), grey),
             (Text::literal(format!("Max installed: {}", def.max)), grey),
             (Text::literal(format!("Fits: {}", on.join(", "))), grey),
         ];
+        if let Some(reason) = module::unavailable(def.id) {
+            lines.push((Text::literal(reason), 0xFF_FF5555));
+        }
+        return lines;
     }
     if container_of(stack).is_none() {
         return Vec::new();
@@ -236,6 +276,10 @@ pub fn tooltip(stack: &ItemStack) -> Vec<(Text, u32)> {
         Text::literal(format!("Stored: {} / {} FE", cube::si(energy_in(&data) as i64), cube::si(m.capacity() as i64))),
         grey,
     )];
+    if let Some((fluid, cap)) = tank(stack) {
+        let name = if fluid == gear::HYDROGEN { "Hydrogen" } else { "Nutritional Paste" };
+        lines.push((Text::literal(format!("{name}: {} / {cap} mB", items::fluid_of(stack).1)), grey));
+    }
     for i in &m.0 {
         let state = if i.enabled { "" } else { " (off)" };
         lines.push((Text::literal(format!("{} x{}{state}", humanize(i.def.id), i.count)), grey));
@@ -536,6 +580,10 @@ pub(super) fn destroy(host: &mut dyn ServerHost, pos: [i32; 3]) -> bool {
 struct Piece {
     container: Container,
     energy: i32,
+    /// The Inhalation Purification Unit is on (it takes magic damage).
+    magic: bool,
+    /// The Geothermal Generator Unit's share of fire damage (`module::heat_ratio`).
+    heat: f32,
     /// When its slot last ticked: a piece taken off stops counting after `SNAP_LIFE`.
     at: Instant,
 }
@@ -562,6 +610,19 @@ const UNABSORBED: [&str; 8] = [
     "minecraft:in_wall",
     "minecraft:cramming",
     "mekanism:radiation",
+];
+
+/// `mekanism:is_preventable_magic`, which the Inhalation Purification Unit takes.
+const MAGIC: [&str; 2] = ["minecraft:magic", "minecraft:indirect_magic"];
+/// `minecraft:is_fire`, which the Geothermal Generator Unit takes a share of.
+const FIRE: [&str; 7] = [
+    "minecraft:in_fire",
+    "minecraft:campfire",
+    "minecraft:on_fire",
+    "minecraft:lava",
+    "minecraft:hot_floor",
+    "minecraft:fireball",
+    "minecraft:unattributed_fireball",
 ];
 
 fn piece_index(c: Container) -> u8 {
@@ -612,8 +673,34 @@ impl State {
         let m = read_data(&data);
         let mut energy = energy_in(&data);
         let base = m.destroy_energy_base();
-        let first = module::destroy_energy(base, 1.0);
+        let first = module::destroy_energy(base, hardness(&*host, &player.dimension, event.pos).unwrap_or(1.0));
         energy -= first.min(energy);
+        // The Blasting Unit breaks the plane around the block on the side the player looks at
+        // (`IBlastingItem.findPositions`), each at its destroy energy; not while sneaking, and only
+        // blocks with a hardness above 0 (`canBlastBlock`).
+        let radius = m.enabled("mekanism:blasting_unit").map_or(0, |u| module::blast_radius(u.value(0)));
+        if radius > 0 && !host.sneaking() {
+            let face = module::hit_face(gear::look(player.yaw, player.pitch));
+            self.veining.store(true, Ordering::Relaxed);
+            for p in module::blast_positions(event.pos, face, radius) {
+                if p == event.pos {
+                    continue;
+                }
+                let block = host.block(p);
+                if generators::is_air(&*host, p) || block == "minecraft:water" || block == "minecraft:lava" {
+                    continue;
+                }
+                let Some(hardness) = hardness(&*host, &player.dimension, p).filter(|h| *h > 0.0) else { continue };
+                let cost = module::destroy_energy(base, hardness);
+                if cost > energy {
+                    continue;
+                }
+                if crate::may_break(host, p) && host.destroy_block(p, Some(&held), false).is_some() {
+                    energy -= cost;
+                }
+            }
+            self.veining.store(false, Ordering::Relaxed);
+        }
         if let (Some(extended), false) = (m.vein(), host.sneaking()) {
             let block = host.block(event.pos);
             let ore = host.block_name_in_tag(&block, ORE_TAG).unwrap_or(false);
@@ -621,11 +708,12 @@ impl State {
                 let found = module::vein_positions(event.pos, ore, extended, |p| host.block(p) == block);
                 self.veining.store(true, Ordering::Relaxed);
                 for (p, dist) in found.into_iter().skip(1) {
-                    let cost = module::vein_energy(base, 1.0, dist, ore);
+                    let cost = module::vein_energy(base, hardness(&*host, &player.dimension, p).unwrap_or(1.0), dist, ore);
                     if cost > energy {
                         continue;
                     }
-                    if host.destroy_block(p, Some(&held), false).is_some() {
+                    // Each block of the vein is checked against its owner's security and privacy too.
+                    if crate::may_break(host, p) && host.destroy_block(p, Some(&held), false).is_some() {
                         energy -= cost;
                     }
                 }
@@ -655,22 +743,50 @@ impl State {
             return;
         }
         let eid = event.entity as u32;
-        let pieces: Vec<Piece> = match self.suits.lock().unwrap().get(&eid) {
+        let mut pieces: Vec<Piece> = match self.suits.lock().unwrap().get(&eid) {
             Some(worn) => worn.iter().filter(|p| p.at.elapsed() < SNAP_LIFE).copied().collect(),
             None => return,
         };
+        // Hits since the pieces' last tick already took their share: the snapshot energy less it.
+        {
+            let owed = self.owed.lock().unwrap();
+            for p in &mut pieces {
+                p.energy = (p.energy - owed.get(&(eid, piece_index(p.container))).copied().unwrap_or(0)).max(0);
+            }
+        }
         let amount = event.container.new_damage();
         if amount <= 0.0 {
             return;
         }
+        let kind = event.source.damage_type;
         let mut absorbed = 0.0f32;
-        let mut owed = self.owed.lock().unwrap();
-        for p in pieces {
-            let (share, used) = module::absorb(p.energy, amount, p.container.absorption() * module::SUIT_UNSPECIFIED_RATIO, absorbed, module::SUIT_ENERGY_DAMAGE);
+        let mut used = vec![0i32; pieces.len()];
+        // First the modules that take a kind of damage (`ICustomModule.getDamageAbsorbInfo`): the
+        // Inhalation Purification Unit magic, the Geothermal Generator Unit fire (for no energy).
+        for (i, p) in pieces.iter().enumerate() {
+            if p.magic && MAGIC.contains(&kind) && absorbed < 1.0 {
+                let (share, cost) = module::absorb(p.energy, amount, module::MAGIC_RATIO, absorbed, module::MAGIC_ENERGY);
+                absorbed += share;
+                used[i] += cost;
+            }
+            if p.heat > 0.0 && FIRE.contains(&kind) && absorbed < 1.0 {
+                absorbed += module::absorb(p.energy, amount, p.heat, absorbed, 0).0;
+            }
+        }
+        for (i, p) in pieces.iter().enumerate() {
+            if absorbed >= 1.0 {
+                break;
+            }
+            let (share, cost) = module::absorb(p.energy - used[i], amount, p.container.absorption() * module::SUIT_UNSPECIFIED_RATIO, absorbed, module::SUIT_ENERGY_DAMAGE);
             absorbed += share;
-            if used > 0 {
-                // Overwritten, not added: the hook may run more than once for one hit.
-                owed.insert((eid, piece_index(p.container)), used);
+            used[i] += cost;
+        }
+        let mut owed = self.owed.lock().unwrap();
+        for (p, cost) in pieces.iter().zip(used) {
+            if cost > 0 {
+                // Added up: several hits before the piece's next tick each pay (the hook runs once
+                // per hit, server side).
+                *owed.entry((eid, piece_index(p.container))).or_default() += cost;
             }
         }
         if absorbed > 0.0 {
@@ -683,7 +799,9 @@ impl State {
         let Some(player) = host.acting_player() else { return };
         let eid = player.entity_id;
         if event.selected && container_of(event.stack) == Some(Container::Tool) {
-            if let Some(cost) = self.hits.lock().unwrap().remove(&eid) {
+            // Taken out first: the lock is not held across the host call.
+            let cost = self.hits.lock().unwrap().remove(&eid);
+            if let Some(cost) = cost {
                 items::rewrite_slot(host, player.uuid, event.slot, move |s| edit(s, |_, e| *e -= cost));
             }
             return;
@@ -700,15 +818,25 @@ impl State {
         let data = compat::custom_data(event.stack).unwrap_or_default();
         let m = read_data(&data);
         let energy = (energy_in(&data) - owed).max(0);
-        entry.push(Piece { container: c, energy, at: Instant::now() });
+        let magic = c == Container::Helmet && m.enabled("mekanism:inhalation_purification_unit").is_some();
+        let heat = m.enabled("mekanismgenerators:geothermal_generator_unit").map_or(0.0, |u| module::heat_ratio(u.count));
+        entry.push(Piece { container: c, energy, magic, heat, at: Instant::now() });
         drop(suits);
+        // The worn modules' effects (`suit.rs`), then one write of what changed.
+        let change = crate::NATIVE.suit.tick(host, &player, c, event.stack, &m, energy);
+        let energy_change = change.energy - owed;
+        let paste = change.paste;
         // The Elytra Unit makes the body armour a glider while it is on (`ModuleElytraUnit`).
         let glide = c == Container::Body && m.enabled("mekanism:elytra_unit").is_some();
         let has_glide = event.stack.components().is_some_and(|x| x.as_nbt().contains_key(&"minecraft:glider".into()));
-        if owed > 0 || glide != has_glide {
+        if energy_change != 0 || paste != 0 || glide != has_glide {
             items::rewrite_slot(host, player.uuid, event.slot, move |s| {
-                if owed > 0 {
-                    edit(s, |_, e| *e -= owed);
+                if energy_change != 0 {
+                    edit(s, |_, e| *e = e.saturating_add(energy_change));
+                }
+                if paste != 0 {
+                    let (_, have) = items::fluid_of(s);
+                    items::set_fluid(s, Some(gear::NUTRITIONAL_PASTE), (have + paste).max(0));
                 }
                 if glide != has_glide {
                     set_glider(s, glide);
@@ -790,6 +918,109 @@ impl State {
     }
 }
 
+/// A block's hardness (`BlockState.getDestroySpeed`): -1 for unbreakable ones.
+fn hardness(host: &dyn ServerHost, dimension: &str, pos: [i32; 3]) -> Option<f32> {
+    let state = host.level(dimension)?.block_state(host, pos)?;
+    mod_api::HostBlockStates::block_states(host).destroy_speed(state)
+}
+
+/// The state `to` replaces the block at `pos` with: its default, with the old block's `axis` (a
+/// stripped log lies as the log did).
+fn transformed(host: &dyn ServerHost, dimension: &str, pos: [i32; 3], to: &str) -> Option<mod_api::BlockState> {
+    let new = host.default_state(to)?;
+    let old = host.level(dimension)?.block_state(host, pos)?;
+    let states = mod_api::HostBlockStates::block_states(host);
+    match old.property(&states, "axis") {
+        Ok(Some(axis)) => Some(new.with(&states, "axis", axis).unwrap_or(new)),
+        _ => Some(new),
+    }
+}
+
+/// The side a click's normal points out of: 0 down, 1 up, 2 north, 3 south, 4 west, 5 east.
+fn face_index(face: [i32; 3]) -> usize {
+    match face {
+        [0, -1, 0] => 0,
+        [0, 1, 0] => 1,
+        [0, 0, -1] => 2,
+        [0, 0, 1] => 3,
+        [-1, 0, 0] => 4,
+        _ => 5,
+    }
+}
+
+/// `ModuleFarmingUnit.onItemUse`: the Meka-Tool strips, flattens or tills the block clicked and
+/// the ones around it that turn into the same block, 10 FE each (none in creative).
+pub fn use_on_block(host: &mut dyn ServerHost, held: &ItemStack, pos: [i32; 3], face: [i32; 3]) -> Flow {
+    let m = modules_of(held);
+    let Some(unit) = m.enabled("mekanism:farming_unit") else { return Flow::Continue };
+    let diameter = module::FARMING_DIAMETERS[(unit.value(0) as usize).min(4)];
+    let Some(player) = host.acting_player() else { return Flow::Continue };
+    if diameter == 0 {
+        return Flow::Continue;
+    }
+    let face = face_index(face);
+    let air_above = |host: &dyn ServerHost, p: [i32; 3]| generators::is_air(host, [p[0], p[1] + 1, p[2]]);
+    let Some((tool, to)) = module::farm_transform(&host.block(pos), face, air_above(&*host, pos)) else { return Flow::Continue };
+    let cost = if player.game_mode == 1 { 0 } else { module::FARMING_ENERGY };
+    let mut energy = energy_of(held);
+    if energy < cost {
+        return Flow::Continue;
+    }
+    let mut used = 0;
+    let mut changed = 0;
+    for p in std::iter::once(pos).chain(module::farm_positions(pos, face, (diameter - 1) / 2, tool).into_iter().filter(|p| *p != pos)) {
+        if energy < cost {
+            break;
+        }
+        let same = module::farm_transform(&host.block(p), face, air_above(&*host, p));
+        if same.as_ref().is_none_or(|(t, b)| *t != tool || *b != to) {
+            continue;
+        }
+        let Some(state) = transformed(&*host, &player.dimension, p, &to) else { continue };
+        if host.set_block(&player.dimension, p, state, 3) {
+            energy -= cost;
+            used += cost;
+            changed += 1;
+        }
+    }
+    if changed == 0 {
+        return Flow::Continue;
+    }
+    let sound = match tool {
+        module::Farm::Strip => "minecraft:item.axe.strip",
+        module::Farm::Flatten => "minecraft:item.shovel.flatten",
+        module::Farm::Till => "minecraft:item.hoe.till",
+    };
+    host.play_sound(sound, [f64::from(pos[0]) + 0.5, f64::from(pos[1]) + 0.5, f64::from(pos[2]) + 0.5], 4, 1.0, 1.0);
+    if used > 0 {
+        crate::NATIVE.gear.edit_held(host, move |s| edit(s, |_, e| *e -= used));
+    }
+    Flow::Cancel
+}
+
+/// `ModuleShearingUnit.onInteract`: the Meka-Tool shears a mob for 10 FE (none in creative). The
+/// server decides; the client passes.
+pub fn interact_mob(host: HostSide, event: &mod_api::ItemInteractMobEvent<'_>) -> Option<mod_api::InteractionResult> {
+    if event.hand != mod_api::Hand::Main || event.entity < 0 || container_of(event.stack) != Some(Container::Tool) {
+        return None;
+    }
+    modules_of(event.stack).enabled("mekanism:shearing_unit")?;
+    let HostSide::Server(host) = host else { return None };
+    let player = host.acting_player()?;
+    let cost = if player.game_mode == 1 { 0 } else { module::SHEAR_ENTITY_ENERGY };
+    if energy_of(event.stack) < cost {
+        return None;
+    }
+    let mob = host.entity(event.entity as u32).and_then(|e| host.mob(e))?;
+    if !mob.shear(host) {
+        return None;
+    }
+    if cost > 0 {
+        crate::NATIVE.gear.edit_held(host, move |s| edit(s, |_, e| *e -= cost));
+    }
+    Some(mod_api::InteractionResult::Success)
+}
+
 fn set_glider(stack: &mut ItemStack, on: bool) {
     let mut patch = Compound::new();
     if on {
@@ -851,6 +1082,24 @@ pub fn enchantments(event: &mut mod_api::GetEnchantmentLevelEvent<'_>) {
             }
         }
     }
+}
+
+/// The Laser Dissipation Unit of the armour an entity wears: summed dissipation and refraction.
+pub fn laser_shielding(host: &dyn Host, entity: mod_api::EntityRef) -> (f32, f32) {
+    let Some(living) = host.living(entity) else { return (0.0, 0.0) };
+    let mut out = (0.0, 0.0);
+    for slot in [mod_api::EquipmentSlot::Head, mod_api::EquipmentSlot::Chest, mod_api::EquipmentSlot::Legs, mod_api::EquipmentSlot::Feet] {
+        let Some(stack) = living.equipment(host, slot) else { continue };
+        match container_of(&stack) {
+            Some(c) if modules_of(&stack).enabled("mekanism:laser_dissipation_unit").is_some() => {
+                let (d, r) = module::laser(c);
+                out.0 += d;
+                out.1 += r;
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 /// The Radiation Shielding Unit shields like the Hazmat piece of the same slot.

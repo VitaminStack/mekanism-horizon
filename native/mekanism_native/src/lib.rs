@@ -145,6 +145,7 @@ mod walkie;
 mod mob_gear;
 mod module;
 mod modules;
+mod suit;
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{LazyLock, Mutex};
@@ -238,6 +239,16 @@ enum Kind {
     Special(special::Block),
     /// The Radioactive Waste Barrel or the debug radioactive source (M10, `radiations.rs`).
     Radiation(radiations::Block),
+}
+
+/// Whether the acting player may break the block at `pos`: only those its security lets in may break
+/// an owned block (`BlockMekanism.getDestroyProgress`), and private storage only its owner. Checked
+/// for the clicked block and for every block of an area break (vein mining, blasting).
+pub(crate) fn may_break(host: &mut dyn ServerHost, pos: [i32; 3]) -> bool {
+    if !securities::allowed(host, pos) {
+        return false;
+    }
+    !matches!(kind(&host.block(pos)), Some(Kind::Storage(_))) || storages::allowed(host, pos)
 }
 
 fn kind(block: &str) -> Option<Kind> {
@@ -405,6 +416,8 @@ struct MekanismNative {
     worn: worn::State,
     /// The Meka-Tool and MekaSuit (`modules.rs`).
     modules: modules::State,
+    /// The MekaSuit's worn module effects (`suit.rs`).
+    suit: suit::State,
 }
 
 impl MekanismNative {
@@ -1072,6 +1085,9 @@ struct MekItem;
 #[mod_api::horizon_part]
 impl ItemPart for MekItem {
     fn tooltip(&self, host: &dyn ClientHost, event: &mut TooltipEvent<'_>) {
+        // Non-empty only for the Meka-Tool, the MekaSuit pieces and module items. `NATIVE.tooltip`
+        // has no arm for any of them (no gear, tank, bin or cube line), and `modules::tooltip`
+        // already writes their stored energy and tanks, so returning here loses no line.
         let modules = modules::tooltip(event.stack);
         if !modules.is_empty() {
             event.lines.extend(modules);
@@ -1084,6 +1100,11 @@ impl ItemPart for MekItem {
     fn use_item(&self, host: HostSide, event: &mut UseItemEvent<'_>) -> Option<InteractionResult> {
         let HostSide::Server(host) = host else { return None };
         matches!(NATIVE.use_item(host, event), Flow::Cancel).then_some(InteractionResult::Success)
+    }
+
+    /// The Meka-Tool's Shearing Unit (W6, `modules.rs`).
+    fn item_interact_mob(&self, host: HostSide, event: &mut mod_api::ItemInteractMobEvent<'_>) -> Option<InteractionResult> {
+        modules::interact_mob(host, event)
     }
 
     fn inventory_tick(&self, host: &mut dyn ServerHost, event: &mut InventoryTickEvent<'_>) {
@@ -1233,20 +1254,20 @@ impl MekanismNative {
 
     /// Remember what a cube or tank holds before a player breaks it, for its drop.
     fn break_block(&self, host: &mut dyn ServerHost, event: &mut BreakBlockEvent<'_>) -> Flow {
+        let pos = event.pos;
+        // Checked first: the Disassembler's and the Meka-Tool's area breaks below must not run for a
+        // block the player may not break.
+        if !may_break(host, pos) {
+            return Flow::Cancel;
+        }
         if matches!(self.gear.destroy_block(host, event), Flow::Cancel) {
             return Flow::Cancel;
         }
         self.modules.destroy_block(host, event);
-        let pos = event.pos;
-        // Only those its security lets in may break an owned block (`BlockMekanism.getDestroyProgress`).
-        if !securities::allowed(host, pos) {
-            return Flow::Cancel;
-        }
         self.hums.lock().unwrap().remove(&(host.dimension().to_owned(), pos));
         cardboards::broken(host, pos);
-        // Private storage cannot be broken by anyone else; a bin remembers its contents.
+        // A bin remembers its contents.
         match kind(&host.block(pos)) {
-            Some(Kind::Storage(_)) if !storages::allowed(host, pos) => return Flow::Cancel,
             Some(Kind::Bin(t)) => bins::broken(host, pos, t),
             Some(Kind::Teleporter) => teleporters::forget(host, pos),
             Some(Kind::Entangloporter) => entangloporter::broken(host, pos),
@@ -1528,6 +1549,7 @@ impl Hooks for MekanismMod {
         r.menu_part(assemblicator::MENU, assemblicators::Menu);
         r.menu_part(module::STATION, modules::Menu);
         worn::register(r);
+        suit::register(r);
         balloon::register(r);
 
         stabilizers::register(r);
@@ -1631,6 +1653,7 @@ impl Hooks for MekanismMod {
         let HostSide::Server(host) = host else { return };
         teleporters::player_tick(host, event.player);
         NATIVE.worn.player_tick(host, event.player);
+        NATIVE.suit.player_tick(host, event.player);
         radiations::player_tick(host, event.player);
     }
 
@@ -1830,8 +1853,14 @@ impl Hooks for MekanismMod {
         NATIVE.worn.living_breathe(event);
     }
 
+    /// The local player's jump, for the Hydraulic Propulsion Unit (W6, `suit.rs`).
+    fn living_jump(&self, _context: &dyn LoopContext, event: &mut mod_api::LivingJumpEvent<'_>) {
+        NATIVE.suit.living_jump(event.entity);
+    }
+
     fn client_tick_post(&self, host: &mut dyn ClientHost, event: &mut ClientTickPostEvent) {
         NATIVE.worn.client_tick_post(host, event);
+        NATIVE.suit.client_tick(host);
         robits::client_tick(host);
         balloon::client_tick(host);
     }
