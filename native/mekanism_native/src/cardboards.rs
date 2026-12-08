@@ -164,10 +164,12 @@ pub(super) fn broken(host: &mut dyn ServerHost, pos: [i32; 3]) {
     if host.block(pos) != BLOCK {
         return;
     }
-    if let Some(data) = host.mod_block_entity(pos).and_then(|e| box_data(&e.nbt)) {
-        let place = (host.dimension().to_owned(), pos);
-        broken_map(|m| m.insert(place, data));
-    }
+    let place = (host.dimension().to_owned(), pos);
+    match host.mod_block_entity(pos).and_then(|e| box_data(&e.nbt)) {
+        Some(data) => broken_map(|m| m.insert(place, data)),
+        // An empty box: no older entry (a break without a drop) may fill its drop.
+        None => broken_map(|m| m.remove(&place)),
+    };
 }
 
 /// The box's drop keeps what it held (`copy_components` of `mekanism:block_data`).

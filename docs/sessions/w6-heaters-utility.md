@@ -31,8 +31,8 @@ Upstream: Mekanism 26.3, parity snapshot `upstream/mek-ae01d09`.
 - Default usage 100 FE/t: `TileEntityResistiveHeater.BASE_USAGE`. Buffer 4 x usage: `ResistiveHeaterEnergyContainer.updateEnergyUsage`, `AttributeEnergy.STORAGE_MULTIPLIER`. Horizon's buffer has one size per block type, so the buffer is declared at 4 x 9,999,999 FE and the usage limits what is stored (`heater::capacity`).
 - Usage limit 7 digits (`GuiResistiveHeater.setMaxLength(7)`), never negative.
 - Heat = FE used x 0.6: `general.resistiveHeaterEfficiency` (`GeneralConfig`).
-- Sound `tile.machine.resistive_heater` (clip 2.01 s, replayed every 40 ticks while heating); loudness here sqrt(used / 100,000), own choice.
-- Strength 3.5 / 16, pickaxe: `MekanismBlockTypes.RESISTIVE_HEATER` (machine defaults).
+- Sound `tile.machine.resistive_heater` (clip 2.01 s, replayed every 40 ticks while heating); loudness sqrt(used / 100,000): `TileEntityResistiveHeater.getVolume` (`soundScale = clientEnergyUsed / 100_000`).
+- Strength 3.5 / 16, pickaxe: `BlockTile` (`strength(3.5F, 16).requiresCorrectToolForDrops()`), both heaters and the stabilizer.
 
 ### Fuelwood Heater
 - Same heat capacitor (100 / 5 / 10): `TileEntityFuelwoodHeater`.
@@ -49,7 +49,7 @@ Upstream: Mekanism 26.3, parity snapshot `upstream/mek-ae01d09`.
 - Active while `neighbor_signal > 0`: `TileEntityIndustrialAlarm.onPowerChange`.
 - Facing = clicked face (`AttributeStateFacing(FACING, SELECTED_FACE)`), six-way, default up; shapes from `BlockShapes.INDUSTRIAL_ALARM`.
 - Sound `tile.machine.industrial_alarm` (attenuation 128, upstream `sounds.json`), replayed every 28 ticks (clip 1.42 s).
-- Strength 2.0 / 2.4, no tool requirement: `MekanismBlockTypes.INDUSTRIAL_ALARM`.
+- Strength 2.0 / 2.4, no tool requirement: `BlockIndustrialAlarm` (`strength(2, 2.4F)`).
 
 ### Dimensional Stabilizer
 - 5 x 5 grid (`MAX_LOAD_RADIUS` 2), centre always on: `TileEntityDimensionalStabilizer`.
@@ -60,11 +60,11 @@ Upstream: Mekanism 26.3, parity snapshot `upstream/mek-ae01d09`.
 - Chunk tickets: Horizon ticket controller `mekanism:chunk_loader` (upstream's controller id), owner `TicketOwner::Block(pos)`, natural spawning on (`forceNaturalSpawning`). Tickets are diffed against `mod_forced_chunks` and released one server tick after the block is removed.
 
 ### Cardboard Box
-- Refuses: `mekanism:cardboard_blacklist` (includes `#c:relocation_not_supported`, trial spawner, vault, the box itself), air, destroy speed -1, radioactive contents, this mod's position-bound blocks (multiblock parts, bounding blocks, multiblock generators, Digital Miner, Seismic Vibrator, Security Desk, QIO blocks, Teleporter, Entangloporter), namespaces in `cardboardModBlacklist` (empty by default). Source: `ItemBlockCardboardBox.onItemUseFirst`.
+- Refuses: `mekanism:cardboard_blacklist` (includes `#c:relocation_not_supported`, shipped in `content/mekanism/data/c/tags/block/`, trial spawner, vault, the box itself), air, destroy speed -1, radioactive contents, this mod's position-bound blocks (multiblock parts, bounding blocks, multiblock generators, Digital Miner, Seismic Vibrator, Security Desk, QIO blocks, Teleporter, Entangloporter), namespaces in `cardboardModBlacklist` (empty by default). Source: `ItemBlockCardboardBox.onItemUseFirst`.
 - Boxing: empty box in hand, not sneaking. Saves the block state string and the whole block entity data (`saveWithoutMetadata`, every `mekanism_*` key and `Items`) under `mekanism_block_data` = `{state, nbt}`. Order: read, remove block entity (nothing spills), set `cardboard_box[storage=true]`, write data, take one box (not in creative).
 - Unboxing: sneak with an empty hand (`BlockCardboardBox.useWithoutItem`): sets the state, `replace_data`, drops an empty box.
 - Breaking a filled box drops it with the data in custom data; placing it makes a filled box again; tooltip "Block: <id>".
-- Strength 0.5 / 0.6, no tool: `MekanismBlockTypes.CARDBOARD_BOX`.
+- Strength 0.5 / 0.6, no tool: `BlockCardboardBox` (`strength(0.5F, 0.6F)`).
 
 ## Gaps
 - Heaters: no redstone control, no muffling upgrade, four usage buttons (-1000, -100, +100, +1000) instead of the text field, no usage/heat kept in the dropped item, no particles, no computer methods. The Fuelwood fuel slot accepts any item (non-fuel just does not burn).
