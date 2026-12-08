@@ -4,7 +4,14 @@ All notable changes, grouped by milestone from [TODO.md](TODO.md). Source: Git h
 
 Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon `8a268c6` (2026-12-07; until 0.3.0 Nightly 2026-11-08 `fdc87ae`).
 
-## [Unreleased] (as of 2026-12-07)
+## [Unreleased] (as of 2026-12-08)
+
+### Wave 4: Mekanism fluids as world fluids (M06, M12)
+Built, compiles at `8a268c6`, not tested in game; details, gaps and in-game checklist in `docs/sessions/w4-mod-fluids.md`.
+- Mekanism's 18 fluids and Mekanism Generators' 4 (`bioethanol`, `deuterium`, `fusion_fuel`, `tritium` in `mekanismgenerators`) are Horizon world fluids: content files `data/<ns>/horizon/fluid/<id>.json` written by `scripts/gen_chemicals.py` give each a source and flowing form, a fluid block and a bucket `<id>_bucket`, with upstream's sprites (`mek_liquid/`), tints, blockstates, bucket models, names and the `c:` fluid and bucket tags. Ids are the tank ids used so far, so saved tanks keep their contents; chemicals stay tank-only.
+- Fluid Tank: every world fluid's bucket fills it, and an empty bucket takes 1,000 mB of any fluid that has a bucket. Electric Pump pumps world fluid sources (used up), Fluidic Plenisher places them.
+- Recipes: Rotary Condensentrator deuterium, tritium and D-T fuel; Electrolytic Separator heavy water to deuterium and oxygen at twice the energy (`energy_multiplier`, now read).
+- Scripts: the importer resolves `#c:` fluid tags through upstream's tag files and Generators' chemical tags, and keeps world fluids in fluid tags; `parity.py` and `validate_content.py` know world fluid files.
 
 ### Horizon pin 8a268c6 (M00)
 Ported, compiles at `8a268c6`, not tested in game (needs the new Nightly in the launcher); details, API mapping, risks and in-game checklist in `docs/sessions/w3-pin-move.md`.

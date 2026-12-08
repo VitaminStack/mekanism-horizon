@@ -18,7 +18,7 @@ Both are tank IDs, with tables in `native/mekanism_native/src/chemicals_table.rs
 
 | Kind | Tank ID | Example |
 |---|---|---|
-| Fluid | `mekanism:<id>` (+ `minecraft:water`/`lava`) | `mekanism:brine` |
+| Fluid | `mekanism:<id>`, `mekanismgenerators:<id>` (+ `minecraft:water`/`lava`) | `mekanism:brine` |
 | Chemical | `mekanism:chemical/<id>` | `mekanism:chemical/hydrogen` |
 
 - Liquid hydrogen (fluid) and hydrogen (chemical) never collide this way.
@@ -30,7 +30,11 @@ Both are tank IDs, with tables in `native/mekanism_native/src/chemicals_table.rs
 
 ## Limits (Horizon)
 
-- No world fluid blocks and no buckets for Mekanism fluids. Only water/lava buckets work on fluid tanks.
+- Since Wave 4 the fluids (18 of Mekanism, 4 of Generators) are Horizon world fluids with block and bucket, declared by
+  content files `data/<ns>/horizon/fluid/<id>.json` (`scripts/gen_chemicals.py`) under their tank ids; the native mod
+  declares only the chemicals as tank-only fluids (a second declaration of one id is refused). Buckets work on fluid
+  tanks; machines take none (no item slots). Light level, density and viscosity are not expressible. Details:
+  [sessions/w4-mod-fluids.md](sessions/w4-mod-fluids.md).
 - Amounts are `i32` millibuckets. Creative tanks (Long.MAX_VALUE) hold `i32::MAX`.
 - Pipe/tube networks (`native_move_fluids` only knows neighbor blocks) stay open, see group 2.
 
@@ -74,10 +78,10 @@ synchronously (same mutex: otherwise deadlock).
 
 ## Electric Pump and Fluidic Plenisher
 
-Logic in `pump.rs` (Horizon-free, tests in `logic/energy`), host side in `pumps.rs`. Both have a 10,000 mB tank as a Horizon block entity tank (`minecraft:water` / `minecraft:lava`), 2 FE/t, 8 FE storage.
+Logic in `pump.rs` (Horizon-free, tests in `logic/energy`), host side in `pumps.rs`. Both have a 10,000 mB tank as a Horizon block entity tank (`minecraft:water`, `minecraft:lava` or a Mekanism world fluid), 2 FE/t, 8 FE storage.
 
-- **Pump:** one source every 19 ticks (1,000 mB), first below the pump, then the neighbors of already pumped blocks within radius 80 (recursive, like `TileEntityElectricPump`). The tank outputs up to 256 mB/t upward (`fluid_insert`). Water with game rule `water_source_conversion` and lava with `lava_source_conversion` do not disappear (Mekanism's `pumpInfiniteFluidSources` is off).
-- **Plenisher:** takes water/lava only from above. One block every 20 ticks: first the breadth-first search over air and flowing fluid below (never upward, at most 4,000 blocks), then it places one bucket per pass. The path is stored in the block entity NBT (`mekanism_plenisher_*`).
+- **Pump:** one source every 19 ticks (1,000 mB), first below the pump, then the neighbors of already pumped blocks within radius 80 (recursive, like `TileEntityElectricPump`). The tank outputs up to 256 mB/t upward (`fluid_insert`). Water with game rule `water_source_conversion` and lava with `lava_source_conversion` do not disappear (Mekanism's `pumpInfiniteFluidSources` is off); a Mekanism world fluid always disappears (it makes no new sources).
+- **Plenisher:** takes water, lava or a Mekanism world fluid only from above. One block every 20 ticks: first the breadth-first search over air and flowing fluid below (never upward, at most 4,000 blocks), then it places one bucket per pass. The path is stored in the block entity NBT (`mekanism_plenisher_*`).
 - World access: `Host::block`, `block_property` (`level` 0 = source), `set_block` (flags 3), `Level::is_loaded` and `Level::game_rule`. Unloaded chunks are never read or written.
 ## Ore processing (Dissolution Chamber, Chemical Washer, Chemical Crystallizer)
 

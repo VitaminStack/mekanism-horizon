@@ -12,7 +12,7 @@ As of 30.11.2026 (after the wave 1 acceptance of 18.11.2026), version 0.2.0 (con
 - **Multiplayer, mod interop (AE2 and others), performance** with many machines, and shader compatibility are not systematically tested.
 - **Transport without networks.** Universal Cables, pipes, tubes, conductors and Logistical Transporters exist, but each block has its own buffer and evens out with its neighbors per tick; there is no shared network (details below). The Logistical Sorter is missing.
 - **Mekanism energy only.** Cables and machines reach only Mekanism blocks: Horizon gives mods no energy access to foreign blocks.
-- **Missing mod fluid buckets.** Horizon has no buckets and no world blocks for mod fluids (22 bucket items and 22 fluid blocks of Mekanism and Generators are missing). Only tanks store them.
+- **Mod fluids (built, not tested in game).** The 22 Mekanism and Generators fluids are world fluids with block and bucket since Wave 4 (`docs/sessions/w4-mod-fluids.md`). Missing: light level, density, temperature and viscosity (Horizon's world fluid has no such fields), a drinkable Nutritional Paste Bucket, buckets on machines (no fluid item slots) and on the Dynamic Tank. Tank contents of mod fluids are drawn as water in the fluid's colour.
 - **Native tests do not run with `cargo test`.** The crate `native/mekanism_native` depends on Horizon's mod API SDK and is built only by the launcher (a local type check needs the SDK source, see the session doc). CI only checks content validation and `logic/energy`.
 - **Line-ending warnings** (`LF will be replaced by CRLF`) on `git add` under Windows are harmless.
 - **Inconsistent upstream reference.** TODO and `docs/CHEMISTRY.md` name Mekanism commit `31bb4906`. `docs/TESTLOG.md` names `330b7b4d`. `docs/PARITY.md` was regenerated on 30.11.2026 against `ae01d09` (branch `26.3`; compared with the previous parity base `d476f78` only lang keys changed). Unify them at the next upstream comparison.
@@ -52,8 +52,8 @@ These apply to all of the following: Metallurgic Infuser, Enrichment Chamber, Cr
 
 - Fluid display is wrong with a **shader pack** (Bliss). The cause is in Horizon's shader path for `draw_fluid_box`. It is correct without shaders.
 - Production of many fluids/chemicals is still missing (Dissolution Chamber, Washer, Crystallizer, Neutron Activator and others).
-- **Electric Pump:** pumps only water and lava (no heavy water through the filter upgrade, no upgrades at all), no fluid container slots, no redstone control, no reset by sneak-right-click (it resets itself when no source is found any more). Water in waterlogged blocks (kelp, seagrass) is not pumped. Tank output goes only upward, like Mekanism.
-- **Fluidic Plenisher:** accepts only water and lava (Horizon has no world blocks for Mekanism fluids). Replaceable blocks are a fixed list (grass, fern, bush, vines, fire, glow lichen), because Horizon does not expose `canBeReplaced`. No upgrades, no redstone, water in the Nether does not evaporate.
+- **Electric Pump:** pumps water, lava and Mekanism's world fluids (no heavy water through the filter upgrade, no upgrades at all), no fluid container slots, no redstone control, no reset by sneak-right-click (it resets itself when no source is found any more). Water in waterlogged blocks (kelp, seagrass) is not pumped. Tank output goes only upward, like Mekanism.
+- **Fluidic Plenisher:** accepts water, lava and Mekanism's world fluids. Replaceable blocks are a fixed list (grass, fern, bush, vines, fire, glow lichen), because Horizon does not expose `canBeReplaced`. No upgrades, no redstone, water in the Nether does not evaporate.
 - **Gas-Burning Generator:** tank reachable from all sides, no item slots, see [GENERATORS.md](GENERATORS.md).
 - Full tanks, throughput limits and world-restart tests are not complete.
 
@@ -100,7 +100,7 @@ Missing blocks and items per mod: [PARITY.md](PARITY.md). In short (Mekanism Cor
 - **Multiblocks:** Thermal Evaporation Plant (only validator rules), Thermoelectric Boiler (casing, valve, Superheating Element, Pressure Disperser), SPS (casing, port, Supercharged Coil). Industrial Turbine and Fission/Fusion Reactor (Generators) are registered, but have no forming and no logic.
 - **Machines:** Antiprotonic Nucleosynthesizer, Laser, Laser Amplifier, Laser Tractor Beam, Logistical Sorter, Industrial Alarm, Resistive Heater, Fuelwood Heater, Dimensional Stabilizer, Cardboard Box, Robit.
 - **Items:** Configuration Card, Network Reader, Polonium/Plutonium/Antimatter pellets, Yellow Cake Uranium, Reprocessed Fissile Fragment, Dirty Netherite Scrap.
-- **Horizon limit:** Formulaic Assemblicator behavior (no vanilla crafting recipes), Chargepad, mod fluid buckets/blocks. Entities (Additions balloons, baby mobs, walkie-talkie; Robit) are mostly not a Horizon limit since the check of 07.12.2026, only not built ([HORIZON_REQUESTS.md](HORIZON_REQUESTS.md), request 5).
+- **Horizon limit:** Formulaic Assemblicator behavior (no vanilla crafting recipes), Chargepad. Entities (Additions balloons, baby mobs, walkie-talkie; Robit) are mostly not a Horizon limit since the check of 07.12.2026, only not built ([HORIZON_REQUESTS.md](HORIZON_REQUESTS.md), request 5).
 
 Current status: [TODO.md](../TODO.md).
 
