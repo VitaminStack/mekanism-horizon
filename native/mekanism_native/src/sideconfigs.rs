@@ -276,6 +276,20 @@ pub fn eject_dirs(m: &Machine, nbt: &Compound, tank: usize, facing: usize) -> Ve
 
 static ITEM_DELAY: LazyLock<Mutex<HashMap<(String, [i32; 3]), u8>>> = LazyLock::new(Default::default);
 
+/// `block_changed`: a block other than the one before stands at `pos` (removed, replaced), so its
+/// item eject countdown goes. Every dimension's entry at `pos` goes: one that was not replaced only
+/// ejects up to half a second early.
+pub fn block_changed(pos: [i32; 3], replaced: bool) {
+    if replaced {
+        ITEM_DELAY.lock().unwrap().retain(|(_, at), _| *at != pos);
+    }
+}
+
+/// `level_unload`: the countdowns of `dimension` go with it.
+pub fn level_unloaded(dimension: &str) {
+    ITEM_DELAY.lock().unwrap().retain(|(d, _), _| d != dimension);
+}
+
 /// Push the machine's output slots into the neighbours on its item output sides, every ten ticks,
 /// while its item config ejects (`TileComponentEjector.outputItems`). Machines never ejected items
 /// before, so a machine without a saved item config does not.
@@ -331,7 +345,10 @@ fn held_configurator(host: &mut dyn ServerHost) -> Option<ItemStack> {
 pub fn use_on(host: &mut dyn ServerHost, pos: [i32; 3], face: [i32; 3]) -> bool {
     let Some(stack) = held_configurator(host) else { return false };
     if let Some(player) = host.acting_player() {
-        CLICKED.lock().unwrap().insert(player.uuid, Instant::now());
+        let mut clicked = CLICKED.lock().unwrap();
+        // Clicks no in-air use followed go once they are too old to matter.
+        clicked.retain(|_, t| t.elapsed() < CLICK_SPAN);
+        clicked.insert(player.uuid, Instant::now());
     }
     let Some(dir) = cube::OFFSETS.iter().position(|o| *o == face) else { return false };
     let sneaking = host.sneaking();
@@ -408,20 +425,33 @@ fn empty(host: &mut dyn ServerHost, pos: [i32; 3], dir: usize) -> bool {
     if !matches!(crate::kind(&host.block(pos)), Some(Kind::Machine(_) | Kind::Factory(_))) {
         return false;
     }
+    // The level first: without one nothing can drop, so nothing is taken.
+    let dimension = host.dimension().to_owned();
+    let Some(level) = host.level(&dimension) else { return false };
     let mut taken = Vec::new();
     host.change_mod_block_entity(pos, &mut |e| {
-        for slot in e.items.iter_mut() {
-            if let Some(stack) = slot.take().filter(|s| s.count() > 0) {
-                taken.push(stack);
+        for (slot, item) in e.items.iter_mut().enumerate() {
+            if let Some(stack) = item.take_if(|s| s.count() > 0) {
+                taken.push((slot, stack));
             }
         }
     });
-    let dimension = host.dimension().to_owned();
-    let Some(level) = host.level(&dimension) else { return true };
     let o = cube::OFFSETS[dir];
     let at = |i: usize| pos[i] as f64 + 0.5 + o[i] as f64 * 0.7;
-    for stack in taken {
-        let _ = level.spawn_item(host, at(0), at(1), at(2), stack, 10);
+    // A stack that did not spawn goes back into its slot.
+    let kept: Vec<_> = taken
+        .into_iter()
+        .filter(|(_, stack)| !matches!(level.spawn_item(host, at(0), at(1), at(2), stack.clone(), 10), Ok(Some(_))))
+        .collect();
+    if !kept.is_empty() {
+        host.change_mod_block_entity(pos, &mut |e| {
+            // Each slot was emptied by this same call, so nothing has filled it since.
+            for (slot, stack) in &kept {
+                if let Some(item) = e.items.get_mut(*slot) {
+                    *item = Some(stack.clone());
+                }
+            }
+        });
     }
     true
 }
