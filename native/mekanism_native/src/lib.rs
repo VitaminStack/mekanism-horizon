@@ -85,6 +85,8 @@ mod pumps;
 mod radiation;
 mod radiations;
 mod readers;
+mod sorter;
+mod sorters;
 mod miner;
 mod miners;
 mod oredict;
@@ -752,6 +754,7 @@ impl BlockPart for MekBlock {
             Kind::Cube { .. } => event.context.pitch,
             // QIO parts but the Drive Array face any of the six ways (`FacePlacementType.SELECTED_FACE`).
             Kind::Special(special::Block::Qio(p)) if p != qios::Part::DriveArray => event.context.pitch,
+            Kind::Special(special::Block::Sorter) => event.context.pitch,
             Kind::Machine(_) | Kind::Factory(_) | Kind::Generator(_) | Kind::Pump { .. } | Kind::Special(_) => 0.0,
             Kind::Tank(t) if t.family == tank::Family::Chemical => 0.0,
             Kind::Bin(_) => 0.0,
