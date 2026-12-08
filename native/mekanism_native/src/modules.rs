@@ -695,7 +695,7 @@ impl State {
                 if cost > energy {
                     continue;
                 }
-                if host.destroy_block(p, Some(&held), false).is_some() {
+                if crate::securities::allowed(host, p) && host.destroy_block(p, Some(&held), false).is_some() {
                     energy -= cost;
                 }
             }
@@ -712,7 +712,8 @@ impl State {
                     if cost > energy {
                         continue;
                     }
-                    if host.destroy_block(p, Some(&held), false).is_some() {
+                    // Each block of the vein is checked against its owner's security too.
+                    if crate::securities::allowed(host, p) && host.destroy_block(p, Some(&held), false).is_some() {
                         energy -= cost;
                     }
                 }
@@ -742,10 +743,17 @@ impl State {
             return;
         }
         let eid = event.entity as u32;
-        let pieces: Vec<Piece> = match self.suits.lock().unwrap().get(&eid) {
+        let mut pieces: Vec<Piece> = match self.suits.lock().unwrap().get(&eid) {
             Some(worn) => worn.iter().filter(|p| p.at.elapsed() < SNAP_LIFE).copied().collect(),
             None => return,
         };
+        // Hits since the pieces' last tick already took their share: the snapshot energy less it.
+        {
+            let owed = self.owed.lock().unwrap();
+            for p in &mut pieces {
+                p.energy = (p.energy - owed.get(&(eid, piece_index(p.container))).copied().unwrap_or(0)).max(0);
+            }
+        }
         let amount = event.container.new_damage();
         if amount <= 0.0 {
             return;
@@ -776,8 +784,9 @@ impl State {
         let mut owed = self.owed.lock().unwrap();
         for (p, cost) in pieces.iter().zip(used) {
             if cost > 0 {
-                // Overwritten, not added: the hook may run more than once for one hit.
-                owed.insert((eid, piece_index(p.container)), cost);
+                // Added up: several hits before the piece's next tick each pay (the hook runs once
+                // per hit, server side).
+                *owed.entry((eid, piece_index(p.container))).or_default() += cost;
             }
         }
         if absorbed > 0.0 {
@@ -790,7 +799,9 @@ impl State {
         let Some(player) = host.acting_player() else { return };
         let eid = player.entity_id;
         if event.selected && container_of(event.stack) == Some(Container::Tool) {
-            if let Some(cost) = self.hits.lock().unwrap().remove(&eid) {
+            // Taken out first: the lock is not held across the host call.
+            let cost = self.hits.lock().unwrap().remove(&eid);
+            if let Some(cost) = cost {
                 items::rewrite_slot(host, player.uuid, event.slot, move |s| edit(s, |_, e| *e -= cost));
             }
             return;

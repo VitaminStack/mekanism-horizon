@@ -1075,6 +1075,9 @@ struct MekItem;
 #[mod_api::horizon_part]
 impl ItemPart for MekItem {
     fn tooltip(&self, host: &dyn ClientHost, event: &mut TooltipEvent<'_>) {
+        // Non-empty only for the Meka-Tool, the MekaSuit pieces and module items. `NATIVE.tooltip`
+        // has no arm for any of them (no gear, tank, bin or cube line), and `modules::tooltip`
+        // already writes their stored energy and tanks, so returning here loses no line.
         let modules = modules::tooltip(event.stack);
         if !modules.is_empty() {
             event.lines.extend(modules);
@@ -1241,15 +1244,17 @@ impl MekanismNative {
 
     /// Remember what a cube or tank holds before a player breaks it, for its drop.
     fn break_block(&self, host: &mut dyn ServerHost, event: &mut BreakBlockEvent<'_>) -> Flow {
+        let pos = event.pos;
+        // Only those its security lets in may break an owned block (`BlockMekanism.getDestroyProgress`).
+        // Checked first: the Disassembler's and the Meka-Tool's area breaks below must not run for a
+        // block the player may not break.
+        if !securities::allowed(host, pos) {
+            return Flow::Cancel;
+        }
         if matches!(self.gear.destroy_block(host, event), Flow::Cancel) {
             return Flow::Cancel;
         }
         self.modules.destroy_block(host, event);
-        let pos = event.pos;
-        // Only those its security lets in may break an owned block (`BlockMekanism.getDestroyProgress`).
-        if !securities::allowed(host, pos) {
-            return Flow::Cancel;
-        }
         self.hums.lock().unwrap().remove(&(host.dimension().to_owned(), pos));
         cardboards::broken(host, pos);
         // Private storage cannot be broken by anyone else; a bin remembers its contents.

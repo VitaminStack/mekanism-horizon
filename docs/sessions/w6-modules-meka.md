@@ -130,6 +130,20 @@ on `mekanism:suit_use`, the server pays for sprinting itself.
 The Meka-Tool now reads block hardness (`HostBlockStates::destroy_speed`): blocks of hardness 0 cost half the destroy
 energy, as upstream; HORIZON_REQUESTS §8 is answered.
 
+### Review fixes
+
+- **Security:** `break_block` (`lib.rs`) checks `securities::allowed` before the Atomic Disassembler's and the
+  Meka-Tool's area breaks run; the Meka-Tool's vein and blasting loops (`modules::destroy_block`) check it again for
+  every extra block, so a locked block is never broken by a neighbour's vein or plane.
+- **Damage absorption:** `living_incoming_damage` runs once per hit on the server. The energy owed by a piece now
+  adds up per tick, and each hit first takes off what earlier hits of the same tick already owe, so two hits in one
+  tick are both paid and never spend the same FE twice. The pending hit cost is taken out of its mutex before the slot
+  is rewritten, so the lock is never held across a host call.
+- **Energy Unit removed:** the stored energy is cut to the new capacity, as upstream
+  (`ModuleEnergyUnit.onRemoved` calls `ContainerType.ENERGY.clampContents`).
+- **Tooltip:** `modules::tooltip` returns early for the Meka-Tool, the MekaSuit and module items; `NATIVE.tooltip` has
+  no line for any of them, so no energy or gear line is lost.
+
 ## 4. Gaps
 
 Refused at the station (the module item's tooltip gives the reason, `module::unavailable`):
