@@ -6,6 +6,14 @@ Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon `8a268c6` (2026-12-07; unti
 
 ## [Unreleased] (as of 2026-12-08)
 
+### Wave 6: heaters and utility blocks (M06, M08)
+Built, compiles (local check at `8a268c6`), not tested in game; values, gaps and in-game checklist in `docs/sessions/w6-heaters-utility.md`.
+- Resistive Heater (`heater.rs`, `heaters.rs`): turns 100 FE/t (adjustable up to 9,999,999) into heat at 0.6 efficiency; Fuelwood Heater burns furnace fuel at 400 heat per tick. Both keep `mekanism_heat` and give heat to Thermodynamic Conductors, the Heat Generator and a formed Thermoelectric Boiler.
+- Industrial Alarm (`alarms.rs`): faces the clicked face, active with a redstone signal, loops its sound.
+- Dimensional Stabilizer (`stabilizer.rs`, `stabilizers.rs`): 5x5 chunk grid GUI, 15 FE/t per chunk, holds chunks with Horizon chunk tickets (controller `mekanism:chunk_loader`).
+- Cardboard Box (`cardboard.rs`, `cardboards.rs`): picks up a block with its block entity data and puts it back; upstream blacklist plus position-bound Mekanism blocks refused.
+- Sounds `tile.machine.resistive_heater` and `tile.machine.industrial_alarm` imported.
+
 ### Wave 5: Fusion Reactor and lasers (M10, M12)
 Built, compiles (local check at `8a268c6`), not tested in game; values, structure, gaps and in-game checklist in `docs/sessions/w5-fusion-lasers.md`.
 - Fusion Reactor (`fusion.rs`, `fusions.rs`): fixed 5x5x5 structure (frame grid, controller top middle, glass/ports/logic adapter/Laser Focus Matrix on casing places) formed through the multiblock framework; plasma and casing temperature model, D-T fuel injection from deuterium and tritium, Hohlraum ignition from the controller's slot, laser heating, passive energy and water-cooled steam; ports (input/output by screen button), logic adapter modes with redstone out, screens with injection rate buttons; state kept in the controller's NBT.

@@ -8,13 +8,13 @@ Unofficial port of [Mekanism](https://github.com/mekanism/Mekanism) for [Minecra
 
 <!-- progress:start -->
 ```text
-Total                       ███████████░░░░░░░░░  54%  (90/167)
+Total                       ███████████░░░░░░░░░  53%  (90/169)
 
 Project base                ██████████████████░░  91%  (10/11)
 Energy Cube                 ████████████████████ 100%  (10/10)
 Resources & energy          █████████████░░░░░░░  65%  (15/23)
-Machines & chemistry        ██████████████░░░░░░  70%  (19/27)
-Automation & logistics      ████░░░░░░░░░░░░░░░░  20%  (4/20)
+Machines & chemistry        ██████████████░░░░░░  68%  (19/28)
+Automation & logistics      ████░░░░░░░░░░░░░░░░  19%  (4/21)
 Multiblocks & reactors      ████░░░░░░░░░░░░░░░░  19%  (3/16)
 Tools & Additions           ██████████░░░░░░░░░░  52%  (16/31)
 Tests & releases            ███░░░░░░░░░░░░░░░░░  16%  (3/19)

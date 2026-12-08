@@ -275,3 +275,13 @@ pub mod sideconfig;
 /// Mekanism Tools' spawn equipment rolls (M12, `MobEquipmentHelper`).
 #[path = "../../../native/mekanism_native/src/mob_gear.rs"]
 pub mod mob_gear;
+
+/// Resistive and Fuelwood Heater rules and values (Wave 6).
+#[path = "../../../native/mekanism_native/src/heater.rs"]
+pub mod heater;
+/// Dimensional Stabilizer grid, usage and tickets diff (Wave 6).
+#[path = "../../../native/mekanism_native/src/stabilizer.rs"]
+pub mod stabilizer;
+/// Cardboard Box refusals (Wave 6).
+#[path = "../../../native/mekanism_native/src/cardboard.rs"]
+pub mod cardboard;

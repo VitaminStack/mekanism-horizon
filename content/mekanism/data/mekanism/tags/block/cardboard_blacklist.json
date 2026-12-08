@@ -3,6 +3,7 @@
   "values": [
     "#c:relocation_not_supported",
     "minecraft:trial_spawner",
-    "minecraft:vault"
+    "minecraft:vault",
+    "mekanism:cardboard_box"
   ]
 }

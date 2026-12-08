@@ -103,10 +103,10 @@ Pressurized Reaction Chamber, Isotopic Centrifuge and Solar Neutron Activator ar
 
 Missing blocks and items per mod: [PARITY.md](PARITY.md). In short (Mekanism Core unless noted, as of 08.12.2026 after Wave 5):
 
-- **Machines and blocks:** Industrial Alarm, Resistive Heater, Fuelwood Heater, Dimensional Stabilizer, Cardboard Box, Modification Station.
+- **Machines and blocks:** Modification Station.
 - **Gear and items:** MekaSuit, Meka-Tool, modules and module base, Upgrade item (`mekanism:upgrade`), Robit, Dirty Netherite Scrap. The Portable QIO Dashboard window on an item is missing.
 - **Additions:** balloons and baby mob spawn eggs (entities not built, see [sessions/w5-entities-paxel.md](sessions/w5-entities-paxel.md)).
-- **Built, but not tested in game:** Thermal Evaporation Plant, Thermoelectric Boiler (heated coolant not ported), Industrial Turbine and Fission Reactor (Wave 4), Fusion Reactor, Lasers, SPS, pellets and antimatter, Logistical Sorter, Chargepad, Configuration Card, Network Reader (Wave 5). Notes: [TODO.md](../TODO.md) and `sessions/w4-*.md`, `sessions/w5-*.md`.
+- **Built, but not tested in game:** Thermal Evaporation Plant, Thermoelectric Boiler (heated coolant not ported), Industrial Turbine and Fission Reactor (Wave 4), Fusion Reactor, Lasers, SPS, pellets and antimatter, Logistical Sorter, Chargepad, Configuration Card, Network Reader (Wave 5), Resistive and Fuelwood Heater, Industrial Alarm, Dimensional Stabilizer, Cardboard Box (Wave 6, `sessions/w6-heaters-utility.md`). Notes: [TODO.md](../TODO.md) and `sessions/w4-*.md`, `sessions/w5-*.md`.
 - **Horizon limit:** entities (balloons, baby mobs, Robit) are mostly not a Horizon limit since the check of 07.12.2026, only not built ([HORIZON_REQUESTS.md](HORIZON_REQUESTS.md), request 5).
 
 Current status: [TODO.md](../TODO.md).

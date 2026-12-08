@@ -840,6 +840,48 @@ SPECIAL_IDS.append('chargepad')
 item('configuration_card', stack=1, rarity='uncommon')
 item('network_reader', stack=1, rarity='uncommon')
 # --- end Wave 5 logistics ---
+# --- Wave 6 heaters and utility blocks (native/.../heater.rs, heaters.rs, alarms.rs, stabilizer.rs, stabilizers.rs,
+# cardboard.rs, cardboards.rs). Resistive and Fuelwood Heater, Dimensional Stabilizer: BlockTile strength 3.5 / 16,
+# `active` while heating or loading; one menu slot (energy or fuel slot); data = heater.rs R_DATA_LEN 10 / F_DATA_LEN 7,
+# stabilizer.rs DATA_LEN 4. The stabilizer has no facing (`.without(AttributeStateFacing)`).
+ACTIVE_STATE = {'state_properties': {'active': {'type': 'boolean'}}, 'default_state': {'facing': 'north', 'active': 'false'}}
+for hid, hdata in (('resistive_heater', 10), ('fuelwood_heater', 7)):
+    block(hid, 'minecraft:barrel', 3.5, 16.0, extra=ACTIVE_STATE, occludes=hid == 'fuelwood_heater')
+    SPECIAL_IDS.append(hid)
+    put(f'data/{NS}/horizon/menu/{hid}.json', {'slots': 1, 'data_slots': hdata, 'results': []})
+block('dimensional_stabilizer', 'minecraft:barrel', 3.5, 16.0, extra=ACTIVE_STATE)
+SPECIAL_IDS.append('dimensional_stabilizer')
+put(f'data/{NS}/horizon/menu/dimensional_stabilizer.json', {'slots': 1, 'data_slots': 4, 'results': []})
+
+ALL_FACINGS = ['down', 'up', 'north', 'south', 'west', 'east']
+
+
+def alarm_boxes(facing):
+    """`BlockShapes.INDUSTRIAL_ALARM` (base and lamp, `rotateAllInitialDown`): the base against the block it hangs on."""
+    up = [(5, 0, 5, 11, 1, 11), (6, 1, 6, 10, 5, 10)]  # standing on the floor (facing up)
+    out = []
+    for x0, h0, z0, x1, h1, z1 in up:
+        lo, hi = {'up': (h0, h1), 'south': (h0, h1), 'east': (h0, h1)}.get(facing, (16 - h1, 16 - h0))
+        box = {'up': (x0, lo, z0, x1, hi, z1), 'down': (x0, lo, z0, x1, hi, z1),
+               'north': (x0, z0, lo, x1, z1, hi), 'south': (x0, z0, lo, x1, z1, hi),
+               'west': (lo, z0, x0, hi, z1, x1), 'east': (lo, z0, x0, hi, z1, x1)}[facing]
+        out.append([v / 16 for v in box])
+    return out
+
+
+# Industrial Alarm (`BlockIndustrialAlarm`): strength 2 / 2.4, no tool needed, faces the clicked face (six ways),
+# `active` while powered; no menu.
+ALARM_SHAPES = {'properties': ['facing'], 'values': {f: alarm_boxes(f) for f in ALL_FACINGS}}
+block('industrial_alarm', 'minecraft:iron_block', 2.0, 2.4, requires_tool=False, sounds=STONE, occludes=False, extra={
+    'state_properties': {'facing': {'type': 'enum', 'values': ALL_FACINGS}, 'active': {'type': 'boolean'}},
+    'default_state': {'facing': 'up', 'active': 'false'}, 'shapes': ALARM_SHAPES, 'collision_shapes': ALARM_SHAPES})
+SPECIAL_IDS.append('industrial_alarm')
+# Cardboard Box (`BlockCardboardBox`, `ItemBlockCardboardBox`): strength 0.5 / 0.6, no tool (stacks to 64 here, upstream 16:
+# a content block's item takes no stack size), `storage`
+# while it holds a block. No menu; the boxed block lives in its block entity (cardboards.rs).
+block('cardboard_box', 'minecraft:iron_block', 0.5, 0.6, requires_tool=False, sounds=STONE, extra={
+    'state_properties': {'storage': {'type': 'boolean'}}, 'default_state': {'storage': 'false'}})
+# --- end Wave 6 heaters and utility blocks ---
 
 # Base tag for hand-written blocks; import_upstream.py merges Mekanism's own tags into it.
 put('data/minecraft/tags/block/mineable/pickaxe.json',

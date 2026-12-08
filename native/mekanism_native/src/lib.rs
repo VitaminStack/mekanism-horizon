@@ -44,6 +44,7 @@
 //! a trait mod has no energy helper for other mods' blocks, so pushes reach
 //! only Mekanism blocks (docs/upstream/horizon-energy-host.md).
 
+mod alarms;
 mod assemblicator;
 mod assemblicators;
 mod bin;
@@ -51,6 +52,8 @@ mod boiler;
 mod boilers;
 mod bins;
 mod card;
+mod cardboard;
+mod cardboards;
 mod cards;
 mod chargepad;
 mod chargepads;
@@ -72,6 +75,8 @@ mod frequency;
 mod gear;
 mod generator;
 mod generators;
+mod heater;
+mod heaters;
 mod induction;
 mod inductions;
 mod infuser;
@@ -103,6 +108,8 @@ mod seismic;
 mod seismics;
 mod special;
 mod sps;
+mod stabilizer;
+mod stabilizers;
 mod spss;
 mod storage;
 mod storages;
@@ -284,6 +291,10 @@ fn kind(block: &str) -> Option<Kind> {
 /// blocks, the M08 special blocks and the personal storage (`Machine`/`Generator` add it; bins drop it
 /// with `.without(AttributeSecurity)`). Bins, transmitters and multiblock shells have none here.
 fn secured(block: &str) -> bool {
+    if matches!(kind(block), Some(Kind::Special(special::Block::Alarm | special::Block::CardboardBox))) {
+        // No `Attributes.SECURITY` upstream (`MekanismBlockTypes.INDUSTRIAL_ALARM`, `BlockCardboardBox`).
+        return false;
+    }
     matches!(
         kind(block),
         Some(Kind::Machine(_) | Kind::Factory(_) | Kind::Generator(_) | Kind::Pump { .. } | Kind::Teleporter
@@ -776,6 +787,12 @@ impl BlockPart for MekBlock {
             // Lasers face any of the six ways (`AttributeStateFacing` with `BlockStateProperties.FACING`).
             Kind::Special(special::Block::Laser(_)) => event.context.pitch,
             Kind::Special(special::Block::Sorter) => event.context.pitch,
+            // The Industrial Alarm faces the clicked face (`FacePlacementType.SELECTED_FACE`).
+            Kind::Special(special::Block::Alarm) => {
+                return level.state_with_property(event.state, "facing", alarms::facing_name(event.context.face)).map(Some);
+            }
+            // The Dimensional Stabilizer and the Cardboard Box have no facing.
+            Kind::Special(special::Block::Stabilizer | special::Block::CardboardBox) => return None,
             Kind::Machine(_) | Kind::Factory(_) | Kind::Generator(_) | Kind::Pump { .. } | Kind::Special(_) => 0.0,
             Kind::Tank(t) if t.family == tank::Family::Chemical => 0.0,
             Kind::Bin(_) => 0.0,
@@ -1160,6 +1177,10 @@ impl MekanismNative {
                 return Flow::Cancel;
             }
         }
+        // The Cardboard Box takes a block or gives it back (`cardboards.rs`).
+        if cardboards::right_click(host, pos) {
+            return Flow::Cancel;
+        }
         match kind(&host.block(pos)) {
             // Bins have no screen: every click on one is the bin's.
             Some(Kind::Bin(t)) => {
@@ -1203,6 +1224,7 @@ impl MekanismNative {
             return Flow::Cancel;
         }
         self.hums.lock().unwrap().remove(&(host.dimension().to_owned(), pos));
+        cardboards::broken(host, pos);
         // Private storage cannot be broken by anyone else; a bin remembers its contents.
         match kind(&host.block(pos)) {
             Some(Kind::Storage(_)) if !storages::allowed(host, pos) => return Flow::Cancel,
@@ -1267,6 +1289,7 @@ impl MekanismNative {
         let dimension = event.context.dimension.to_string();
         let place = (dimension.clone(), pos);
         bins::fill_drops(host, &dimension, pos, event.drops);
+        cardboards::fill_drops(host, &dimension, pos, event.drops);
         if let Some(contents) = self.broken_tanks.lock().unwrap().remove(&place) {
             tanks::fill_drops(host, event.drops, contents);
         }
@@ -1304,6 +1327,9 @@ impl MekanismNative {
             securities::stamp(host, pos);
         }
         multiblocks::placed(host, pos, &item);
+        if cardboards::place(host, pos, stack) {
+            return;
+        }
         if special::place_block(host, &item, pos) {
             return;
         }
@@ -1365,6 +1391,10 @@ impl MekanismNative {
         }
         if item == card::ITEM {
             event.lines.extend(cards::tooltip(event.stack).map(|t| (t, 0xFF_AAAAAA)));
+            return;
+        }
+        if item == cardboard::BLOCK {
+            event.lines.extend(cardboards::tooltip(event.stack).map(|t| (Text::literal(t), 0xFF_AAAAAA)));
             return;
         }
         if let Some(t) = tank::tier_of(&item) {
@@ -1468,6 +1498,7 @@ impl Hooks for MekanismMod {
         }
         r.menu_part(assemblicator::MENU, assemblicators::Menu);
         worn::register(r);
+        stabilizers::register(r);
     }
 
     /// Buckets on a fluid tank fill or empty it instead of opening its screen. The old hook ran on
@@ -1545,6 +1576,7 @@ impl Hooks for MekanismMod {
     /// Transmitter networks are dropped with the world (`transmitters.rs`).
     fn server_stopping(&self, _host: &mut dyn ServerHost, _event: &mut mod_api::ServerStoppingEvent) {
         transmitters::server_stopping();
+        stabilizers::forget_all();
     }
 
     /// Transmitter networks next to a loaded chunk look for their acceptors again (`transmitters.rs`).
@@ -1575,6 +1607,7 @@ impl Hooks for MekanismMod {
             transmitters::server_tick();
             NATIVE.gear.server_tick(host);
             obsidian_tnt::server_tick();
+            stabilizers::server_tick(host);
         }
     }
 
@@ -1599,6 +1632,10 @@ impl Hooks for MekanismMod {
         let pos = [event.pos.x, event.pos.y, event.pos.z];
         radiations::removing(dimension, pos);
         obsidian_tnt::removed(old, dimension, pos);
+        // A Dimensional Stabilizer's chunk tickets go with it (`stabilizers.rs`).
+        if old == stabilizer::BLOCK {
+            stabilizers::removed(dimension, pos);
+        }
     }
 
     fn tnt_primed(&self, host: &mut dyn ServerHost, event: &mut mod_api::TntPrimedEvent) -> Flow {
