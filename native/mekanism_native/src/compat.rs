@@ -461,6 +461,39 @@ pub trait ServerExt {
             .unwrap_or(0);
         amount - went as i32
     }
+    /// Put exactly `amount` of `fluid` into the block at `pos` from `face`, or nothing (one transaction,
+    /// aborted when less fits); whether it went in. For a bucket (w4-mod-fluids).
+    fn fluid_insert_exact(&mut self, pos: [i32; 3], face: Direction, fluid: &str, amount: i32) -> bool {
+        let host = self.s();
+        let Some(level) = level_in_place(&*host) else { return false };
+        let Some(key) = host.fluid_key(fluid) else { return false };
+        let res = mod_api::FluidResource::of(&mod_api::FluidStack::new(key, 1));
+        let Some(cap) = level.capability(host, &mod_api::FLUIDS, pos, Some(face)) else { return false };
+        let want = amount.max(0) as u32;
+        host.transaction(|h, tx| if cap.insert_any(h, tx, &res, want) == want { Ok(()) } else { Err(()) }).is_ok()
+    }
+    /// Take exactly `amount` from one tank of the block at `pos`, as `face` sees it, whose fluid `pick`
+    /// allows, or nothing; the fluid taken. For a bucket (w4-mod-fluids).
+    fn fluid_extract_exact(&mut self, pos: [i32; 3], face: Direction, amount: i32, pick: &dyn Fn(&str) -> bool) -> Option<String> {
+        let host = self.s();
+        let level = level_in_place(&*host)?;
+        let cap = level.capability(host, &mod_api::FLUIDS, pos, Some(face))?;
+        let want = amount.max(0) as u32;
+        for i in 0..cap.size(host) {
+            if cap.amount(host, i) < want {
+                continue;
+            }
+            let Some(res) = cap.resource(host, i) else { continue };
+            let Some(id) = res.fluid().key().map(|k| k.id(&*host)) else { continue };
+            if !pick(&id) {
+                continue;
+            }
+            if host.transaction(|h, tx| if cap.extract(h, tx, i, &res, want) == want { Ok(()) } else { Err(()) }).is_ok() {
+                return Some(id);
+            }
+        }
+        None
+    }
     /// Take up to `amount` of the first fluid the block at `pos` holds, as `face` sees it.
     fn fluid_extract(&mut self, _dimension: &str, pos: [i32; 3], face: Direction, amount: i32) -> Option<(String, i32)> {
         let host = self.s();

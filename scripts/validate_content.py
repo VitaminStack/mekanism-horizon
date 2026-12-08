@@ -29,6 +29,18 @@ def main():
     assert gen_native_ids.OUT.read_text(encoding='utf-8') == gen_native_ids.render(),         'native content_ids.rs is out of date: run python scripts/gen_native_ids.py'
     for ns in PACKAGE_NAMESPACES[1:]:
         assert not (content_dir(ns) / 'horizon-mod.toml').exists(), f'{ns} ships in {PACKAGE}, no manifest of its own'
+    # World fluids (scripts/gen_chemicals.py): Horizon makes each one's block and bucket from its fluid file,
+    # so neither may be declared again; the bucket needs its item definition, the native table every fluid.
+    table = (NATIVE / 'src/chemicals_table.rs').read_text(encoding='utf-8')
+    for ns in PACKAGE_NAMESPACES:
+        root = content_dir(ns)
+        for f in sorted((root / f'data/{ns}/horizon/fluid').glob('*.json')):
+            if 'world' not in json.loads(f.read_text(encoding='utf-8')):
+                continue
+            assert not (root / f'data/{ns}/horizon/block/{f.stem}.json').exists(), f'{ns}:{f.stem} declared twice'
+            assert not (root / f'data/{ns}/horizon/item/{f.stem}_bucket.json').exists(), f'{ns}:{f.stem}_bucket declared twice'
+            assert (root / f'assets/{ns}/items/{f.stem}_bucket.json').is_file(), f'Missing item model: {ns}:{f.stem}_bucket'
+            assert f'("{ns}:{f.stem}", ' in table, f'{ns}:{f.stem} missing in WORLD_FLUIDS: run scripts/gen_chemicals.py'
     json_files = sorted(CONTENT.rglob('*.json'))
     for path in json_files:
         json.loads(path.read_text(encoding='utf-8'))

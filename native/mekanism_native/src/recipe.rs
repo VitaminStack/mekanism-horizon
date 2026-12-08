@@ -263,6 +263,9 @@ pub struct Separation {
     pub input: (String, i32),
     pub left: (String, i32),
     pub right: (String, i32),
+    /// `energy_multiplier` (default 1): the machine's usage per operation is multiplied by it
+    /// (heavy water to deuterium costs twice water's).
+    pub energy_multiplier: i32,
 }
 
 impl Separation {
@@ -271,6 +274,7 @@ impl Separation {
             input: fluid_ingredient(&j["input"])?,
             left: chemical_stack(&j["output"]["left"])?,
             right: chemical_stack(&j["output"]["right"])?,
+            energy_multiplier: if j.get("energy_multiplier").is_some() { positive(&j["energy_multiplier"])? } else { 1 },
         })
     }
 }

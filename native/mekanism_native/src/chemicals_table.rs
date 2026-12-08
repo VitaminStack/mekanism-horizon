@@ -92,3 +92,38 @@ pub const CHEMICALS: [(&str, &str, u32); 67] = [
     ("fusion_fuel", "D-T Fuel", 0xFF7E007D),
     ("tritium", "Tritium", 0xFF64FF70),
 ];
+
+/// Mekanism Generators' fluids (`GeneratorsFluids`, namespace `mekanismgenerators`): id path, English name, tint.
+pub const GENERATOR_FLUIDS: [(&str, &str, u32); 4] = [
+    ("bioethanol", "Bioethanol", 0xFFCEEB3D),
+    ("deuterium", "Liquid Deuterium", 0xFFFF3232),
+    ("fusion_fuel", "Liquid D-T Fuel", 0xFF7E007D),
+    ("tritium", "Liquid Tritium", 0xFF64FF70),
+];
+
+/// The world fluids (content files `data/<ns>/horizon/fluid/<id>.json`, block `<id>`, bucket `<id>_bucket`):
+/// id and the flowing sprite of its model (None: the look's sprite, or water's for a fluid without one).
+pub const WORLD_FLUIDS: [(&str, Option<&str>); 22] = [
+    ("mekanism:hydrogen", Some("mekanism:mek_liquid/liquid_flow")),
+    ("mekanism:oxygen", Some("mekanism:mek_liquid/liquid_flow")),
+    ("mekanism:chlorine", Some("mekanism:mek_liquid/liquid_flow")),
+    ("mekanism:sulfur_dioxide", Some("mekanism:mek_liquid/liquid_flow")),
+    ("mekanism:sulfur_trioxide", Some("mekanism:mek_liquid/liquid_flow")),
+    ("mekanism:sulfuric_acid", Some("mekanism:mek_liquid/liquid_flow")),
+    ("mekanism:hydrogen_chloride", Some("mekanism:mek_liquid/liquid_flow")),
+    ("mekanism:hydrofluoric_acid", Some("mekanism:mek_liquid/liquid_flow")),
+    ("mekanism:uranium_oxide", Some("mekanism:mek_liquid/liquid_flow")),
+    ("mekanism:uranium_hexafluoride", Some("mekanism:mek_liquid/liquid_flow")),
+    ("mekanism:ethene", Some("mekanism:mek_liquid/liquid_flow")),
+    ("mekanism:sodium", Some("mekanism:mek_liquid/liquid_flow")),
+    ("mekanism:superheated_sodium", Some("mekanism:mek_liquid/liquid_flow")),
+    ("mekanism:brine", Some("mekanism:mek_liquid/liquid_flow")),
+    ("mekanism:lithium", Some("mekanism:mek_liquid/liquid_flow")),
+    ("mekanism:steam", Some("mekanism:mek_liquid/steam_flow")),
+    ("mekanism:heavy_water", None),
+    ("mekanism:nutritional_paste", Some("mekanism:mek_liquid/liquid_flow")),
+    ("mekanismgenerators:bioethanol", Some("mekanism:mek_liquid/liquid_flow")),
+    ("mekanismgenerators:deuterium", Some("mekanism:mek_liquid/liquid_flow")),
+    ("mekanismgenerators:fusion_fuel", Some("mekanism:mek_liquid/liquid_flow")),
+    ("mekanismgenerators:tritium", Some("mekanism:mek_liquid/liquid_flow")),
+];

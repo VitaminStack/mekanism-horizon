@@ -139,13 +139,51 @@ def without(up, ingredient):
     return [v for v in tag['values'] if v != ingredient['subtracted']]
 
 
-def fluid_id(ref):
-    """The fluid a recipe's fluid tag stands for: `#minecraft:water` is water, `#c:brine` Mekanism's brine
-    (the tags hold one fluid each here), as the id the native mod's tanks use. None for anything else."""
+def fluid_id(gen, ref):
+    """The fluid a recipe's fluid tag stands for: `#minecraft:water` is water, `#c:brine` the first fluid of
+    upstream's tag (`mekanism:brine`, `#c:deuterium` `mekanismgenerators:deuterium`; the tags hold one fluid
+    and its flowing form), as the id the native mod's tanks use. None for anything else."""
     if not ref.startswith('#'):
         return ref
     ns, _, path = ref[1:].partition(':')
-    return {'minecraft': f'minecraft:{path}', 'c': f'{NS}:{path}'}.get(ns)
+    if ns == 'minecraft':
+        return f'minecraft:{path}'
+    if ns == 'c':
+        for root in gen.values():
+            tag = root / 'data/c/tags/fluid' / f'{path}.json'
+            if tag.is_file():
+                return json.loads(tag.read_text(encoding='utf-8'))['values'][0]
+    return None
+
+
+def world_fluid(ns, path):
+    """Whether `<ns>:<path>` is a world fluid here, its source or flowing form: a fluid file with `world`
+    (`data/<ns>/horizon/fluid/<id>.json`, written by scripts/gen_chemicals.py)."""
+    for name in (path, path.removeprefix('flowing_')):
+        f = content(ns) / 'data' / ns / 'horizon/fluid' / f'{name}.json'
+        if f.is_file() and 'world' in json.loads(f.read_text(encoding='utf-8')):
+            return name == path or path.startswith('flowing_')
+    return False
+
+
+# World fluid buckets (session w4-mod-fluids): upstream's item definitions draw the fluid through NeoForge's
+# `neoforge:item/mask/bucket_fluid`, a sprite Horizon does not ship and a mod may not add in that namespace.
+# The package has its own: the opening of vanilla's bucket (rows 2-5 of `item/bucket`), opaque white.
+BUCKET_MASK = 'item/mask/bucket_fluid'
+BUCKET_MASK_ROWS = ['................', '................', '.....######.....', '...##########...',
+                    '...##########...', '.....######.....'] + ['................'] * 10
+
+
+def png(rows):
+    """A 16 x 16 RGBA PNG: `#` opaque white, `.` transparent."""
+    import struct
+    import zlib
+    raw = b''.join(b'\x00' + b''.join(b'\xff\xff\xff\xff' if c == '#' else b'\x00' * 4 for c in row) for row in rows)
+
+    def chunk(kind, data):
+        return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 16, len(rows), 8, 6, 0, 0, 0))
+            + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
 
 
 def content(ns):
@@ -250,7 +288,8 @@ def main(up):
 
     # --- recipes ---
     chem_tags = {}
-    for f in (gen[NS] / 'data/mekanism/tags/mekanism/chemical').glob('*.json'):
+    # Generators' chemical tags (`#mekanism:deuterium`) are in its own datagen folder.
+    for f in (f for root in gen.values() for f in (root / 'data/mekanism/tags/mekanism/chemical').glob('*.json')):
         values = json.loads(f.read_text(encoding='utf-8')).get('values', [])
         if values and isinstance(values[0], str):
             # A tag of several chemicals (water vapor, steam) becomes its first.
@@ -285,14 +324,12 @@ def main(up):
                 # The fluid a separating or rotary recipe takes: its tag becomes the fluid's id.
                 fluid = recipe.get('input') if kind == 'mekanism:separating' else recipe.get('fluid_input')
                 if fluid:
-                    if kind == 'mekanism:separating' and not all(
-                            recipe['output'][side]['id'].startswith(f'{NS}:') for side in ('left', 'right')):
-                        # A chemical of another mod (Generators' deuterium) has no tank id here yet.
-                        continue
-                    if not fluid_id(fluid['ingredient']):
+                    # Generators' chemicals (`mekanismgenerators:deuterium`) get their tank id in the native
+                    # mod (`chemicals::from_recipe`), so the heavy water separation comes along.
+                    if not fluid_id(gen, fluid['ingredient']):
                         print(f'  unresolved fluid {fluid["ingredient"]} in {src.name}')
                         continue
-                    fluid['ingredient'] = fluid_id(fluid['ingredient'])
+                    fluid['ingredient'] = fluid_id(gen, fluid['ingredient'])
                 if kind == 'mekanism:reaction' or not fluid:
                     for slot in ('input', 'item_input', 'main_input', 'extra_input'):
                         if slot in recipe and kind not in CHEMICAL_TO_CHEMICAL:
@@ -330,6 +367,8 @@ def main(up):
         if kind in ('block', 'item'):
             return v in known
         v_ns, v_path = split(v)
+        if kind == 'fluid':
+            return world_fluid(v_ns, v_path)
         return any((content(m) / 'data' / v_ns / kind / f'{v_path}.json').is_file() for m in SOURCES)
 
     n = 0
@@ -459,6 +498,27 @@ def main(up):
                 ours.pop(f'item.{NS}.upgrade_{kind}', None)
         dst.write_text(json.dumps(dict(sorted(ours.items())), indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
 
+    # --- World fluids (session w4-mod-fluids): bucket mask, fluid sprites and their atlas source ---
+    mask = content(NS) / f'assets/{NS}/textures/{BUCKET_MASK}.png'
+    mask.parent.mkdir(parents=True, exist_ok=True)
+    mask.write_bytes(png(BUCKET_MASK_ROWS))
+    for ns in SOURCES:
+        for f in (content(ns) / f'assets/{ns}/items').glob('*_bucket.json'):
+            text = f.read_text(encoding='utf-8')
+            if 'neoforge:item/mask/bucket_fluid' in text:
+                f.write_text(text.replace('neoforge:item/mask/bucket_fluid', f'{NS}:{BUCKET_MASK}'), encoding='utf-8')
+    # The still and flowing sprites the fluid files and the native fluid models name (`mek_liquid/`), in the
+    # block atlas through upstream's `directory` source (its `mek_chemical` source has no files here).
+    for name in ('liquid', 'liquid_flow', 'steam', 'steam_flow'):
+        for suffix in ('.png', '.png.mcmeta'):
+            if not copy_asset(NS, f'textures/mek_liquid/{name}{suffix}') and suffix == '.png':
+                print(f'  missing fluid sprite mek_liquid/{name}')
+    atlas = json.loads((gen[NS] / 'assets/minecraft/atlases/blocks.json').read_text(encoding='utf-8'))
+    atlas['sources'] = [src for src in atlas['sources'] if src.get('source') == 'mek_liquid']
+    dst = content(NS) / 'assets/minecraft/atlases/blocks.json'
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_text(json.dumps(atlas, indent=2) + '\n', encoding='utf-8')
+    # --- end w4-mod-fluids ---
     for ns in SOURCES:
         shutil.copyfile(up / 'LICENSE', content(ns) / 'LICENSE-MEKANISM')
     # --- M08/W4: the Crafting Formula's item model selects on the custom property

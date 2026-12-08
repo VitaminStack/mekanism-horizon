@@ -17,6 +17,10 @@
 //! walks the same way over air and flowing fluid below it, one block per
 //! operation, and puts one bucket of its fluid in each.
 //!
+//! Since session w4-mod-fluids both also take Mekanism's world fluids (`Liquid::World`):
+//! the pump takes their sources and uses them up (they make no new sources), the
+//! plenisher places them.
+//!
 //! Not ported: upgrades (speed, filter's heavy water), the item slots (fluid
 //! containers, energy), redstone control, fluid-logged blocks and
 //! `LiquidBlockContainer`s (kelp, seagrass); the plenisher's replaceable
@@ -67,11 +71,13 @@ fn neighbours(p: Pos, up: bool) -> impl Iterator<Item = Pos> {
     D.into_iter().filter(move |d| up || d[1] != 1).map(move |d| add(p, d))
 }
 
-/// A vanilla fluid that can be pumped and placed.
+/// A fluid that can be pumped and placed: vanilla's water and lava, or a world fluid of the
+/// package (`chemicals::WORLD_FLUIDS`, by position; session w4-mod-fluids).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Liquid {
     Water,
     Lava,
+    World(u8),
 }
 
 impl Liquid {
@@ -79,6 +85,7 @@ impl Liquid {
         match self {
             Liquid::Water => chemicals::WATER,
             Liquid::Lava => chemicals::LAVA,
+            Liquid::World(i) => chemicals::WORLD_FLUIDS[i as usize].0,
         }
     }
 
@@ -86,6 +93,27 @@ impl Liquid {
         match id {
             chemicals::WATER => Some(Liquid::Water),
             chemicals::LAVA => Some(Liquid::Lava),
+            _ => chemicals::world_fluid(id).and_then(|i| u8::try_from(i).ok()).map(Liquid::World),
+        }
+    }
+
+    /// The number the pump saves for the fluid it follows (`mekanism_pump_type`): 0 none, 1 water,
+    /// 2 lava (as before world fluids), 3 + the world fluid's position.
+    pub fn save_id(liquid: Option<Liquid>) -> i32 {
+        match liquid {
+            None => 0,
+            Some(Liquid::Water) => 1,
+            Some(Liquid::Lava) => 2,
+            Some(Liquid::World(i)) => 3 + i as i32,
+        }
+    }
+
+    /// `save_id`'s inverse; None for 0 and anything unknown.
+    pub fn from_save_id(n: i32) -> Option<Liquid> {
+        match n {
+            1 => Some(Liquid::Water),
+            2 => Some(Liquid::Lava),
+            n if n >= 3 && ((n - 3) as usize) < chemicals::WORLD_FLUIDS.len() => Some(Liquid::World((n - 3) as u8)),
             _ => None,
         }
     }
@@ -644,6 +672,23 @@ mod tests {
         assert!(!g.placed.contains(&[1, -1, 0]), "not loaded");
         assert!(g.placed.contains(&[0, -2, 0]), "but the walk went past the source");
         assert!(can_replace(Cell::Flowing, false) && !can_replace(Cell::Source, false));
+    }
+
+    #[test]
+    fn world_fluids_pump_and_save_by_their_place_in_the_table() {
+        let brine = Liquid::from_id("mekanism:brine").expect("a world fluid");
+        assert_eq!(brine.id(), "mekanism:brine");
+        assert_eq!(Liquid::from_id("mekanism:chemical/hydrogen"), None, "a chemical has no block");
+        for l in [None, Some(Liquid::Water), Some(Liquid::Lava), Some(brine), Liquid::from_id("mekanismgenerators:tritium")] {
+            assert_eq!(Liquid::from_save_id(Liquid::save_id(l)), l);
+        }
+        assert_eq!((Liquid::save_id(Some(Liquid::Water)), Liquid::save_id(Some(Liquid::Lava))), (1, 2), "old saves");
+        let mut w = Sources::default();
+        w.blocks.insert([0, -1, 0], brine);
+        let mut p = pump();
+        assert_eq!(run(&mut p, &mut w, 19), 1);
+        assert_eq!(p.tank, Tank { id: Some("mekanism:brine".to_owned()), amount: BUCKET });
+        assert_eq!(p.state.active, Some(brine));
     }
 
     #[test]

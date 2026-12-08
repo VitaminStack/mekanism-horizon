@@ -163,9 +163,10 @@ pub(super) fn debug_tick(host: &mut dyn ServerHost, pos: [i32; 3]) {
     }
 }
 
-/// Water and lava buckets fill and empty fluid tanks (Mekanism's
-/// `BlockFluidTank` bucket handling); mod fluids have no buckets in Horizon.
-/// `item` is the main hand's. Returns whether the click was used.
+/// Buckets fill and empty fluid tanks (Mekanism's `BlockFluidTank` bucket
+/// handling): water, lava and the world fluids' `<id>_bucket`. A full bucket goes
+/// in whole or not at all; an empty one takes 1,000 mB of a fluid that has a
+/// bucket. `item` is the main hand's. Returns whether the click was used.
 pub(super) fn use_bucket(host: &mut dyn ServerHost, pos: [i32; 3], face: [i32; 3], item: &str, t: &tank::Tier) -> bool {
     if t.family != tank::Family::Fluid {
         return false;
@@ -173,12 +174,8 @@ pub(super) fn use_bucket(host: &mut dyn ServerHost, pos: [i32; 3], face: [i32; 3
     let Some(dir) = dir_of_normal(face) else { return false };
     let face = direction(dir);
     let dimension = host.dimension();
-    let full = match item {
-        "minecraft:water_bucket" => Some(chemicals::WATER),
-        "minecraft:lava_bucket" => Some(chemicals::LAVA),
-        _ => None,
-    };
-    if let Some(fluid) = full {
+    // Vanilla's water and lava buckets and every world fluid's (`chemicals::bucket_fluid`, w4-mod-fluids).
+    if let Some(fluid) = chemicals::bucket_fluid(item) {
         // Whole bucket or nothing: check the room first.
         let room = host
             .fluid_tanks(dimension, pos, face)
@@ -201,15 +198,47 @@ pub(super) fn use_bucket(host: &mut dyn ServerHost, pos: [i32; 3], face: [i32; 3
             .and_then(|tanks| tanks.into_iter().next())
             .and_then(|tk| Some((tk.fluid?, tk.amount)));
         let bucket = match held {
-            Some((f, n)) if n >= 1_000 && f == chemicals::WATER => "minecraft:water_bucket",
-            Some((f, n)) if n >= 1_000 && f == chemicals::LAVA => "minecraft:lava_bucket",
-            _ => return false,
+            Some((f, n)) if n >= 1_000 => chemicals::fluid_bucket(&f),
+            _ => None,
         };
+        let Some(bucket) = bucket else { return false };
         if host.take_items(item, 1) == 1 {
             host.fluid_extract(dimension, pos, face, 1_000);
-            host.give_items(bucket, 1);
+            host.give_items(&bucket, 1);
         }
         return true;
+    }
+    false
+}
+
+/// A bucket on another block with fluid tanks (a machine, the pump or plenisher, a multiblock valve):
+/// Mekanism fills machines through their fluid item slots, which are not ported, so a click does it
+/// here (w4-mod-fluids). A filled bucket goes whole into a tank that takes its fluid (`fluid_filter`
+/// asks the block's own rules: a machine takes its recipes' fluids), an empty bucket takes 1,000 mB of
+/// a fluid that has a bucket. The clicked face is tried first, then the others. Returns whether the
+/// bucket was used; otherwise the click goes on (the screen opens).
+pub(super) fn use_bucket_on_tanks(host: &mut dyn ServerHost, pos: [i32; 3], face: [i32; 3], item: &str) -> bool {
+    let Some(first) = dir_of_normal(face) else { return false };
+    let faces = std::iter::once(first).chain((0..6).filter(move |&d| d != first));
+    if let Some(fluid) = chemicals::bucket_fluid(item) {
+        for d in faces {
+            if host.fluid_insert_exact(pos, direction(d), fluid, 1_000) {
+                host.take_items(item, 1);
+                host.give_items("minecraft:bucket", 1);
+                return true;
+            }
+        }
+    } else if item == "minecraft:bucket" {
+        for d in faces {
+            let has_bucket = |f: &str| chemicals::fluid_bucket(f).is_some();
+            if let Some(fluid) = host.fluid_extract_exact(pos, direction(d), 1_000, &has_bucket) {
+                host.take_items(item, 1);
+                if let Some(bucket) = chemicals::fluid_bucket(&fluid) {
+                    host.give_items(&bucket, 1);
+                }
+                return true;
+            }
+        }
     }
     false
 }

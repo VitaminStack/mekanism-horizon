@@ -8,7 +8,7 @@ upstream ships with what the content mods under `content/` contain, and writes
 - docs/PARITY.md    counts per mod and category, top gaps
 
 Statuses: done, partial, blocked, missing.
-- items:    done = registered (horizon/item or horizon/block with "item") and has an
+- items:    done = registered (horizon/item, horizon/block with "item", or a world fluid's bucket) and has an
             item definition; partial = only one of the two.
 - blocks:   done = registered and has every blockstate/loot table upstream has;
             partial = registered but one of these is missing.
@@ -137,6 +137,13 @@ def scan_local():
                 reg_blocks[f'{ns}:{p.stem}'] = p
                 if read_json(p).get('item'):
                     reg_items.setdefault(f'{ns}:{p.stem}', p)
+            # A world fluid's file registers its block `<id>` and, unless `bucket` is false, `<id>_bucket`.
+            for p in (ns_dir / 'horizon' / 'fluid').glob('*.json'):
+                world = read_json(p).get('world')
+                if world is not None:
+                    reg_blocks[f'{ns}:{p.stem}'] = p
+                    if world.get('bucket', True):
+                        reg_items[f'{ns}:{p.stem}_bucket'] = p
             for p in (ns_dir / 'recipe').rglob('*.json'):
                 loc['recipes'][f'{ns}:{p.relative_to(ns_dir / "recipe").with_suffix("").as_posix()}'] = p
             for p in (ns_dir / 'loot_table').rglob('*.json'):
