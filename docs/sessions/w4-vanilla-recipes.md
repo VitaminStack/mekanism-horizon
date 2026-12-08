@@ -77,7 +77,9 @@ Behaviour (port of `onUpdateServer`, `checkFormula`, `recalculateRecipe`, `doSin
   made on its first tick); a memory entry belongs to that number, so a new Assemblicator built at the same position
   starts fresh. Entries not used for 60 s (block broken, exploded, chunk unloaded) are dropped by a sweep in
   `put_memory`, so the map does not grow. No removal hook is used here: `block_changed` lives in the Wave 4
-  bow/TNT branch's `lib.rs`, and a second implementation would clash at the merge. Edge: an Assemblicator broken and
+  bow/TNT branch's `lib.rs`, and a second implementation would clash at the merge. Checked at `8a268c6`:
+  `ServerDataLoad` fires on every world open (`game.rs`, `reload: false`) and on `/reload` after the recipe swap
+  (`world_entry.rs`); the loot table drops a plain item, so the token never leaves the block. Edge: an Assemblicator broken and
   placed back at the same spot within 60 s from an item that kept its block entity data reuses the old entry; it
   holds only derived state (recomputed from the formula, grid and stock), so nothing is lost or duplicated.
 - **Hoppers** fill the stock slots (all sides but the bottom) and take from the outputs (bottom). Energy from every
@@ -141,5 +143,5 @@ Upstream: `common/item/ItemCraftingFormula.java`, `common/component/FormulaCompo
 11. Power by an Energy Cube or a Universal Cable beside it (not only the energy slot).
 12. `/reload` with a data pack that adds a furnace recipe: the smelter takes the new input right after the reload
     (generation bump through `tags_updated`). Tick time with many smelters stays flat.
-13. Break an Assemblicator in auto mode with an encoded formula and place a fresh one at the same spot: it starts
-    in manual mode with no formula state.
+13. Put planks in an Assemblicator's grid (green mark), break it, place a fresh one at the same spot within a minute
+    and put sticks' wrong items (e.g. dirt) in the grid: the mark stays red (no recipe remembered from the old block).
