@@ -41,8 +41,19 @@ def put(rel, obj, ns=NS):
     path.write_text(json.dumps(obj, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
 
 
+# W6 content parity: armor trim materials (`MekanismTrimMaterials`; `trimMaterial(...)` on the ingots, the
+# fluorite gem and the pellets in `PrimaryResource`, `MiscResource`, `MekanismItems`). The item carries
+# `minecraft:provides_trim_material`; the `trim_material` files and their palettes come from import_upstream.py.
+TRIM_MATERIALS = {**{f'ingot_{m}': m for m in ('osmium', 'tin', 'lead', 'uranium', 'bronze', 'steel',
+                                                'refined_obsidian', 'refined_glowstone')},
+                  'fluorite_gem': 'fluorite',
+                  **{f'pellet_{m}': m for m in ('antimatter', 'plutonium', 'polonium')}}
+
+
 def item(id_, template='minecraft:iron_ingot', stack=64, ns=NS, components=None, rarity='common'):
     registry[ns]['items'].append(id_)
+    if ns == NS and id_ in TRIM_MATERIALS:
+        components = {**(components or {}), 'minecraft:provides_trim_material': f'{NS}:{TRIM_MATERIALS[id_]}'}
     put(f'data/{ns}/horizon/item/{id_}.json', {'template': template, 'rarity': rarity, 'max_stack_size': stack,
                                                **({'components': components} if components else {})}, ns)
 
@@ -963,6 +974,13 @@ block('supercharged_coil', 'minecraft:iron_block', 3.5, 16.0, sounds=STONE, occl
     'state_properties': {'facing': {'type': 'enum', 'values': ['down', 'up', 'north', 'south', 'west', 'east']}},
     'default_state': {'facing': 'up'}})
 # --- end W5 nuclear chain ---
+
+# --- W6 content parity (session w6-content-parity) ---
+# Dirty Netherite Scrap (`MekanismItems.DIRTY_NETHERITE_SCRAP`, `Properties::fireResistant`): the Crusher's
+# output from ancient debris, enriched into netherite scrap. Model, texture, name and its two
+# `processing/netherite` recipes are upstream's, brought by import_upstream.py.
+item('dirty_netherite_scrap', 'minecraft:netherite_scrap', components={'minecraft:damage_resistant': {'types': '#minecraft:is_fire'}})
+# --- end W6 content parity ---
 
 # Hand-written content stays declared too, so the importer covers it.
 for ns, reg in registry.items():

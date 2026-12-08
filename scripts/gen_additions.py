@@ -259,23 +259,29 @@ def main(up):
         dst.write_text(text, encoding='utf-8')
         n += 1
 
-    # --- tags (own, minecraft and c namespaces; only registered ids, skip `remove`-only tags) ---
+    # --- tags (own, minecraft and c namespaces; only registered ids) ---
+    # W6 content parity: Horizon's tag loader reads NeoForge's `remove` too (the plastic fence gates leave
+    # `minecraft:mineable/axe`), so `remove`-only tags are kept.
     tags = 0
+
+    def ours(values):
+        values = [v for v in values if not isinstance(v, str) or v.startswith('#')
+                  or not v.startswith(f'{NS}:') or v in ids_set]
+        # drop a Mekanism-namespace item that is not ours (balloons, walkie-talkie, spawn eggs)
+        return [v for v in values if not (isinstance(v, str) and v.startswith('mekanismadditions:')
+                                          and v not in ids_set)]
     for d in (NS, 'minecraft', 'c'):
         for kind in ('block', 'item'):
             tag_dir = gen / 'data' / d / 'tags' / kind
             if not tag_dir.is_dir():
                 continue
             for src in tag_dir.rglob('*.json'):
-                values = load(src).get('values', [])
-                values = [v for v in values if not isinstance(v, str) or v.startswith('#')
-                          or not v.startswith(f'{NS}:') or v in ids_set]
-                # drop a Mekanism-namespace item that is not ours (balloons, walkie-talkie, spawn eggs)
-                values = [v for v in values if not (isinstance(v, str) and v.startswith('mekanismadditions:')
-                                                    and v not in ids_set)]
-                if not values:
+                up_tag = load(src)
+                values, remove = ours(up_tag.get('values', [])), ours(up_tag.get('remove', []))
+                if not values and not remove:
                     continue
-                dump(OUT / f'data/{d}/tags/{kind}' / src.relative_to(tag_dir), {'replace': False, 'values': values})
+                dump(OUT / f'data/{d}/tags/{kind}' / src.relative_to(tag_dir),
+                     {'replace': False, 'values': values, **({'remove': remove} if remove else {})})
                 tags += 1
 
     # --- names: every upstream key (blocks, items, tags, entities, tooltips, config), also for what is not ported yet ---

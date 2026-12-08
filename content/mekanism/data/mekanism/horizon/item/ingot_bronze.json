@@ -1,5 +1,8 @@
 {
   "template": "minecraft:iron_ingot",
   "rarity": "common",
-  "max_stack_size": 64
+  "max_stack_size": 64,
+  "components": {
+    "minecraft:provides_trim_material": "mekanism:bronze"
+  }
 }

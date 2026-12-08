@@ -6,6 +6,14 @@ Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon `8a268c6` (2026-12-07; unti
 
 ## [Unreleased] (as of 2026-12-08)
 
+### Wave 6: content parity (M01, M13)
+Generated content only, not tested in game; imported entries, gap table (what stays missing and why) and in-game checklist in `docs/sessions/w6-content-parity.md`. Parity 12,124 -> 12,161 of 13,069 done, 0 regressions.
+- Dirty Netherite Scrap (`mekanism:dirty_netherite_scrap`, fire resistant) with its Crusher (ancient debris -> 3) and Enrichment Chamber (-> netherite scrap) recipes.
+- Armor trims: Mekanism's 12 trim materials (osmium, tin, lead, uranium, bronze, steel, refined obsidian, refined glowstone, fluorite, antimatter, plutonium, polonium) with their palettes; the ingots, the fluorite gem and the pellets provide them. Mekanism Tools armors keep upstream's lighter palette for their own material. The Hazmat Suit takes no trims (`remove` in `minecraft:trimmable_armor`).
+- Upgrade recipes use upstream's ids `mekanism:upgrade/<kind>` (were `upgrade_<kind>`); the upgrade item models use upstream's template `item/upgrade`.
+- Mekanism Additions plastic fence gates leave `minecraft:mineable/axe` (upstream `remove`); generators add their structure tags to `mekanism:structures`; the two `evaporating` recipes ship (the plant still uses its built-in values).
+- Generators: `import_upstream.py` and `gen_additions.py` keep NeoForge `remove` lists in tags; `assemble_mekanism.py` merges them.
+
 ### Wave 5: Fusion Reactor and lasers (M10, M12)
 Built, compiles (local check at `8a268c6`), not tested in game; values, structure, gaps and in-game checklist in `docs/sessions/w5-fusion-lasers.md`.
 - Fusion Reactor (`fusion.rs`, `fusions.rs`): fixed 5x5x5 structure (frame grid, controller top middle, glass/ports/logic adapter/Laser Focus Matrix on casing places) formed through the multiblock framework; plasma and casing temperature model, D-T fuel injection from deuterium and tritium, Hohlraum ignition from the controller's slot, laser heating, passive energy and water-cooled steam; ports (input/output by screen button), logic adapter modes with redstone out, screens with injection rate buttons; state kept in the controller's NBT.
