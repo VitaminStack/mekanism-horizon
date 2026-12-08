@@ -27,6 +27,14 @@ Built, compiles at `8a268c6`, not tested in game; structures, deviations and in-
 - Fuel chain: new item Yellow Cake Uranium with upstream's recipes (Enrichment Chamber from uranium ingots, Chemical Oxidizer to uranium oxide); ore to fissile fuel is now complete.
 - `radiations.rs`: `radiate` and `irradiate_players_in` for multiblocks.
 
+### Wave 4: side configuration, auto-eject and Configurator modes (M05, M07)
+Built, compiles at `8a268c6`, not tested in game; details, NBT keys, gaps and in-game checklist in `docs/sessions/w4-sided-io.md`.
+- Machines get Mekanism's side configuration per block entity (`TileComponentConfig`): a data type per side for items, fluids, chemicals and energy, enforced through Horizon capabilities per side (`ITEMS`, `FLUIDS`, `ENERGY`), saved as `mekanism_config_<items|fluids|chemicals|energy>`. Machines without it (old worlds) behave as before.
+- Auto-eject per transmission (`TileComponentEjector`): output tanks through the configured output sides, output item slots every 10 ticks into neighbours (new; off until switched on).
+- Energy Cube: its side config (`mekanism_sides`) now also limits other mods' energy access per side.
+- Configurator modes Configurate (items/fluids/chemicals/energy), Empty, Rotate and Wrench (dismantle into the inventory); sneak + use in the air changes the mode. Configurators without a mode rotate as before.
+- Machine screens have an `I/O` tab with the side config panel (side buttons and eject toggle); machine menus have 8 more data slots.
+
 ### Horizon pin 8a268c6 (M00)
 Ported, compiles at `8a268c6`, not tested in game (needs the new Nightly in the launcher); details, API mapping, risks and in-game checklist in `docs/sessions/w3-pin-move.md`.
 - Horizon pin moved from `fdc87ae` to `8a268c6`; the native code uses the new mod API (`horizon-mod-api`: parts, typed hosts, capabilities). Behaviour unchanged by intent; game ids, NBT keys and the save format are unchanged.

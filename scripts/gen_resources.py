@@ -711,6 +711,13 @@ for m in ['metallurgic_infuser', *MACHINE_MENUS, *CHEMICAL_MENUS]:
     menu['slots'] += 3
     menu['data_slots'] += 4
     put(f'data/{NS}/horizon/menu/{m}.json', menu)
+# Wave 4 sided I/O: every machine's menu ends with its side config, two data entries per transmission
+# (items, fluids, chemicals, energy): `sideconfig::DATA_LEN`, `machine.rs` `data_side_config`.
+for m in ['metallurgic_infuser', *MACHINE_MENUS, *CHEMICAL_MENUS]:
+    menu_file = ROOT / 'content' / NS / f'data/{NS}/horizon/menu/{m}.json'
+    menu = json.loads(menu_file.read_text(encoding='utf-8'))
+    menu['data_slots'] += 8
+    put(f'data/{NS}/horizon/menu/{m}.json', menu)
 # --- M08 frequencies: Teleporter, Teleporter Frame, Portable Teleporter, Quantum Entangloporter ---
 # Native side: native/.../teleporters.rs and entangloporter.rs. BlockTile strength 3.5 / 16 as for machines;
 # the frame is `strength(5, 6)` (TeleporterFrame). The barrel template gives `facing` and a block that opens its

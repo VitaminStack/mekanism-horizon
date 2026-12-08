@@ -246,3 +246,6 @@ pub mod radiation;
 /// QIO drives, network and rules (M08).
 #[path = "../../../native/mekanism_native/src/qio.rs"]
 pub mod qio;
+/// Side configuration and Configurator modes (Wave 4, sided I/O).
+#[path = "../../../native/mekanism_native/src/sideconfig.rs"]
+pub mod sideconfig;
