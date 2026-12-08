@@ -275,6 +275,8 @@ impl State {
                 self.dropper(host, &held, pos, face, sneaking)
             }
             gear::CANTEEN => self.canteen_fill(host, &held, pos, face),
+            // The Meka-Tool's Farming Unit (W6, `modules.rs`).
+            super::module::MEKA_TOOL => super::modules::use_on_block(host, &held, pos, face),
             // The MekaSuit's module tanks (W6): hydrogen for the Jetpack Unit, paste for the
             // Nutritional Injection Unit, drawn the same way.
             _ if super::modules::tank(&held).is_some() => match super::modules::tank(&held) {

@@ -675,6 +675,32 @@ impl State {
         let base = m.destroy_energy_base();
         let first = module::destroy_energy(base, 1.0);
         energy -= first.min(energy);
+        // The Blasting Unit breaks the plane around the block on the side the player looks at
+        // (`IBlastingItem.findPositions`), each at its destroy energy; not while sneaking, and only
+        // blocks with a hardness above 0 (`canBlastBlock`).
+        let radius = m.enabled("mekanism:blasting_unit").map_or(0, |u| module::blast_radius(u.value(0)));
+        if radius > 0 && !host.sneaking() {
+            let face = module::hit_face(gear::look(player.yaw, player.pitch));
+            self.veining.store(true, Ordering::Relaxed);
+            for p in module::blast_positions(event.pos, face, radius) {
+                if p == event.pos {
+                    continue;
+                }
+                let block = host.block(p);
+                if generators::is_air(&*host, p) || block == "minecraft:water" || block == "minecraft:lava" {
+                    continue;
+                }
+                let Some(hardness) = hardness(&*host, &player.dimension, p).filter(|h| *h > 0.0) else { continue };
+                let cost = module::destroy_energy(base, hardness);
+                if cost > energy {
+                    continue;
+                }
+                if host.destroy_block(p, Some(&held), false).is_some() {
+                    energy -= cost;
+                }
+            }
+            self.veining.store(false, Ordering::Relaxed);
+        }
         if let (Some(extended), false) = (m.vein(), host.sneaking()) {
             let block = host.block(event.pos);
             let ore = host.block_name_in_tag(&block, ORE_TAG).unwrap_or(false);
@@ -879,6 +905,104 @@ impl State {
             host.play_sound("minecraft:entity.enderman.teleport", to, 7, 1.0, 1.0);
         }
     }
+}
+
+/// A block's hardness (`BlockState.getDestroySpeed`): -1 for unbreakable ones.
+fn hardness(host: &dyn ServerHost, dimension: &str, pos: [i32; 3]) -> Option<f32> {
+    let state = host.level(dimension)?.block_state(host, pos)?;
+    mod_api::HostBlockStates::block_states(host).destroy_speed(state)
+}
+
+/// The state `to` replaces the block at `pos` with: its default, with the old block's `axis` (a
+/// stripped log lies as the log did).
+fn transformed(host: &dyn ServerHost, dimension: &str, pos: [i32; 3], to: &str) -> Option<mod_api::BlockState> {
+    let new = host.default_state(to)?;
+    let old = host.level(dimension)?.block_state(host, pos)?;
+    let states = mod_api::HostBlockStates::block_states(host);
+    match old.property(&states, "axis") {
+        Ok(Some(axis)) => Some(new.with(&states, "axis", axis).unwrap_or(new)),
+        _ => Some(new),
+    }
+}
+
+/// The side a click's normal points out of: 0 down, 1 up, 2 north, 3 south, 4 west, 5 east.
+fn face_index(face: [i32; 3]) -> usize {
+    match face {
+        [0, -1, 0] => 0,
+        [0, 1, 0] => 1,
+        [0, 0, -1] => 2,
+        [0, 0, 1] => 3,
+        [-1, 0, 0] => 4,
+        _ => 5,
+    }
+}
+
+/// `ModuleFarmingUnit.onItemUse`: the Meka-Tool strips, flattens or tills the block clicked and
+/// the ones around it that turn into the same block, 10 FE each (none in creative).
+pub fn use_on_block(host: &mut dyn ServerHost, held: &ItemStack, pos: [i32; 3], face: [i32; 3]) -> Flow {
+    let m = modules_of(held);
+    let Some(unit) = m.enabled("mekanism:farming_unit") else { return Flow::Continue };
+    let diameter = module::FARMING_DIAMETERS[(unit.value(0) as usize).min(4)];
+    let Some(player) = host.acting_player() else { return Flow::Continue };
+    if diameter == 0 {
+        return Flow::Continue;
+    }
+    let face = face_index(face);
+    let air_above = |host: &dyn ServerHost, p: [i32; 3]| generators::is_air(host, [p[0], p[1] + 1, p[2]]);
+    let Some((tool, to)) = module::farm_transform(&host.block(pos), face, air_above(&*host, pos)) else { return Flow::Continue };
+    let cost = if player.game_mode == 1 { 0 } else { module::FARMING_ENERGY };
+    let mut energy = energy_of(held);
+    if energy < cost {
+        return Flow::Continue;
+    }
+    let mut used = 0;
+    for p in std::iter::once(pos).chain(module::farm_positions(pos, face, (diameter - 1) / 2, tool).into_iter().filter(|p| *p != pos)) {
+        if energy < cost {
+            break;
+        }
+        let same = module::farm_transform(&host.block(p), face, air_above(&*host, p));
+        if same.as_ref().is_none_or(|(t, b)| *t != tool || *b != to) {
+            continue;
+        }
+        let Some(state) = transformed(&*host, &player.dimension, p, &to) else { continue };
+        if host.set_block(&player.dimension, p, state, 3) {
+            energy -= cost;
+            used += cost;
+        }
+    }
+    let sound = match tool {
+        module::Farm::Strip => "minecraft:item.axe.strip",
+        module::Farm::Flatten => "minecraft:item.shovel.flatten",
+        module::Farm::Till => "minecraft:item.hoe.till",
+    };
+    host.play_sound(sound, [f64::from(pos[0]) + 0.5, f64::from(pos[1]) + 0.5, f64::from(pos[2]) + 0.5], 4, 1.0, 1.0);
+    if used > 0 {
+        crate::NATIVE.gear.edit_held(host, move |s| edit(s, |_, e| *e -= used));
+    }
+    Flow::Cancel
+}
+
+/// `ModuleShearingUnit.onInteract`: the Meka-Tool shears a mob for 10 FE (none in creative). The
+/// server decides; the client passes.
+pub fn interact_mob(host: HostSide, event: &mod_api::ItemInteractMobEvent<'_>) -> Option<mod_api::InteractionResult> {
+    if event.hand != mod_api::Hand::Main || event.entity < 0 || container_of(event.stack) != Some(Container::Tool) {
+        return None;
+    }
+    modules_of(event.stack).enabled("mekanism:shearing_unit")?;
+    let HostSide::Server(host) = host else { return None };
+    let player = host.acting_player()?;
+    let cost = if player.game_mode == 1 { 0 } else { module::SHEAR_ENTITY_ENERGY };
+    if energy_of(event.stack) < cost {
+        return None;
+    }
+    let mob = host.entity(event.entity as u32).and_then(|e| host.mob(e))?;
+    if !mob.shear(host) {
+        return None;
+    }
+    if cost > 0 {
+        crate::NATIVE.gear.edit_held(host, move |s| edit(s, |_, e| *e -= cost));
+    }
+    Some(mod_api::InteractionResult::Success)
 }
 
 fn set_glider(stack: &mut ItemStack, on: bool) {

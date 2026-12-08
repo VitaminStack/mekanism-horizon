@@ -1225,8 +1225,56 @@ pub fn hit_face(look: [f64; 3]) -> usize {
 pub const FARMING_DIAMETERS: [i32; 5] = [0, 1, 3, 5, 7];
 /// `mekaToolEnergyUsageHoe`, `...Shovel`, `...Axe`: FE per block.
 pub const FARMING_ENERGY: i32 = 10;
-/// `mekaToolEnergyUsageShearEntity` / `...ShearBlock` and the entity radius per Shearing Unit.
+/// `mekaToolEnergyUsageShearEntity`: FE per mob sheared.
 pub const SHEAR_ENTITY_ENERGY: i32 = 10;
+
+/// The Farming Unit's tools, in the order it tries them (`ModuleFarmingUnit.TOOL_FUNCTIONS`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Farm {
+    Strip,
+    Flatten,
+    Till,
+}
+
+/// Vanilla's block transforms (the `neoforge:block_transformer` axe, shovel and hoe entries): what
+/// the unit makes of `block` clicked on `face` with `air_above`. Stripping logs, wood, stems and
+/// hyphae; dirt paths from grass and dirt; farmland from grass, dirt and paths, dirt from coarse
+/// and rooted dirt. Not covered: copper scraping and waxing, campfire dousing.
+pub fn farm_transform(block: &str, face: usize, air_above: bool) -> Option<(Farm, String)> {
+    let name = block.strip_prefix("minecraft:")?;
+    let wood = ["_log", "_wood", "_stem", "_hyphae"].iter().any(|s| name.ends_with(s)) || name == "bamboo_block";
+    if wood && !name.starts_with("stripped_") {
+        return Some((Farm::Strip, format!("minecraft:stripped_{name}")));
+    }
+    let top = face != 0 && air_above;
+    if top && matches!(name, "grass_block" | "dirt" | "podzol" | "coarse_dirt" | "mycelium" | "rooted_dirt") {
+        return Some((Farm::Flatten, "minecraft:dirt_path".into()));
+    }
+    match name {
+        "dirt_path" if top => Some((Farm::Till, "minecraft:farmland".into())),
+        "rooted_dirt" => Some((Farm::Till, "minecraft:dirt".into())),
+        _ => None,
+    }
+}
+
+/// `FlatToolAOEData` (shovel and hoe: a square around the block) and `AxeToolAOEData` (the plane
+/// facing the clicked side), `r` blocks out from `pos`.
+pub fn farm_positions(pos: [i32; 3], face: usize, r: i32, tool: Farm) -> Vec<[i32; 3]> {
+    let reach = match (tool, face) {
+        (Farm::Strip, 4 | 5) => [0, r, r],
+        (Farm::Strip, 2 | 3) => [r, r, 0],
+        _ => [r, 0, r],
+    };
+    let mut out = Vec::new();
+    for x in -reach[0]..=reach[0] {
+        for y in -reach[1]..=reach[1] {
+            for z in -reach[2]..=reach[2] {
+                out.push([pos[0] + x, pos[1] + y, pos[2] + z]);
+            }
+        }
+    }
+    out
+}
 
 #[cfg(test)]
 mod tests {
@@ -1535,5 +1583,18 @@ mod tests {
         assert_eq!(hit_face([0.0, -1.0, 0.1]), 1);
         assert_eq!(hit_face([0.9, 0.1, 0.1]), 4);
         assert_eq!(hit_face([0.1, 0.1, -0.9]), 3);
+    }
+
+    #[test]
+    fn farming_transforms() {
+        assert_eq!(farm_transform("minecraft:oak_log", 2, false), Some((Farm::Strip, "minecraft:stripped_oak_log".into())));
+        assert_eq!(farm_transform("minecraft:stripped_oak_log", 2, false), None);
+        assert_eq!(farm_transform("minecraft:grass_block", 1, true), Some((Farm::Flatten, "minecraft:dirt_path".into())));
+        assert_eq!(farm_transform("minecraft:grass_block", 1, false), None);
+        assert_eq!(farm_transform("minecraft:dirt_path", 1, true), Some((Farm::Till, "minecraft:farmland".into())));
+        assert_eq!(farm_transform("minecraft:stone", 1, true), None);
+        assert_eq!(farm_positions([0, 0, 0], 1, 1, Farm::Till).len(), 9);
+        assert!(farm_positions([0, 5, 0], 4, 1, Farm::Strip).iter().all(|p| p[0] == 0));
+        assert_eq!(FARMING_DIAMETERS[4], 7);
     }
 }

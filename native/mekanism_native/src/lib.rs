@@ -1089,6 +1089,11 @@ impl ItemPart for MekItem {
         matches!(NATIVE.use_item(host, event), Flow::Cancel).then_some(InteractionResult::Success)
     }
 
+    /// The Meka-Tool's Shearing Unit (W6, `modules.rs`).
+    fn item_interact_mob(&self, host: HostSide, event: &mut mod_api::ItemInteractMobEvent<'_>) -> Option<InteractionResult> {
+        modules::interact_mob(host, event)
+    }
+
     fn inventory_tick(&self, host: &mut dyn ServerHost, event: &mut InventoryTickEvent<'_>) {
         NATIVE.gear.inventory_tick(host, event);
         NATIVE.worn.inventory_tick(host, event);
