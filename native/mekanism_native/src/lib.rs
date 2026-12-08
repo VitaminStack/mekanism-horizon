@@ -1610,6 +1610,7 @@ impl Hooks for MekanismMod {
     fn server_stopping(&self, _host: &mut dyn ServerHost, _event: &mut mod_api::ServerStoppingEvent) {
         transmitters::server_stopping();
         stabilizers::forget_all();
+        robits::server_stopping();
     }
 
     /// Transmitter networks next to a loaded chunk look for their acceptors again (`transmitters.rs`).
@@ -1681,7 +1682,13 @@ impl Hooks for MekanismMod {
 
     fn entity_join_level(&self, host: &mut dyn ServerHost, event: &mut mod_api::EntityJoinLevelEvent<'_>) -> Flow {
         obsidian_tnt::entity_join_level(host, event);
+        robits::entity_join_level(event);
         Flow::Continue
+    }
+
+    /// A Robit gone (`robits.rs`): its in-memory entries go, ticks are no longer asked once none is left.
+    fn entity_leave_level(&self, _host: &mut dyn ServerHost, event: &mut mod_api::EntityLeaveLevelEvent<'_>) {
+        robits::entity_leave_level(event);
     }
 
     /// Mekanism Tools' paxel as a shovel (`mektools.rs`).
