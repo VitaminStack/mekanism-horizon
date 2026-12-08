@@ -29,6 +29,23 @@ Built, type-checked at `8a268c6`, not tested in game; details, gaps and in-game 
 - Antiprotonic Nucleosynthesizer on the machine framework: 23 `mekanism:nucleosynthesizing` recipes, 15 FE/t, duration per recipe, antimatter tank of 10 buckets, muffling upgrade only.
 - Not yet: the Supercharged Coil recipe (needs `mekanism:laser`), the SPS kill zone, beams and sound, the Portable QIO Dashboard.
 
+### Wave 5: transmitter networks (M03, M06, M08)
+Built, compiles, not tested in game; design, NBT, gaps and in-game checklist (with a 150-cable load test) in `docs/sessions/w5-networks.md`.
+- Universal Cables, Mechanical Pipes and Pressurized Tubes form networks as in Mekanism 26.3 (`network.rs`, host-free, tests in `logic/energy`):
+  - The shared buffer is the sum of the tiers' capacities.
+  - The whole buffer goes to all acceptors every tick, with the even split of `EmitUtils`.
+  - Networks merge and split by a search after a place, a break, a chunk load or unload, or a mode change.
+  - Pipes and tubes holding different resources never join.
+- Saves cannot duplicate or lose content:
+  - Each transmitter keeps its share in its own NBT (`energy`, `fluids`), so old per-block buffers are valid shares and need no migration.
+  - The in-memory registry holds only the topology.
+- Connection modes Normal, Push, Pull and None per side (`mekanism_modes`, as the transporters use it):
+  - In Configurate mode the Configurator shows the clicked side's mode; sneaking cycles it.
+  - A Pull side takes the tier's pull amount per tick.
+  - None also stops heat between conductors.
+- Cables reach other mods' blocks through Horizon's `ENERGY` capability, and pipes and tubes reach other mods' tanks through `FLUIDS`, both ways.
+- Removed: the per-block evening-out (`transmitter::distribute`, `push_plan`). Network members redraw their arms only after a change next to them instead of every tick.
+
 ### Horizon pin moved to the installable Nightly (2026-12-08)
 - `content/mekanism/horizon-mod.toml` pins `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` (`nightly-2026-12-06-11cd443`) instead of GitLab `8a268c6`: the launcher (0.2.109-mirror.5) installs only that Nightly, built off the old GitHub history, and GitLab `8a268c6` has no installable build. The ported code compiles unchanged against its SDK.
 - Built for instance `horizon` with `horizon-launcher native-build <package> --instance horizon --version nightly-2026-12-06-11cd443` (`native-11cd443-5a5dfd29e7c6`, 146 s). `--server-output` does not work on Windows for this SDK (server engine only for Linux). Not tested in game.

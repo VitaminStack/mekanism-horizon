@@ -52,6 +52,10 @@ pub mod pump;
 #[path = "../../../native/mekanism_native/src/transmitter.rs"]
 pub mod transmitter;
 
+/// Transmitter networks of cables, pipes and tubes (Wave 5).
+#[path = "../../../native/mekanism_native/src/network.rs"]
+pub mod network;
+
 /// Logistical, Restrictive and Diversion Transporters (M08).
 #[path = "../../../native/mekanism_native/src/transporter.rs"]
 pub mod transporter;
