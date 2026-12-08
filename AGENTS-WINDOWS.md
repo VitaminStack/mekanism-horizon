@@ -1,7 +1,7 @@
 # Coding agent notes for this Windows starter
 
 - The repo root contains the older Linux-validated native mixin template. Do not silently replace it.
-- Content source is in `content/<namespace>/` (Horizon content API 0.2). `mekanism` and `mekanismgenerators` are no standalone mods any more: with `native/mekanism_native` they form ONE native package `mekanism` (Horizon `8a268c6`), assembled into `target/package/mekanism` by `python scripts/assemble_mekanism.py` (all paths in `scripts/package_layout.py`). Build it only with `scripts/Build-Native.ps1`. `cargo horizon-mod build` works only in the content-only mods `content/mekanismtools` and `content/mekanismadditions`, never at repository root.
+- Content source is in `content/<namespace>/` (Horizon content API 0.2). `mekanism`, `mekanismgenerators` and (since Wave 6) `mekanismadditions` are no standalone mods any more: with `native/mekanism_native` they form ONE native package `mekanism` (Horizon `8a268c6`), assembled into `target/package/mekanism` by `python scripts/assemble_mekanism.py` (all paths in `scripts/package_layout.py`). Build it only with `scripts/Build-Native.ps1`. `cargo horizon-mod build` works only in the content-only mod `content/mekanismtools`, never at repository root.
 - Run `python scripts/validate_content.py` after every content change, then official `cargo horizon-mod check` when the tool is available.
 - `logic/energy/` is an independent Rust library for tests only, not wired to game ticks, block entities or persistence.
 - Do not claim machines, pipes or world generation are implemented. Prefer small testable additions.

@@ -1,10 +1,17 @@
 # Changelog
 
-All notable changes, grouped by milestone from [TODO.md](TODO.md). Source: Git history and merged pull requests (#1 to #16). Known gaps: [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md). The format loosely follows [Keep a Changelog](https://keepachangelog.com/). There is no tagged release yet; the native + content package `mekanism` (with the `mekanismgenerators` namespace) is at 0.3.0, the content mods `mekanismtools` and `mekanismadditions` at 0.1.0.
+All notable changes, grouped by milestone from [TODO.md](TODO.md). Source: Git history and merged pull requests (#1 to #16). Known gaps: [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md). The format loosely follows [Keep a Changelog](https://keepachangelog.com/). There is no tagged release yet; the native + content package `mekanism` (with the `mekanismgenerators` namespace and, since Wave 6, `mekanismadditions`) is at 0.3.0, the content mod `mekanismtools` at 0.1.0.
 
 Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon `8a268c6` (2026-12-07; until 0.3.0 Nightly 2026-11-08 `fdc87ae`).
 
 ## [Unreleased] (as of 2026-12-08)
+
+### Wave 6: Mekanism Additions folded into the native package, balloons (M12)
+Built, compiles (`cargo check` against `8a268c6`; API names found in the `11cd4438` prebuilt `libmod_vocab.rmeta`), not tested in game; packaging, migration, values, gaps and in-game checklist in `docs/sessions/w6-additions-fold.md`.
+- **Packaging:** `mekanismadditions` is a namespace of the native package `mekanism` (`namespaces` in `content/mekanism/horizon-mod.toml`, `scripts/package_layout.py`), like `mekanismgenerators`; `content/mekanismadditions/horizon-mod.toml` is gone, the content stays in `content/mekanismadditions`. Only `mekanismtools` is still a content-only mod. CI assembles the package.
+- **Migration:** same ids; remove the old `mekanismadditions.hmod` (`Build-Content.ps1` does) and its `horizon-mods.txt` line, or Horizon refuses the namespace clash.
+- Balloons: 18 colour items with upstream models, 50 recipes (dye, recolour, painting) and the `mekanismadditions:balloons` tag; native general entity type `mekanismadditions:balloon` (free balloons rise and pop at the build limit, sneak + use latches to a block or a mob and lifts the mob, pop sound and dust). Horizon does not send general entities to clients yet: the balloon is invisible and cannot be hit; hitting the latched mob pops it; no latching to players.
+- Baby mobs and spawn eggs stay blocked (no creeper/skeleton/enderman template); upstream values kept host-free in `baby_logic.rs` with tests. `docs/HORIZON_REQUESTS.md` request 5 updated.
 
 ### Wave 5: Fusion Reactor and lasers (M10, M12)
 Built, compiles (local check at `8a268c6`), not tested in game; values, structure, gaps and in-game checklist in `docs/sessions/w5-fusion-lasers.md`.

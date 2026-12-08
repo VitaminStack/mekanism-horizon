@@ -1,6 +1,6 @@
 # Known Issues
 
-As of 08.12.2026 (after Wave 5; last in-game acceptance: wave 1, 18.11.2026), version 0.2.0 (content mods `mekanismtools` and `mekanismadditions` 0.1.0). Collected from the blocker notes in [TODO.md](../TODO.md), [TOOLS.md](TOOLS.md), [ADDITIONS.md](ADDITIONS.md), [TESTLOG.md](TESTLOG.md) and the wave 1 session notes in [sessions/](sessions/). Content coverage against upstream: [PARITY.md](PARITY.md). Details and reasons are listed there. "Horizon limit" means: Horizon's content path or native hook API (`fdc87ae`, API 411) does not offer it.
+As of 08.12.2026 (after Wave 5; last in-game acceptance: wave 1, 18.11.2026), version 0.2.0 (content mod `mekanismtools` 0.1.0; `mekanismadditions` ships in the native package since Wave 6). Collected from the blocker notes in [TODO.md](../TODO.md), [TOOLS.md](TOOLS.md), [ADDITIONS.md](ADDITIONS.md), [TESTLOG.md](TESTLOG.md) and the wave 1 session notes in [sessions/](sessions/). Content coverage against upstream: [PARITY.md](PARITY.md). Details and reasons are listed there. "Horizon limit" means: Horizon's content path or native hook API (`fdc87ae`, API 411) does not offer it.
 
 ## General
 

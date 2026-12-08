@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    "#minecraft:is_fall",
+    "#neoforge:is_magic",
+    "minecraft:drown",
+    "minecraft:fly_into_wall"
+  ]
+}

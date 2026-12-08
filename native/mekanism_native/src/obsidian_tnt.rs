@@ -1,9 +1,8 @@
 //! Obsidian TNT of Mekanism: Additions (M12): fuse and blast radius as in Mekanism.
 //!
-//! `mekanismadditions` is a content-only mod; its block takes over the `minecraft:tnt` template, so
-//! Horizon primes it as vanilla TNT (fuse 80 ticks, power 4). This package only listens to global
-//! hooks and names the block by its id, so it needs no part on the block and owns no
-//! `mekanismadditions` namespace. Without that mod the block never appears and nothing happens.
+//! The block (content of the namespace `mekanismadditions`, part of this package since Wave 6) takes
+//! over the `minecraft:tnt` template, so Horizon primes it as vanilla TNT (fuse 80 ticks, power 4).
+//! This code only listens to global hooks and names the block by its id; it needs no part on the block.
 //!
 //! Mekanism spawns its own `EntityObsidianTNT` (`BlockObsidianTNT.createAndAddEntity`,
 //! `wasExploded`). Here the primed TNT Horizon spawns at the block is changed as it joins the
