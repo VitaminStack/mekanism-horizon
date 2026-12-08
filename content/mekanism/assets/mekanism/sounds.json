@@ -77,6 +77,15 @@
     ],
     "subtitle": "sound_event.mekanism.tile.machine.enrichment_chamber"
   },
+  "tile.machine.industrial_alarm": {
+    "sounds": [
+      {
+        "attenuation_distance": 128,
+        "name": "mekanism:tile/industrial_alarm"
+      }
+    ],
+    "subtitle": "sound_event.mekanism.tile.machine.industrial_alarm"
+  },
   "tile.machine.isotopic_centrifuge": {
     "sounds": [
       "mekanism:tile/isotopic_centrifuge"
@@ -130,6 +139,12 @@
       "mekanism:tile/purification_chamber"
     ],
     "subtitle": "sound_event.mekanism.tile.machine.purification_chamber"
+  },
+  "tile.machine.resistive_heater": {
+    "sounds": [
+      "mekanism:tile/resistive_heater"
+    ],
+    "subtitle": "sound_event.mekanism.tile.machine.resistive_heater"
   },
   "tile.machine.rotary_condensentrator": {
     "sounds": [

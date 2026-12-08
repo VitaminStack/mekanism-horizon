@@ -47,7 +47,7 @@ use mod_api::{Compound, Direction, ModEnergyBuffer, ModFluidTanks, ServerHost, T
 use crate::compat::{self, BlockEntityTickEvent, HostExt, ServerExt};
 use crate::network::{self, Connection, Networks, Node, Own, Target};
 
-use super::{acceptor, boiler, boilers, cube, energy, generator, generators, give, induction, key, kind, offset, read_energy, tank, tanks, transmitter, write_int, ENERGY};
+use super::{acceptor, boiler, boilers, cube, energy, generator, generators, give, heater, induction, key, kind, offset, read_energy, tank, tanks, transmitter, write_int, ENERGY};
 use transmitter::{Cell, Kind, Tier};
 
 /// The conductor's heat in Kelvin times its capacity (1), a `Tag::Double`.
@@ -251,7 +251,7 @@ fn connects(host: &mut dyn ServerHost, pos: [i32; 3], dir: usize, t: &Tier, mode
         return false;
     }
     match t.kind {
-        Kind::Conductor => block == generator::HEAT || boiler::DEF.is_member(&block),
+        Kind::Conductor => block == generator::HEAT || heater::is_heater(&block) || boiler::DEF.is_member(&block),
         // Cubes, machines and pumps (what `energy::acceptor` knows), Induction Ports, and other
         // mods' blocks with energy.
         Kind::Cable => {
@@ -460,6 +460,20 @@ fn write_heat(nbt: &mut mod_api::Compound, heat: f64) {
     }
 }
 
+/// A Heat Generator's or a heater's capacitor, as a conductor's neighbour (Wave 6: the Resistive
+/// and Fuelwood Heaters, `heater.rs`). Neither pushes into conductors itself, so the conductor moves
+/// heat both ways; a missing heat is the ambient temperature times the capacity.
+fn heat_source(id: &str, nbt: &mod_api::Compound, ambient: f64) -> Option<Cell> {
+    let heat = generators::read_double(nbt, HEAT);
+    if id == generator::HEAT {
+        Some(Cell::generator(heat.unwrap_or(generator::HEAT_CAPACITY * ambient)))
+    } else if heater::is_heater(id) {
+        Some(heater::cell(heat.unwrap_or_else(|| heater::initial_heat(ambient))))
+    } else {
+        None
+    }
+}
+
 /// `ITileHeatHandler.simulate` for one conductor: heat to each warmer-than-the-
 /// neighbour side (conductors and Heat Generators; a generator that is warmer
 /// than the conductor warms it too), then the loss to the air. A None side, or
@@ -487,9 +501,7 @@ fn heat_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, t: &Ti
                 if cell.conduct_into(&mut sink) > 0.0 {
                     write_heat(&mut m.nbt, sink.heat);
                 }
-            } else if m.id == generator::HEAT {
-                let heat = generators::read_double(&m.nbt, HEAT).unwrap_or(generator::HEAT_CAPACITY * ambient);
-                let mut source = Cell::generator(heat);
+            } else if let Some(mut source) = heat_source(&m.id, &m.nbt, ambient) {
                 let moved = cell.conduct_into(&mut source) + source.conduct_into(&mut cell);
                 if moved > 0.0 {
                     write_heat(&mut m.nbt, source.heat);

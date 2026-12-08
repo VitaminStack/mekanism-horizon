@@ -1,6 +1,7 @@
 //! The special machines of M08, one `Kind::Special(Block)` in `lib.rs`: this module finds
 //! the block and hands each hook to the block's own module (`oredicts.rs`, `miners.rs`,
-//! `seismics.rs`, `securities.rs`), so `lib.rs` stays one arm per hook. It also keeps the
+//! `seismics.rs`, `securities.rs`; Wave 6: `heaters.rs`, `alarms.rs`, `stabilizers.rs`, `cardboards.rs`),
+//! so `lib.rs` stays one arm per hook. It also keeps the
 //! two-high blocks' bounding block (Seismic Vibrator, Security Desk: `AttributeHasBounding.ABOVE_ONLY`).
 
 use mod_api::{ClientHost, Flow, Host, ModContainer, ModEnergyBuffer, ServerHost};
@@ -9,7 +10,7 @@ use crate::compat::{
     BlockEntityTickEvent, ContainerAcceptsEvent, HostExt, MenuButtonEvent, NativeScreen, ScreenDrawEvent, ServerExt,
 };
 
-use crate::{assemblicator, assemblicators, chargepad, chargepads, generator, generators, laser, lasers, miner, miners, oredicts, qios, securities, security, seismic, seismics, sorter, sorters};
+use crate::{alarms, assemblicator, assemblicators, cardboards, chargepad, chargepads, generator, generators, heater, heaters, laser, lasers, miner, miners, oredicts, qios, securities, security, seismic, seismics, sorter, sorters, stabilizer, stabilizers};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Block {
@@ -27,6 +28,14 @@ pub enum Block {
     Chargepad,
     /// The Logistical Sorter (`sorters.rs`).
     Sorter,
+    /// The Resistive or the Fuelwood Heater (`heaters.rs`, Wave 6), by block id.
+    Heater(&'static str),
+    /// The Industrial Alarm (`alarms.rs`): no menu, no container.
+    Alarm,
+    /// The Dimensional Stabilizer (`stabilizers.rs`).
+    Stabilizer,
+    /// The Cardboard Box (`cardboards.rs`): no menu, no container.
+    CardboardBox,
 }
 
 pub const OREDICTIONIFICATOR: &str = "mekanism:oredictionificator";
@@ -40,6 +49,11 @@ pub fn find(block: &str) -> Option<Block> {
         assemblicator::BLOCK => Some(Block::Assemblicator),
         chargepad::BLOCK => Some(Block::Chargepad),
         sorter::BLOCK => Some(Block::Sorter),
+        heater::RESISTIVE => Some(Block::Heater(heater::RESISTIVE)),
+        heater::FUELWOOD => Some(Block::Heater(heater::FUELWOOD)),
+        alarms::BLOCK => Some(Block::Alarm),
+        stabilizer::BLOCK => Some(Block::Stabilizer),
+        cardboards::BLOCK => Some(Block::CardboardBox),
         _ => qios::find(block).map(Block::Qio).or_else(|| laser::find(block).map(Block::Laser)),
     }
 }
@@ -53,8 +67,10 @@ pub fn container(b: Block) -> Option<ModContainer> {
         Block::SecurityDesk => securities::container(),
         Block::Assemblicator => assemblicators::container(),
         Block::Laser(k) => lasers::container(k),
-        Block::Chargepad => return None,
+        Block::Chargepad | Block::Alarm | Block::CardboardBox => return None,
         Block::Sorter => sorters::container(),
+        Block::Heater(h) => heaters::container(h),
+        Block::Stabilizer => stabilizers::container(),
     })
 }
 
@@ -68,6 +84,9 @@ pub fn energy_buffer(b: Block) -> Option<ModEnergyBuffer> {
         Block::Assemblicator => Some(assemblicators::energy_buffer()),
         Block::Laser(k) => Some(lasers::energy_buffer(k)),
         Block::Chargepad => Some(chargepads::energy_buffer()),
+        Block::Heater(h) => (h == heater::RESISTIVE).then(heaters::energy_buffer),
+        Block::Stabilizer => Some(stabilizers::energy_buffer()),
+        Block::Alarm | Block::CardboardBox => None,
     }
 }
 
@@ -80,9 +99,11 @@ pub fn screen(b: Block) -> NativeScreen {
         Block::SecurityDesk => securities::screen(),
         Block::Assemblicator => assemblicators::screen(),
         Block::Laser(k) => lasers::screen(k),
-        // Never opened: the Chargepad has no menu.
-        Block::Chargepad => NativeScreen::default(),
+        // Never opened: the Chargepad, the alarm and the box have no menu.
+        Block::Chargepad | Block::Alarm | Block::CardboardBox => NativeScreen::default(),
         Block::Sorter => sorters::screen(),
+        Block::Heater(h) => heaters::screen(h),
+        Block::Stabilizer => stabilizers::screen(),
     }
 }
 
@@ -95,8 +116,10 @@ pub fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent, b: Block) {
         Block::SecurityDesk => securities::draw(host, event),
         Block::Assemblicator => assemblicators::draw(host, event),
         Block::Laser(k) => lasers::draw(host, event, k),
-        Block::Chargepad => {}
+        Block::Chargepad | Block::Alarm | Block::CardboardBox => {}
         Block::Sorter => sorters::draw(host, event),
+        Block::Heater(h) => heaters::draw(host, event, h),
+        Block::Stabilizer => stabilizers::draw(host, event),
     }
 }
 
@@ -109,8 +132,10 @@ pub fn click(b: Block, at: [f32; 2], right: bool) -> Option<i32> {
         Block::SecurityDesk => securities::click(at),
         Block::Assemblicator => assemblicators::click(at),
         Block::Laser(k) => lasers::click(k, at),
-        Block::Chargepad => None,
+        Block::Chargepad | Block::Alarm | Block::CardboardBox => None,
         Block::Sorter => sorters::click(at, right),
+        Block::Heater(h) => heaters::click(h, at),
+        Block::Stabilizer => stabilizers::click(at, right),
     }
 }
 
@@ -123,8 +148,10 @@ pub fn button(host: &mut dyn ServerHost, event: &mut MenuButtonEvent, b: Block) 
         Block::SecurityDesk => securities::button(host, event),
         Block::Assemblicator => assemblicators::button(host, event),
         Block::Laser(k) => lasers::button(event, k),
-        Block::Chargepad => {}
+        Block::Chargepad | Block::Alarm | Block::CardboardBox => {}
         Block::Sorter => sorters::button(host, event),
+        Block::Heater(h) => heaters::button(event, h),
+        Block::Stabilizer => stabilizers::button(host, event),
     }
 }
 
@@ -139,6 +166,10 @@ pub fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, b: Bloc
         Block::Laser(k) => lasers::tick(host, event, k),
         Block::Chargepad => chargepads::tick(host, event),
         Block::Sorter => sorters::tick(host, event),
+        Block::Heater(h) => heaters::tick(host, event, h),
+        Block::Alarm => alarms::tick(host, event),
+        Block::Stabilizer => stabilizers::tick(host, event),
+        Block::CardboardBox => {}
     }
 }
 
@@ -146,6 +177,9 @@ pub fn accepts(event: &ContainerAcceptsEvent<'_>, b: Block) -> Flow {
     match b {
         Block::Oredictionificator => oredicts::accepts(event),
         Block::DigitalMiner | Block::SeismicVibrator | Block::SecurityDesk | Block::Chargepad | Block::Laser(_) => Flow::Continue,
+        Block::Alarm | Block::CardboardBox => Flow::Continue,
+        Block::Heater(h) => if heaters::accepts(event, h) { Flow::Continue } else { Flow::Cancel },
+        Block::Stabilizer => if stabilizers::accepts(event) { Flow::Continue } else { Flow::Cancel },
         // The hidden slot takes nothing (a shift-click would hide a stack in it).
         Block::Sorter => Flow::Cancel,
         Block::Qio(p) => qios::accepts(event, p),

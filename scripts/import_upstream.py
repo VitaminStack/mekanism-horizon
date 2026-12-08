@@ -89,7 +89,9 @@ SOUNDS = {
          'tile.machine.chemical_crystallizer', 'tile.machine.nutritional_liquifier',
          'tile.machine.pigment_extractor', 'tile.machine.pigment_mixer', 'tile.machine.painting_machine',
          'tile.machine.pressurized_reaction_chamber', 'tile.machine.isotopic_centrifuge',
-         'tile.machine.antiprotonic_nucleosynthesizer'],
+         'tile.machine.antiprotonic_nucleosynthesizer',
+         # Wave 6 (heaters.rs, alarms.rs).
+         'tile.machine.resistive_heater', 'tile.machine.industrial_alarm'],
     'mekanismgenerators': ['tile.generator.heat', 'tile.generator.solar', 'tile.generator.bio',
                            'tile.generator.wind', 'tile.generator.gas'],
 }

@@ -279,3 +279,14 @@ pub mod mob_gear;
 pub mod balloon_logic;
 #[path = "../../../native/mekanism_native/src/baby_logic.rs"]
 pub mod baby_logic;
+
+
+/// Resistive and Fuelwood Heater rules and values (Wave 6).
+#[path = "../../../native/mekanism_native/src/heater.rs"]
+pub mod heater;
+/// Dimensional Stabilizer grid, usage and tickets diff (Wave 6).
+#[path = "../../../native/mekanism_native/src/stabilizer.rs"]
+pub mod stabilizer;
+/// Cardboard Box refusals (Wave 6).
+#[path = "../../../native/mekanism_native/src/cardboard.rs"]
+pub mod cardboard;
