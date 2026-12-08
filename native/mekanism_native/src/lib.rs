@@ -967,6 +967,7 @@ fn menu_button(host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>, kind:
             let k = key(&event.entity.nbt, SIDES);
             event.entity.nbt.insert(k, Tag::ByteArray(cube::sides_to_bytes(&sides)));
             update_ports(host, event.pos, &sides);
+            sideconfigs::invalidate(host, event.pos);
             let ejected = cube::read_amount(&event.entity.data, cube::DATA_EJECTED);
             let stored = read_energy(&event.entity.nbt, ENERGY);
             event.entity.data = cube::menu_data(stored, ejected, facing(host, event.pos), &sides).to_vec();

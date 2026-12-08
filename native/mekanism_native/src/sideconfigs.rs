@@ -23,6 +23,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use mod_api::{
     BlockEntityRef, BlockSide, Capability, ClientHost, Compound, Direction, EnergyHandler, Flow, Hand, Host,
@@ -38,6 +39,10 @@ use crate::{cube, fluid_filter, items, Kind};
 const ITEM_MODE: &str = "mekanism_mode";
 /// Ticks between two item ejections (`MekanismUtils.TICKS_PER_HALF_SECOND`).
 const ITEM_EJECT_DELAY: u8 = 10;
+/// How long after a Configurator click on a block the in-air use the client sends after it is
+/// ignored (as `items.rs` `CLICK_SPAN`): a sneak-click on a block must not change the mode.
+const CLICK_SPAN: Duration = Duration::from_millis(250);
+static CLICKED: LazyLock<Mutex<HashMap<u128, Instant>>> = LazyLock::new(Default::default);
 
 // ---- Saved config --------------------------------------------------------------------------------
 
@@ -68,7 +73,7 @@ fn facing_at(host: &dyn Host, at: BlockSide) -> usize {
 }
 
 /// Kept lookups of the capabilities at `pos` ask again (a side's answer changed).
-fn invalidate(host: &mut dyn ServerHost, pos: [i32; 3]) {
+pub fn invalidate(host: &mut dyn ServerHost, pos: [i32; 3]) {
     let dimension = host.dimension().to_owned();
     if let Some(level) = host.level(&dimension) {
         level.invalidate_capabilities(host, pos);
@@ -107,25 +112,31 @@ fn machine_items(
     let nbt = entity?.data(&*host)?;
     let c = saved(&nbt, Transmission::Item)?;
     let d = c.sides[cube::relative(face as usize, facing_at(&*host, at))];
-    let slots = sc::slots_of(m, Transmission::Item, d).map_or(Vec::new(), |s| s.of);
+    // Only the container's output slots give, as through a side before (the game checks
+    // `ModContainer::outputs` only for a lookup through a side, not for this one without).
+    let outputs = m.outputs();
+    let slots = sc::slots_of(m, Transmission::Item, d)
+        .map_or(Vec::new(), |s| s.of)
+        .into_iter()
+        .map(|slot| (slot, d.can_output() && outputs.contains(&slot)))
+        .collect();
     // With no side the provider answers none, so this is the game's handler of every slot, in slot
-    // order, with the container's own input and output rules.
+    // order, with the container's own input rules.
     let inner = at.level.capability(host, &ITEMS, at.pos, None);
-    Some(Box::new(GatedItems { inner, slots, input: d.can_input(), output: d.can_output() }))
+    Some(Box::new(GatedItems { inner, slots, input: d.can_input() }))
 }
 
-/// The game's item handler of every slot, reaching only `slots`, taking only if `input` and giving
-/// only if `output`.
+/// The game's item handler of every slot, reaching only `slots` (each with whether it gives),
+/// taking only if `input`.
 struct GatedItems {
     inner: Option<Capability<dyn ResourceHandler<ItemResource>>>,
-    slots: Vec<usize>,
+    slots: Vec<(usize, bool)>,
     input: bool,
-    output: bool,
 }
 
 impl GatedItems {
     fn inner(&self, index: usize) -> Option<(&Capability<dyn ResourceHandler<ItemResource>>, usize)> {
-        Some((self.inner.as_ref()?, *self.slots.get(index)?))
+        Some((self.inner.as_ref()?, self.slots.get(index)?.0))
     }
 }
 
@@ -153,7 +164,7 @@ impl ResourceHandler<ItemResource> for GatedItems {
         }
     }
     fn extract(&self, host: &mut dyn ServerHost, tx: &Transaction, index: usize, resource: &ItemResource, amount: u32) -> u32 {
-        match self.inner(index).filter(|_| self.output) {
+        match self.inner(index).filter(|_| self.slots[index].1) {
             Some((inner, slot)) => inner.extract(host, tx, slot, resource, amount),
             None => 0,
         }
@@ -319,6 +330,9 @@ fn held_configurator(host: &mut dyn ServerHost) -> Option<ItemStack> {
 /// server. Whether it acted (the block's own use is then cancelled).
 pub fn use_on(host: &mut dyn ServerHost, pos: [i32; 3], face: [i32; 3]) -> bool {
     let Some(stack) = held_configurator(host) else { return false };
+    if let Some(player) = host.acting_player() {
+        CLICKED.lock().unwrap().insert(player.uuid, Instant::now());
+    }
     let Some(dir) = cube::OFFSETS.iter().position(|o| *o == face) else { return false };
     let sneaking = host.sneaking();
     match mode_of(&stack) {
@@ -426,7 +440,19 @@ fn dismantle(host: &mut dyn ServerHost, pos: [i32; 3]) -> bool {
 /// Sneak + use in the air with a Configurator: the next mode (upstream: sneak + scroll or the
 /// radial menu, which Horizon lacks).
 pub fn use_item(host: &mut dyn ServerHost, gear: &items::State, stack: &ItemStack) -> Flow {
-    if compat::item_id(&*host, stack) != crate::CONFIGURATOR || !host.sneaking() {
+    if compat::item_id(&*host, stack) != crate::CONFIGURATOR {
+        return Flow::Continue;
+    }
+    // The in-air use a client sends right after a click on a block is not one of its own.
+    let player = host.acting_player();
+    let on_block = player
+        .as_ref()
+        .and_then(|p| CLICKED.lock().unwrap().remove(&p.uuid))
+        .is_some_and(|t| t.elapsed() < CLICK_SPAN);
+    if on_block {
+        return Flow::Cancel;
+    }
+    if !host.sneaking() {
         return Flow::Continue;
     }
     let next = mode_of(stack).next();
@@ -435,7 +461,7 @@ pub fn use_item(host: &mut dyn ServerHost, gear: &items::State, stack: &ItemStac
             d.insert(crate::key(d, ITEM_MODE), Tag::Byte(next.ordinal() as i8));
         })
     });
-    if let Some(player) = host.acting_player() {
+    if let Some(player) = player {
         // `MekanismLang.CONFIGURE_STATE`.
         host.action_bar(player.uuid, Text::literal(format!("Configurator State: {}", next.name())));
     }
@@ -514,7 +540,7 @@ pub fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent, m: &Machine) {
     }
     for (row, (t, c)) in rows.iter().enumerate() {
         let [lx, ly] = sc::row_label(row);
-        host.text(event.batch, t.name(), [x + lx, y + ly], 0x404040, false);
+        host.text(event.batch, t.label(), [x + lx, y + ly], 0x404040, false);
         for rel in 0..7 {
             let [bx, by, bw, bh] = rect(sc::button_rect(row, rel));
             let (color, label) = match rel {

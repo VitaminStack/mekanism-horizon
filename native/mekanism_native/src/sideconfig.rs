@@ -129,6 +129,16 @@ impl Transmission {
         }
     }
 
+    /// A row label that fits left of the side buttons on the side config panel.
+    pub fn label(self) -> &'static str {
+        match self {
+            Transmission::Item => "Item",
+            Transmission::Fluid => "Fluid",
+            Transmission::Chemical => "Chem",
+            Transmission::Energy => "Enrg",
+        }
+    }
+
     /// `MekanismLang.TRANSMISSION_TYPE_*`.
     pub fn name(self) -> &'static str {
         match self {

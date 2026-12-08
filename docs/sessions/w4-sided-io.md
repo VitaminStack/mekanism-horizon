@@ -5,7 +5,8 @@ Wave 4, TODO M05 (machine framework: sided I/O, auto-eject) and M07 (Configurato
 in game**. It needs a Nightly of `8a268c6` in the launcher.
 
 Upstream sources (Mekanism 26.3, read in `upstream/mekanism-26.3`; that checkout is at `5ec01ae1`, newer
-than the parity pin `ae01d09`, the classes below are unchanged in substance):
+than the parity pin `ae01d09`; `git diff ae01d09 5ec01ae1` shows no change in `tile/component/config`,
+`TileComponentConfig`, `TileComponentEjector` or `ItemConfigurator`):
 
 - `common/tile/component/TileComponentConfig.java`: one `ConfigInfo` per `TransmissionType`, `setupItemIOConfig`,
   `setupItemIOExtraConfig`, `setupIOConfig`, `setupInputConfig`, `setupOutputConfig`, `isCapabilityDisabled`,
@@ -32,7 +33,8 @@ Files: `native/mekanism_native/src/sideconfig.rs` (Horizon-free, tested in `logi
   there, so the game answers with every slot, the whole tanks, the whole buffer) and narrows that handler:
   only the slots/tanks the side's data type reaches, inserts only where the data type takes, extracts only
   where it gives (`DataType::can_input`, `can_output`). The container's own rules (`inputs`, `outputs`,
-  `can_place_item`) still apply on top.
+  `can_place_item`) still apply on top; the game checks `outputs` only for a lookup through a side, so the
+  item provider itself gives only from the container's output slots.
 - **Fluids and chemicals** share Horizon's `FLUIDS` capability. Its `before_game` provider is
   `fluid_filter` (the old accepts filter); it now takes a `Gate` (`sideconfigs::fluid_gate`) that gives the
   tanks a side reaches by the fluid and chemical data types. Which tanks are fluid tanks:
@@ -121,8 +123,8 @@ Menu JSONs: every machine menu (`content/mekanism/data/mekanism/horizon/menu/<ma
   through).
 - **Screen:** the panel is drawn over the machine's slots; item slots still render and take clicks under it.
   The `I/O` tab can overlap long screen titles. The view switch is one client-side flag for all screens.
-- **Configurator:** a sneak + use on a block where the mode does nothing (e.g. Configurate on a non-machine)
-  can fall through to the in-air use and change the mode. Wrench in creative mode drops nothing (creative
+- **Configurator:** the in-air use a client sends right after a click on a block is ignored for 250 ms
+  (one remembered click time per player), so a sneak + click on a block does not change the mode. Wrench in creative mode drops nothing (creative
   breaks have no drops); upstream also refuses dismantling radioactive blocks (not checked here).
 - Item eject countdown is per position in memory (not saved); the map is not pruned when a machine is removed.
 
@@ -133,9 +135,9 @@ Build with `scripts/Build-Native.ps1 -TrustNativeCode` (assembles the package; m
 1. **Old world** (back it up): machines next to pipes, hoppers and cubes work exactly as before (hopper into
    the top fills the input, from the side fills the second slot, a hopper under it takes outputs; chemical
    machines eject outputs into tubes on every side; cables power machines on every side).
-2. **Screen tab:** open an Enrichment Chamber, click `I/O`: rows Items and Energy appear with the old layout
+2. **Screen tab:** open an Enrichment Chamber, click `I/O`: rows Item and Enrg appear with the old layout
    (top `I`, bottom `O`, the others `I`; energy `I` everywhere, eject Off). Click `I/O` again: the normal
-   screen is back. A Chemical Infuser shows Chemicals (all `IO`, eject On) and Energy.
+   screen is back. A Chemical Infuser shows rows Chem (all `IO`, eject On) and Enrg.
 3. **Items:** set the Enrichment Chamber's top to `-`: a hopper above stops filling it. Set a side to `O`,
    turn eject On: outputs go into a chest on that side every half second; with eject Off they stay.
    Set the bottom to `-`: a hopper below takes nothing.
