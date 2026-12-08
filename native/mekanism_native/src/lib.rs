@@ -1533,9 +1533,9 @@ impl Hooks for MekanismMod {
     }
 
     /// Runs after the chunk's last save (Horizon `native_chunks_unloaded`: "after their last save"),
-    /// so block entity writes made here are not saved. Quantum Entangloporters in the chunk give their
-    /// window back to the pool (see `entangloporter::unloaded`); transmitter networks only drop the
-    /// chunk's members from memory and write nothing.
+    /// so block entity writes made here are not saved. Quantum Entangloporters and transmitter networks
+    /// only drop the chunk's members from memory and write nothing (the saved windows and shares come
+    /// back with the chunk; see `entangloporter::unloaded`).
     fn chunk_unload(&self, host: &mut dyn ServerHost, event: &mut ChunkUnloadEvent<'_>) {
         entangloporter::unloaded(host, event.dimension, event.chunk);
         transmitters::chunk_unloaded(event.chunk);

@@ -52,6 +52,9 @@ Built, compiles, not tested in game; design, NBT, gaps and in-game checklist (wi
 - Cables reach other mods' blocks through Horizon's `ENERGY` capability, and pipes and tubes reach other mods' tanks through `FLUIDS`, both ways.
 - Removed: the per-block evening-out (`transmitter::distribute`, `push_plan`). Network members redraw their arms only after a change next to them instead of every tick.
 
+### Wave 5 review fixes (2026-12-08)
+- Quantum Entangloporter: a member whose chunk unloads no longer hands its window to the pool. Horizon saves the chunk before `chunk_unload`, so the window was on disk and in the pool at once and existed twice after the reload (`entangloporter::unloaded`). The window now comes back with the chunk; while it is unloaded, the other members do not reach it. Not tested in game.
+
 ### Horizon pin moved to the installable Nightly (2026-12-08)
 - `content/mekanism/horizon-mod.toml` pins `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` (`nightly-2026-12-06-11cd443`) instead of GitLab `8a268c6`: the launcher (0.2.109-mirror.5) installs only that Nightly, built off the old GitHub history, and GitLab `8a268c6` has no installable build. The ported code compiles unchanged against its SDK.
 - Built for instance `horizon` with `horizon-launcher native-build <package> --instance horizon --version nightly-2026-12-06-11cd443` (`native-11cd443-5a5dfd29e7c6`, 146 s). `--server-output` does not work on Windows for this SDK (server engine only for Linux). Not tested in game.
