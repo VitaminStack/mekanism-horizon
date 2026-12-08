@@ -82,7 +82,7 @@ See the table in [TOOLS.md](TOOLS.md). In short:
 
 See [ADDITIONS.md](ADDITIONS.md). In short:
 
-- **Obsidian TNT** explodes like vanilla TNT (radius 4 instead of 12, fixed fuse time). A custom entity/explosion is missing. Not a Horizon limit: native code can summon primed TNT with `fuse` and `explosion_power` ([HORIZON_REQUESTS.md](HORIZON_REQUESTS.md), request 6).
+- **Obsidian TNT** (Wave 4, not tested in game, [sessions/w4-bow-tnt-hooks.md](sessions/w4-bow-tnt-hooks.md)): radius 12 and fuse 100 ticks come from the native code in the `mekanism` package; without it (Additions alone) it explodes like vanilla TNT. Set off by another blast it keeps vanilla's short fuse (10 to 29 ticks instead of 12 to 36). No lava particles, no own entity type (it is a primed `minecraft:tnt`).
 - **Plastic Road** has no speed boost. **Glow/Transparent** have no emissive/CTM and no face culling.
 - **No lava fluid logging** for fences, slabs and Obsidian TNT.
 - **Not built:** baby mobs, balloons, walkie-talkies, spawn eggs (entities and networking are missing in Horizon content).
@@ -114,7 +114,7 @@ Details and feasibility per item: [ITEM_HOOKS.md](ITEM_HOOKS.md).
 
 - **Not registered**: Hazmat, MekaSuit, Meka-Tool, Geiger Counter, Dosimeter, Network Reader, Portable QIO Dashboard. A craftable item without a function would be fake. Reasons: missing systems (radiation, modules, QIO). The HDPE-Reinforced Elytra is registered since Wave 3 (plain elytra, [sessions/w3-hdpe-plastic.md](sessions/w3-hdpe-plastic.md)). The Crafting Formula is registered but has no function (Formulaic Assemblicator blocker).
 - **Wave 1 gear** ([sessions/m11-gear.md](sessions/m11-gear.md)): Flamethrower, Free Runners and Scuba are accepted in game. The Flamethrower is a hitscan cone instead of a flame entity, Heat mode acts like Combat. Jetpack, Armored Jetpack and Armored Free Runners are built but not accepted in game. No armor model on the body, no key binding for modes (sneak + right-click instead), the Scuba Tank is on by default.
-- **Electric Bow**: built, but does not shoot yet. Earlier noted as blocked; since the check of 07.12.2026 not a Horizon limit: `use_duration`/`use_animation`, `release_using` and `Host::summon` of an arrow are in the trait ([HORIZON_REQUESTS.md](HORIZON_REQUESTS.md), request 4).
+- **Electric Bow** (Wave 4, not tested in game, [sessions/w4-bow-tnt-hooks.md](sessions/w4-bow-tnt-hooks.md)): shoots plain `minecraft:arrow` only (no spectral or tipped arrows), no bow enchantments (Power, Punch, Infinity, Multishot, Piercing), no random spread, the shooter's own motion is not added. A sneak + right-click (fire mode) may still show a short draw on the client. The energy of a shot is paid at the next tick of the held slot.
 - **Atomic Disassembler**: only the modes Normal and Vein Mining (sneak plus right-click). Slow, Fast and Off are missing. The mining speed is a fixed component. Energy only charges through Horizon's cubes and tablet logic, with no charging slot in the item. Without energy it mines nothing.
 - **Canteen**: refill by right-click on a tank with Nutritional Paste (1,000 mB), because the Nutritional Liquifier (M06 group 6, untested in-game) only knows vanilla food and does not fill chemical items.
 - **Gauge Dropper**: works on block tanks and machines with a fluid tank, not on GUI gauges.

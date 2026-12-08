@@ -6,6 +6,13 @@ Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon `8a268c6` (2026-12-07; unti
 
 ## [Unreleased] (as of 2026-12-07)
 
+### Wave 4: Electric Bow shot, Obsidian TNT, block entity removal (M10, M11, M12)
+Built, compiles at `8a268c6`, not tested in game; details, gaps and in-game checklist in `docs/sessions/w4-bow-tnt-hooks.md`.
+- Electric Bow shoots: drawn like a bow (`use_duration` 72000, bow pose); `release_using` summons a `minecraft:arrow` with `BowItem`'s draw power, 120 FE per shot (1200 FE in fire mode, a burning arrow), one arrow from the inventory; creative shoots free. The vanilla-bow hooks it used before never fired for a mod item.
+- Obsidian TNT (`mekanismadditions`): fuse 100 ticks and blast radius 12 as in Mekanism, set by the `mekanism` package on the primed TNT Horizon spawns (global hooks, no namespace of its own).
+- Radioactive contents of a removed block become a radiation source for every removal (explosions, `/setblock`), through `pre_remove_side_effects`; before, only a player's break did it.
+- Held-item changes from use hooks (Gauge Dropper, Disassembler mode, Canteen, gear modes, Portable Teleporter) are written to the hand at once; the old queue stays as fallback.
+
 ### Horizon pin 8a268c6 (M00)
 Ported, compiles at `8a268c6`, not tested in game (needs the new Nightly in the launcher); details, API mapping, risks and in-game checklist in `docs/sessions/w3-pin-move.md`.
 - Horizon pin moved from `fdc87ae` to `8a268c6`; the native code uses the new mod API (`horizon-mod-api`: parts, typed hosts, capabilities). Behaviour unchanged by intent; game ids, NBT keys and the save format are unchanged.

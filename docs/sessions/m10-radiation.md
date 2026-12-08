@@ -46,7 +46,7 @@ TODO.md is not ticked: M10 "Radiation system, Radioactive Waste Barrel, Dosimete
 ## Gaps (nothing faked)
 
 1. **Mobs have no dose** and the Dosimeter only reads yourself (Mekanism also reads a clicked mob). Horizon keeps no mod data per mob; [HORIZON_REQUESTS.md](../HORIZON_REQUESTS.md) #7.
-2. **Only player breaks let radiation out**: `destroy_block` is a player's break. Explosions, pistons, `/setblock` remove a barrel or tank silently. Also #7.
+2. ~~**Only player breaks let radiation out**~~: since Wave 4 the release runs in `pre_remove_side_effects` for any removal (explosions, `/setblock`, player breaks), see `docs/sessions/w4-bow-tnt-hooks.md`. Pistons are untested (vanilla does not push block entities).
 3. **Pipe and tube networks** dump nothing when their contents are lost (`ChemicalNetwork` dump). A broken block dumps what its own NBT `fluids` list holds; whether a tube keeps its share there is unverified.
 4. **No HUD overlay, Geiger clicking sound, radiation particles or Geiger item model by level.** All feasible later (sounds `item.geiger_*` via `play_sound`, model states via `item_model_property`; the models `geiger_counter_0` to `_5` are imported), not built. Upstream's Geiger item definition selects by `mekanism:client_radiation`, unknown to Horizon, so `gen_resources.py` writes a plain one.
 5. **Reach is a square** of 80 blocks in x and z, all heights; upstream indexes sources by chunk cuboids. Same result within the reach, small difference at its corners.
