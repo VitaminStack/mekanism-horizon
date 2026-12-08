@@ -596,6 +596,7 @@ pub const ITEMS: &[&str] = &[
     "mekanism:dirty_dust_osmium",
     "mekanism:dirty_dust_tin",
     "mekanism:dirty_dust_uranium",
+    "mekanism:dirty_netherite_scrap",
     "mekanism:diversion_transporter",
     "mekanism:dosimeter",
     "mekanism:dust_bronze",

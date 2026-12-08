@@ -30,6 +30,10 @@ def merge_tag(path, rel, extra):
     values = list(have.get('values', []))
     values += [v for v in add.get('values', []) if v not in values]
     have['values'] = values
+    remove = list(have.get('remove', []))
+    remove += [v for v in add.get('remove', []) if v not in remove]
+    if remove:
+        have['remove'] = remove
     path.write_text(json.dumps(have, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
 
 

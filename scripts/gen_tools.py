@@ -278,10 +278,10 @@ def import_upstream(up):
     for sub in ('entity/shield', 'palettes/trim'):
         for src in (res / 'textures' / sub).glob('*.png'):
             copy_json(src, assets / 'textures' / sub / src.name)
+    # `trim_overrides` (a lighter palette for an armor trimmed with its own material) name palettes in
+    # Mekanism's own pack, shipped since W6 content parity (import_upstream.py).
     for src in (gen / 'assets' / NS / 'equipment').glob('*.json'):
-        eq = json.loads(src.read_text(encoding='utf-8'))
-        eq.pop('trim_overrides', None)  # palettes live in Mekanism's own pack
-        put(f'assets/{NS}/equipment/{src.name}', eq)
+        put(f'assets/{NS}/equipment/{src.name}', json.loads(src.read_text(encoding='utf-8')))
 
     # recipes
     n = 0

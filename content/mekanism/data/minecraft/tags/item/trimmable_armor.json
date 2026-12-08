@@ -1,0 +1,10 @@
+{
+  "replace": false,
+  "values": [],
+  "remove": [
+    "mekanism:hazmat_mask",
+    "mekanism:hazmat_gown",
+    "mekanism:hazmat_pants",
+    "mekanism:hazmat_boots"
+  ]
+}

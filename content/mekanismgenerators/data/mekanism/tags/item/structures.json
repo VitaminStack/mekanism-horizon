@@ -1,0 +1,7 @@
+{
+  "replace": false,
+  "values": [
+    "#mekanismgenerators:structures/turbine",
+    "#mekanismgenerators:structures/reactors"
+  ]
+}

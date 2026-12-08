@@ -16,7 +16,8 @@ mod of each id's namespace (`content/mekanism`, `content/mekanismgenerators`):
 - the sound events in SOUNDS (`sounds.json` entries and their `.ogg` files),
   played by native/mekanism_native;
 - every upstream language file, all keys, merged over ours;
-- extra plain models of registered blocks (EXTRA_MODELS) and composite children's textures.
+- extra plain models of registered blocks (EXTRA_MODELS) and composite children's textures;
+- armor trim materials and their palettes, `mekanism:evaporating` recipes as they are (W6).
 
 Mekanism is MIT licensed; its LICENSE is copied to each mod's LICENSE-MEKANISM.
 
@@ -337,6 +338,10 @@ def main(up):
                         if slot in recipe and kind not in CHEMICAL_TO_CHEMICAL:
                             recipe[slot]['ingredient'] = flat_or(without(up, recipe[slot]['ingredient']))
                 text = json.dumps(recipe, indent=2)
+            elif kind == 'mekanism:evaporating':
+                # W6 content parity: shipped as upstream's. evaporation.rs hardcodes these two recipes and
+                # does not read them.
+                pass
             elif kind not in VANILLA_RECIPES:
                 continue
             # `type` and `group` name no item, chemicals are no items; every other plain Mekanism id
@@ -348,7 +353,7 @@ def main(up):
                 ('output',) if kind == 'mekanism:pigment_extracting' else ()) + (
                 ('input', 'output') if kind == 'mekanism:separating' else ()) + (
                 ('input',) if kind == 'mekanism:crystallizing' else ()) + (
-                ('input', 'output') if kind in CHEMICAL_TO_CHEMICAL else ())
+                ('input', 'output') if kind in CHEMICAL_TO_CHEMICAL or kind == 'mekanism:evaporating' else ())
             scanned = {k: v for k, v in recipe.items() if k not in skip}
             if kind == 'mekanism:reaction' and 'output' in scanned:
                 # Only the item output names an item; its chemical output is a chemical id.
@@ -376,21 +381,27 @@ def main(up):
     n = 0
     for ns in SOURCES:
         # Horizon lets a content mod add tags only to its own, vanilla and convention (c) namespaces.
-        for data_ns in (gen[ns] / 'data' / d for d in (ns, 'minecraft', 'c')):
+        # W6 content parity: the generators also add to Mekanism's own tags (`mekanism:structures`).
+        for data_ns in (gen[ns] / 'data' / d for d in dict.fromkeys((ns, NS, 'minecraft', 'c'))):
             for kind in TAG_KINDS:
                 tag_dir = data_ns / 'tags' / kind
                 if not tag_dir.is_dir():
                     continue
                 for src in tag_dir.rglob('*.json'):
-                    values = json.loads(src.read_text(encoding='utf-8')).get('values', [])
-                    keep = [v for v in values if keep_value(v, kind)]
-                    if not keep:
+                    up_tag = json.loads(src.read_text(encoding='utf-8'))
+                    keep = [v for v in up_tag.get('values', []) if keep_value(v, kind)]
+                    # W6 content parity: Horizon's tag loader reads NeoForge's `remove` (the Hazmat Suit leaves
+                    # `minecraft:trimmable_armor`); only ids that exist here are kept.
+                    remove = [v for v in up_tag.get('remove', []) if keep_value(v, kind)]
+                    if not keep and not remove:
                         continue
                     dst = content(ns) / 'data' / data_ns.name / 'tags' / kind / src.relative_to(tag_dir)
-                    old = json.loads(dst.read_text(encoding='utf-8'))['values'] if dst.exists() else []
+                    old = json.loads(dst.read_text(encoding='utf-8')) if dst.exists() else {}
+                    tag = {'replace': False, 'values': list(dict.fromkeys(old.get('values', []) + keep))}
+                    if remove or old.get('remove'):
+                        tag['remove'] = list(dict.fromkeys(old.get('remove', []) + remove))
                     dst.parent.mkdir(parents=True, exist_ok=True)
-                    dst.write_text(json.dumps({'replace': False, 'values': list(dict.fromkeys(old + keep))},
-                                              indent=2) + '\n', encoding='utf-8')
+                    dst.write_text(json.dumps(tag, indent=2) + '\n', encoding='utf-8')
                     n += 1
     # A tag naming a Mekanism tag that is not shipped here (the fission reactor's) would fail to load:
     # drop such references, and tags left empty, until none is left.
@@ -465,19 +476,22 @@ def main(up):
     # Upstream's one `mekanism:upgrade` item (a data component picks the kind) is one item per kind here, with
     # its model, texture, name and recipe; the Configurator's definition drops the component-selected models
     # (Horizon has no `mekanism:configurator_mode` component) for its default model.
+    # W6 content parity: each kind's model fills upstream's template `item/upgrade` (`layer0` = `#upgrade`, the
+    # texture upstream's `mekanism:component_item` model picks), and its recipe keeps upstream's id `upgrade/<kind>`.
     ns_dir = content(NS)
+    copy_asset(NS, 'models/item/upgrade.json')
     for kind in ('speed', 'energy', 'muffling', 'chemical', 'anchor', 'filter', 'stone_generator', 'xp_containment'):
         item_id = f'upgrade_{kind}'
         copy_asset(NS, f'textures/item/upgrade/{kind}.png')
         for rel, obj in ((f'assets/{NS}/items/{item_id}.json',
                           {'model': {'type': 'minecraft:model', 'model': f'{NS}:item/{item_id}'}}),
                          (f'assets/{NS}/models/item/{item_id}.json',
-                          {'parent': 'minecraft:item/generated', 'textures': {'layer0': f'{NS}:item/upgrade/{kind}'}})):
+                          {'parent': f'{NS}:item/upgrade', 'textures': {'upgrade': f'{NS}:item/upgrade/{kind}'}})):
             (ns_dir / rel).parent.mkdir(parents=True, exist_ok=True)
             (ns_dir / rel).write_text(json.dumps(obj, indent=2) + '\n', encoding='utf-8')
         recipe = json.loads((gen[NS] / f'data/{NS}/recipe/upgrade/{kind}.json').read_text(encoding='utf-8'))
         recipe['result'] = {'id': f'{NS}:{item_id}'}
-        dst = ns_dir / f'data/{NS}/recipe/{item_id}.json'
+        dst = ns_dir / f'data/{NS}/recipe/upgrade/{kind}.json'
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_text(json.dumps(recipe, indent=2) + '\n', encoding='utf-8')
     configurator = ns_dir / f'assets/{NS}/items/configurator.json'
@@ -521,6 +535,15 @@ def main(up):
     dst.parent.mkdir(parents=True, exist_ok=True)
     dst.write_text(json.dumps(atlas, indent=2) + '\n', encoding='utf-8')
     # --- end w4-mod-fluids ---
+    # --- W6 content parity: armor trim materials (their items carry `minecraft:provides_trim_material`, written
+    # by gen_resources.py) and the palettes they and the Mekanism Tools armors' `trim_overrides` name ---
+    for src in sorted((gen[NS] / f'data/{NS}/trim_material').glob('*.json')):
+        dst = content(NS) / f'data/{NS}/trim_material' / src.name
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, dst)
+    for src in sorted((up / SOURCES[NS] / f'assets/{NS}/textures/palettes/trim').glob('*.png')):
+        copy_asset(NS, f'textures/palettes/trim/{src.name}')
+    # --- end W6 trims ---
     for ns in SOURCES:
         shutil.copyfile(up / 'LICENSE', content(ns) / 'LICENSE-MEKANISM')
     # --- M08/W4: the Crafting Formula's item model selects on the custom property

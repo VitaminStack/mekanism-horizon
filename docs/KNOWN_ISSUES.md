@@ -81,7 +81,7 @@ See the table in [TOOLS.md](TOOLS.md). In short:
 - **Paxel recipe** starts undamaged. It does not average the durability of the ingredients.
 - **Shield** shows the vanilla model instead of the Mekanism texture (Horizon's special model renderers draw only JSON models).
 - **Durability tooltip** ("HP", Wave 5) is appended at the end of the tooltip. **Mob spawn equipment** (Wave 5) is never enchanted, and its rolls are not drawn from the level's random (seeded by a copy of its state and the spawn position).
-- **Armor trims** have no Mekanism palettes; no advancements.
+- **Armor trims**: Mekanism's trim materials and palettes ship since Wave 6 (not tested in game, [sessions/w6-content-parity.md](sessions/w6-content-parity.md)); no advancements.
 - Pending tests: shield blocking, spear, horse/nautilus armor, anvil repair, enchanting, restart, multiplayer.
 
 ## Additions (`mekanismadditions`)
