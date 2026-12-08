@@ -211,6 +211,38 @@ pub(super) fn use_bucket(host: &mut dyn ServerHost, pos: [i32; 3], face: [i32; 3
     false
 }
 
+/// A bucket on another block with fluid tanks (a machine, the pump or plenisher, a multiblock valve):
+/// Mekanism fills machines through their fluid item slots, which are not ported, so a click does it
+/// here (w4-mod-fluids). A filled bucket goes whole into a tank that takes its fluid (`fluid_filter`
+/// asks the block's own rules: a machine takes its recipes' fluids), an empty bucket takes 1,000 mB of
+/// a fluid that has a bucket. The clicked face is tried first, then the others. Returns whether the
+/// bucket was used; otherwise the click goes on (the screen opens).
+pub(super) fn use_bucket_on_tanks(host: &mut dyn ServerHost, pos: [i32; 3], face: [i32; 3], item: &str) -> bool {
+    let Some(first) = dir_of_normal(face) else { return false };
+    let faces = std::iter::once(first).chain((0..6).filter(move |&d| d != first));
+    if let Some(fluid) = chemicals::bucket_fluid(item) {
+        for d in faces {
+            if host.fluid_insert_exact(pos, direction(d), fluid, 1_000) {
+                host.take_items(item, 1);
+                host.give_items("minecraft:bucket", 1);
+                return true;
+            }
+        }
+    } else if item == "minecraft:bucket" {
+        for d in faces {
+            let has_bucket = |f: &str| chemicals::fluid_bucket(f).is_some();
+            if let Some(fluid) = host.fluid_extract_exact(pos, direction(d), 1_000, &has_bucket) {
+                host.take_items(item, 1);
+                if let Some(bucket) = chemicals::fluid_bucket(&fluid) {
+                    host.give_items(&bucket, 1);
+                }
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// What a fluid tank sends its clients: its contents (Horizon's `fluids`),
 /// for `draw_contents`. Chemical tanks are opaque and send nothing.
 pub(super) fn update_tag(nbt: &Compound, t: &tank::Tier) -> Option<Compound> {

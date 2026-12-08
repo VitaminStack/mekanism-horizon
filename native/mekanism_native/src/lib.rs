@@ -667,6 +667,12 @@ fn fluid_tanks(kind: Kind, block: &str) -> Option<ModFluidTanks> {
     }
 }
 
+/// A held bucket on a block with fluid tanks other than a Fluid Tank (`tanks::use_bucket_on_tanks`).
+fn bucket_on_tanks(host: &mut dyn ServerHost, pos: [i32; 3], face: [i32; 3]) -> Flow {
+    let Some((item, _, _)) = host.held() else { return Flow::Continue };
+    if tanks::use_bucket_on_tanks(host, pos, face, &item) { Flow::Cancel } else { Flow::Continue }
+}
+
 /// Fluid tanks take no chemicals and chemical tanks no fluids (the old `block_entity_accepts_fluid`
 /// hook; asked by `fluid_filter` for every fill).
 fn accepts_fluid(host: &mut dyn ServerHost, kind: Kind, block: &str, tank: usize, fluid: &str) -> bool {
@@ -1088,6 +1094,9 @@ impl MekanismNative {
                 let Some((item, _, _)) = host.held() else { return Flow::Continue };
                 if tanks::use_bucket(host, pos, face, &item, t) { Flow::Cancel } else { Flow::Continue }
             }
+            // Buckets on the other blocks with fluid tanks (w4-mod-fluids); without a use the screen opens.
+            Some(Kind::Machine(m)) if m.tanks.is_some() => bucket_on_tanks(host, pos, face),
+            Some(Kind::Pump { .. } | Kind::Multiblock(_)) => bucket_on_tanks(host, pos, face),
             _ => Flow::Continue,
         }
     }

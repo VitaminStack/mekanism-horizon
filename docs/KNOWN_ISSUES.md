@@ -12,7 +12,7 @@ As of 30.11.2026 (after the wave 1 acceptance of 18.11.2026), version 0.2.0 (con
 - **Multiplayer, mod interop (AE2 and others), performance** with many machines, and shader compatibility are not systematically tested.
 - **Transport without networks.** Universal Cables, pipes, tubes, conductors and Logistical Transporters exist, but each block has its own buffer and evens out with its neighbors per tick; there is no shared network (details below). The Logistical Sorter is missing.
 - **Mekanism energy only.** Cables and machines reach only Mekanism blocks: Horizon gives mods no energy access to foreign blocks.
-- **Mod fluids (built, not tested in game).** The 22 Mekanism and Generators fluids are world fluids with block and bucket since Wave 4 (`docs/sessions/w4-mod-fluids.md`). Missing: light level, density, temperature and viscosity (Horizon's world fluid has no such fields), a drinkable Nutritional Paste Bucket, buckets on machines (no fluid item slots) and on the Dynamic Tank. Tank contents of mod fluids are drawn as water in the fluid's colour.
+- **Mod fluids (built, not tested in game).** The 22 Mekanism and Generators fluids are world fluids with block and bucket since Wave 4 (`docs/sessions/w4-mod-fluids.md`). Missing: light level, density, temperature and viscosity (Horizon's world fluid has no such fields), a drinkable Nutritional Paste Bucket, fluid item slots (machines take buckets by right click instead; the Dynamic Tank only on its valves). Tank contents of mod fluids are drawn as water in the fluid's colour.
 - **Native tests do not run with `cargo test`.** The crate `native/mekanism_native` depends on Horizon's mod API SDK and is built only by the launcher (a local type check needs the SDK source, see the session doc). CI only checks content validation and `logic/energy`.
 - **Line-ending warnings** (`LF will be replaced by CRLF`) on `git add` under Windows are harmless.
 - **Inconsistent upstream reference.** TODO and `docs/CHEMISTRY.md` name Mekanism commit `31bb4906`. `docs/TESTLOG.md` names `330b7b4d`. `docs/PARITY.md` was regenerated on 30.11.2026 against `ae01d09` (branch `26.3`; compared with the previous parity base `d476f78` only lang keys changed). Unify them at the next upstream comparison.
@@ -30,7 +30,7 @@ These apply to all of the following: Metallurgic Infuser, Enrichment Chamber, Cr
 - Purification/Injection take chemicals from items for now (flint: oxygen, salt: hydrogen chloride). Water vapor recipes only work once a machine exists that produces it.
 - Chemical Oxidizer/Infuser: no chemical item slots, no auto-eject switch (always all sides), no recipe-pair check when filling, no arrow animation. Crafting recipes (`mek_data` with Dynamic Tank) are missing until Dynamic Tank/Personal Storage exist. Test with `/give`.
 - Item outputs with a chemical second output are missing in the recipe system.
-- Ore chain ([ORE_PROCESSING.md](ORE_PROCESSING.md)): there is no water bucket for the Washer, and wrong slurry in the Washer input blocks it (Horizon's `accepts` hook does not know the position or the other tank).
+- Ore chain ([ORE_PROCESSING.md](ORE_PROCESSING.md)): the Washer takes a water bucket only by right click (no slot), and wrong slurry in the Washer input blocks it (Horizon's `accepts` hook does not know the position or the other tank).
 - Fluid outputs (Electrolytic Separator, Pump) and item outputs with a chemical second output are missing in the recipe system.
 - Machine sounds, tooltips and crafting recipes are not checked in-game everywhere ([TESTLOG.md](TESTLOG.md)).
 

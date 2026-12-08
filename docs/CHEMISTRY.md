@@ -33,7 +33,7 @@ Both are tank IDs, with tables in `native/mekanism_native/src/chemicals_table.rs
 - Since Wave 4 the fluids (18 of Mekanism, 4 of Generators) are Horizon world fluids with block and bucket, declared by
   content files `data/<ns>/horizon/fluid/<id>.json` (`scripts/gen_chemicals.py`) under their tank ids; the native mod
   declares only the chemicals as tank-only fluids (a second declaration of one id is refused). Buckets work on fluid
-  tanks; machines take none (no item slots). Light level, density and viscosity are not expressible. Details:
+  tanks and, by right click instead of item slots, on machines, pumps and multiblock valves. Light level, density and viscosity are not expressible. Details:
   [sessions/w4-mod-fluids.md](sessions/w4-mod-fluids.md).
 - Amounts are `i32` millibuckets. Creative tanks (Long.MAX_VALUE) hold `i32::MAX`.
 - Pipe/tube networks (`native_move_fluids` only knows neighbor blocks) stay open, see group 2.

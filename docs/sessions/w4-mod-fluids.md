@@ -100,6 +100,18 @@ Native (`native/mekanism_native/src`):
     overlay.
 - `tanks.rs` `use_bucket`: every world fluid's bucket fills a Fluid Tank, and an empty bucket takes 1,000 mB of
   any fluid that has a bucket (before: water and lava only).
+- `tanks.rs` `use_bucket_on_tanks`, `lib.rs` `right_click_block`: a bucket on a machine with fluid tanks, the
+  pump or plenisher, or a multiblock block with tanks (Dynamic Valve, Boiler Valve).
+  - A filled bucket goes whole into a tank that takes its fluid. The block's own rules decide through
+    `fluid_filter`: a machine takes its recipes' fluids (water into the Washer or Separator, brine into the
+    Separator, heavy water into the Separator).
+  - An empty bucket takes 1,000 mB of a fluid that has a bucket (the Rotary's liquid deuterium, the Liquifier's
+    paste, the pump's tank).
+  - The clicked face is tried first, then the others. Without a use the click goes on and the screen opens.
+  - Upstream does this through the machines' fluid item slots (not ported). A click works only on the Fluid Tank
+    (`BlockFluidTank`) and the Dynamic Tank (`TileEntityDynamicTank`).
+- `compat.rs` (`ServerExt`): `fluid_insert_exact` and `fluid_extract_exact` move exactly one bucket in one
+  transaction, or nothing.
 - `pump.rs` / `pumps.rs`:
   - `Liquid::World(u8)` (place in `WORLD_FLUIDS`);
   - the pump follows and removes world fluid sources (they are never infinite);
@@ -110,9 +122,10 @@ Native (`native/mekanism_native/src`):
 
 ## 4. Gaps
 
-- **Machines take no buckets.** Upstream fills machines through their fluid item slots, which are not ported. Only
-  the Fluid Tank takes a bucket on right click (upstream `BlockFluidTank`). The Dynamic Tank has no bucket click
-  here, before and after this session.
+- **Buckets on machines by click, not by slot.** Upstream's fluid item slots are not ported. The click is a
+  replacement and does more than upstream: upstream machines take no bucket click. Gas-only machines and
+  generators take none. The Dynamic Tank takes a bucket only on its valves (the blocks with tanks here), not on
+  its casing as upstream.
 - **Heavy water by the pump's filter upgrade:** not ported. The pump has no upgrade slot (its container is one
   hidden slot); adding one needs a menu and screen change.
 - **Fluid properties Horizon cannot express:**
@@ -126,12 +139,16 @@ Native (`native/mekanism_native/src`):
 - **Tank contents** of the world fluids are still drawn as water in the fluid's gauge colour (`tanks.rs`
   `draw_contents`), not with their own sprite.
 - **Bio Generator** keeps its bioethanol in its own NBT counter: no bucket or pipe fills it (unchanged).
-- **Fusion Reactor** does not exist yet, so deuterium, tritium and D-T fuel have no consumer besides the
-  Gas-Burning Generator's fuel list and the tanks.
-- **Upstream checkout differs from the parity pin.** The local checkout is `5ec01ae1`; `docs/PARITY.md` names
-  `0089338`. Running the importer changed unrelated files (lang tooltips, Wind/Advanced Solar Generator models,
-  QIO and other extra models). Those changes were reverted, and only the fluid files were kept. Parity files
-  are not regenerated in this branch.
+- **Fusion Reactor** does not exist yet, so deuterium, tritium and D-T fuel are only made and stored (Rotary,
+  Separator, Neutron Activator, Chemical Infuser, tanks); nothing burns them.
+- **Three upstream references.** The local checkout is `5ec01ae1`, `docs/PARITY.md` names `0089338`, and the
+  brief names `ae01d09`. Running the importer changed unrelated files:
+  - lang tooltips, from the newer checkout;
+  - the Wind and Advanced Solar Generator item definitions and models, which commit `10b0778` fixed by hand
+    after the importer (the importer overwrites that fix);
+  - the extra models (QIO, Digital Miner, shafts), which differed only in formatting.
+  These changes were reverted, and only the fluid files were kept. Parity files are not regenerated in this
+  branch.
 
 ## 5. In-game checklist (Nightly `8a268c6`)
 
@@ -144,8 +161,10 @@ Native (`native/mekanism_native/src`):
    bucket and fills an empty bucket with brine.
 5. Electric Pump over a pool of placed brine: it pumps brine into a tank above, and the sources disappear.
 6. Fluidic Plenisher filled with lithium from a tank above: it places lithium sources below.
-7. Electrolytic Separator with heavy water (from a heavy water bucket into a Fluid Tank, then a pipe): makes
-   deuterium (left) and oxygen (right) at 8 FE per operation.
-8. Rotary Condensentrator: deuterium chemical to liquid deuterium and back; the same for tritium and D-T fuel.
-9. A Chemical Tank ignores a fluid bucket (the click places the fluid in the world instead).
-10. LAN: a second player sees placed fluids and bucket colours.
+7. Electrolytic Separator: right click with a heavy water bucket fills it (the bucket comes back empty). It makes
+   deuterium (left) and oxygen (right) at 8 FE per operation. A lava bucket is refused, and the screen opens.
+8. Rotary Condensentrator: deuterium chemical to liquid deuterium and back; the same for tritium and D-T fuel. An
+   empty bucket on it takes 1,000 mB of liquid deuterium (`mekanismgenerators:deuterium_bucket`).
+9. Chemical Washer: a water bucket fills its water tank. Electric Pump: an empty bucket takes from its tank.
+10. A Chemical Tank ignores a fluid bucket (the click places the fluid in the world instead).
+11. LAN: a second player sees placed fluids and bucket colours.
