@@ -21,6 +21,16 @@ pub mod upgrade;
 #[path = "../../../native/mekanism_native/src/factory.rs"]
 pub mod factory;
 
+/// The Chargepad's values and box (Wave 5).
+#[path = "../../../native/mekanism_native/src/chargepad.rs"]
+pub mod chargepad;
+
+#[path = "../../../native/mekanism_native/src/sorter.rs"]
+pub mod sorter;
+
+#[path = "../../../native/mekanism_native/src/card.rs"]
+pub mod card;
+
 /// What takes energy from a neighbouring Mekanism block, and how much.
 #[path = "../../../native/mekanism_native/src/energy.rs"]
 pub mod energy;
@@ -103,6 +113,9 @@ pub mod fission;
 pub mod fusion;
 #[path = "../../../native/mekanism_native/src/laser.rs"]
 pub mod laser;
+/// Supercritical Phase Shifter shape and polonium to antimatter process (M10, Wave 5).
+#[path = "../../../native/mekanism_native/src/sps.rs"]
+pub mod sps;
 /// Frequency registry and shared buffers (M08).
 #[path = "../../../native/mekanism_native/src/frequency.rs"]
 pub mod frequency;
@@ -254,3 +267,7 @@ pub mod qio;
 /// Side configuration and Configurator modes (Wave 4, sided I/O).
 #[path = "../../../native/mekanism_native/src/sideconfig.rs"]
 pub mod sideconfig;
+
+/// Mekanism Tools' spawn equipment rolls (M12, `MobEquipmentHelper`).
+#[path = "../../../native/mekanism_native/src/mob_gear.rs"]
+pub mod mob_gear;

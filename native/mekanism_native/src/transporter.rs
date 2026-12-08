@@ -229,12 +229,53 @@ pub const SEARCH_LIMIT: usize = 512;
 /// anywhere on the way, so a stack does not shuttle to a full chest).
 /// Ties go to the lower side number. None when no inventory can be reached.
 pub fn route(g: &mut dyn Graph, start: Pos, link: &Link, from: Option<usize>, origin: Option<Pos>, avoid: Option<Pos>) -> Option<Hop> {
-    search(g, start, link, from, origin, avoid).or_else(|| {
-        from.and_then(|_| search(g, start, link, None, origin, avoid))
+    route_only(g, start, link, from, origin, avoid, None)
+}
+
+/// `route`, limited to the inventory `only` when given (a round-robin destination).
+fn route_only(g: &mut dyn Graph, start: Pos, link: &Link, from: Option<usize>, origin: Option<Pos>, avoid: Option<Pos>, only: Option<Pos>) -> Option<Hop> {
+    search(g, start, link, from, origin, avoid, only, None).or_else(|| {
+        from.and_then(|_| search(g, start, link, None, origin, avoid, only, None))
     })
 }
 
-fn search(g: &mut dyn Graph, start: Pos, start_link: &Link, skip: Option<usize>, origin: Option<Pos>, avoid: Option<Pos>) -> Option<Hop> {
+/// Every inventory a stack in the transporter at `start` (entered by `from`, pulled from
+/// `origin`) can be delivered to, cheapest first (ties by the first side, then by position):
+/// the round-robin list of `TransporterPathfinder.getNewRRPath`.
+pub fn destinations(g: &mut dyn Graph, start: Pos, link: &Link, from: Option<usize>, origin: Option<Pos>) -> Vec<Pos> {
+    let mut found = Vec::new();
+    search(g, start, link, from, origin, None, None, Some(&mut found));
+    found.sort();
+    let mut out: Vec<Pos> = Vec::new();
+    for (_, _, at) in found {
+        if !out.contains(&at) {
+            out.push(at);
+        }
+    }
+    out
+}
+
+/// The round-robin destination after `last` in `list` (`getNewRRPath`): the next one, wrapping,
+/// or the first when `last` is not (or no longer) in the list.
+pub fn next_round_robin(list: &[Pos], last: Option<Pos>) -> Option<Pos> {
+    let i = last.and_then(|l| list.iter().position(|p| *p == l)).map_or(0, |i| (i + 1) % list.len());
+    list.get(i).copied()
+}
+
+/// Dijkstra over the transporters from `start`: the best hop to an inventory (`only`: that
+/// inventory alone). With `all`, it collects every reachable inventory as (cost, first side,
+/// position) and searches on past the best one, up to `SEARCH_LIMIT` blocks.
+#[allow(clippy::too_many_arguments)]
+fn search(
+    g: &mut dyn Graph,
+    start: Pos,
+    start_link: &Link,
+    skip: Option<usize>,
+    origin: Option<Pos>,
+    avoid: Option<Pos>,
+    only: Option<Pos>,
+    mut all: Option<&mut Vec<(u32, usize, Pos)>>,
+) -> Option<Hop> {
     use std::cmp::Reverse;
     use std::collections::{BinaryHeap, HashMap};
     // (cost, first side) of the best way to each transporter block, and of the best inventory.
@@ -250,7 +291,7 @@ fn search(g: &mut dyn Graph, start: Pos, start_link: &Link, skip: Option<usize>,
         if best.get(&pos).is_some_and(|&b| b < (c, first)) {
             continue;
         }
-        if goal.is_some_and(|(gc, ..)| c > gc) {
+        if all.is_none() && goal.is_some_and(|(gc, ..)| c > gc) {
             break;
         }
         looked += 1;
@@ -269,7 +310,10 @@ fn search(g: &mut dyn Graph, start: Pos, start_link: &Link, skip: Option<usize>,
             let lead = if pos == start { d } else { first };
             match g.at(at) {
                 Cell::Inventory => {
-                    if link.send[d] && origin != Some(at) && avoid != Some(at) {
+                    if link.send[d] && origin != Some(at) && avoid != Some(at) && only.is_none_or(|o| o == at) {
+                        if let Some(all) = all.as_deref_mut() {
+                            all.push((c, lead, at));
+                        }
                         let cand = (c, lead, pos == start);
                         if goal.is_none_or(|(gc, gf, _)| (cand.0, cand.1) < (gc, gf)) {
                             goal = Some(cand);
@@ -326,6 +370,10 @@ pub struct Transit {
     pub origin: Option<Pos>,
     /// The inventory that refused the stack last.
     pub refused: Option<Pos>,
+    /// The inventory a Logistical Sorter's round robin picked for it (kept apart in NBT,
+    /// `mekanism_transit_target`, so old saves read as before); routes go there while it can
+    /// be reached.
+    pub target: Option<Pos>,
 }
 
 pub const NO_SIDE: u8 = 6;
@@ -334,7 +382,7 @@ impl Transit {
     pub const INTS: usize = 10;
 
     pub fn fresh(from: Option<usize>, origin: Option<Pos>) -> Transit {
-        Transit { progress: 0, from: from.map_or(NO_SIDE, |d| d as u8), origin, refused: None }
+        Transit { progress: 0, from: from.map_or(NO_SIDE, |d| d as u8), origin, refused: None, target: None }
     }
 
     pub fn to_ints(&self) -> [i32; Transit::INTS] {
@@ -350,6 +398,7 @@ impl Transit {
             from: get(1).clamp(0, NO_SIDE as i32) as u8,
             origin: (get(2) != 0).then(|| [get(3), get(4), get(5)]),
             refused: (get(6) != 0).then(|| [get(7), get(8), get(9)]),
+            target: None,
         }
     }
 
@@ -380,7 +429,13 @@ pub fn advance(t: &mut Transit, speed: i32, g: &mut dyn Graph, pos: Pos, link: &
             return Action::Stay;
         }
     }
-    match route(g, pos, link, Transit::side(t.from), t.origin, t.refused) {
+    let from = Transit::side(t.from);
+    // A round-robin target first; once it cannot be reached (gone, full), any inventory.
+    let targeted = t.target.and_then(|only| route_only(g, pos, link, from, t.origin, t.refused, Some(only)));
+    if targeted.is_none() {
+        t.target = None;
+    }
+    match targeted.or_else(|| route(g, pos, link, from, t.origin, t.refused)) {
         Some(Hop { dir, deliver: true }) => Action::Deliver(dir),
         Some(Hop { dir, deliver: false }) => Action::Forward(dir),
         None => {
@@ -403,7 +458,7 @@ pub fn refused(t: &mut Transit, action: Action, at: Option<Pos>) {
 /// What the next block holds a stack by: entered through `entered` (the side
 /// of the next block it came through), `carry` progress over 100 kept.
 pub fn arrived(t: &Transit, entered: usize) -> Transit {
-    Transit { progress: t.progress % 100, from: entered as u8, origin: t.origin, refused: t.refused }
+    Transit { progress: t.progress % 100, from: entered as u8, origin: t.origin, refused: t.refused, target: t.target }
 }
 
 /// The side a player's look picks on a transporter at `pos`, as Mekanism's per-side hit boxes do:
@@ -635,6 +690,33 @@ mod tests {
     }
 
     #[test]
+    fn round_robin_lists_every_destination_and_a_target_is_followed() {
+        // A line east with a chest at its end, and a chest beside the start (west).
+        let mut w = World::default();
+        let start = [0, 0, 0];
+        let end = w.line(start, cube::EAST, 3, BASIC);
+        w.inventories.insert(end, (0, 64));
+        w.inventories.insert(step(start, cube::WEST), (0, 64));
+        let list = destinations(&mut w, start, &link(BASIC), None, None);
+        assert_eq!(list, vec![step(start, cube::WEST), end], "cheapest first");
+        assert_eq!(next_round_robin(&list, None), Some(list[0]));
+        assert_eq!(next_round_robin(&list, Some(list[0])), Some(list[1]));
+        assert_eq!(next_round_robin(&list, Some(list[1])), Some(list[0]), "wraps");
+        assert_eq!(next_round_robin(&list, Some([9, 9, 9])), Some(list[0]), "unknown last: first");
+        assert_eq!(next_round_robin(&[], None), None);
+        // The origin is not a destination.
+        assert_eq!(destinations(&mut w, start, &link(BASIC), None, Some(end)), vec![step(start, cube::WEST)]);
+        // A stack aimed at the far chest goes east, not into the near one, and keeps its target.
+        let mut t = Transit { progress: 100, target: Some(end), ..Transit::default() };
+        assert_eq!(advance(&mut t, 5, &mut w, start, &link(BASIC)), Action::Forward(cube::EAST));
+        assert_eq!(arrived(&t, cube::WEST).target, Some(end));
+        // A target that cannot be reached is dropped: the stack takes the cheapest way.
+        let mut lost = Transit { progress: 100, target: Some([50, 0, 0]), ..Transit::default() };
+        assert_eq!(advance(&mut lost, 5, &mut w, start, &link(BASIC)), Action::Deliver(cube::WEST));
+        assert_eq!(lost.target, None);
+    }
+
+    #[test]
     fn a_stack_goes_back_only_when_nothing_else_leads_anywhere() {
         let mut w = World::default();
         let start = [1, 0, 0];
@@ -689,15 +771,15 @@ mod tests {
 
     #[test]
     fn transit_is_saved_as_ints() {
-        let t = Transit { progress: 55, from: 3, origin: Some([-4, 70, 9]), refused: Some([1, 2, 3]) };
+        let t = Transit { progress: 55, from: 3, origin: Some([-4, 70, 9]), refused: Some([1, 2, 3]), target: None };
         assert_eq!(Transit::from_ints(&t.to_ints()), t);
         let none = Transit::fresh(None, None);
         assert_eq!(Transit::from_ints(&none.to_ints()), none);
         // Nonsense from an edited save is clamped.
         let bad = Transit::from_ints(&[-5, 99, 0]);
         assert_eq!((bad.progress, bad.from, bad.refused), (0, NO_SIDE, None));
-        assert_eq!(Transit::from_ints(&[]), Transit { progress: 0, from: 0, origin: None, refused: None });
-        assert_eq!(arrived(&Transit { progress: 130, from: 2, origin: None, refused: None }, 5).progress, 30);
+        assert_eq!(Transit::from_ints(&[]), Transit { progress: 0, from: 0, origin: None, refused: None, target: None });
+        assert_eq!(arrived(&Transit { progress: 130, from: 2, origin: None, refused: None, target: None }, 5).progress, 30);
     }
 
     #[test]

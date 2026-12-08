@@ -9,7 +9,7 @@ use crate::compat::{
     BlockEntityTickEvent, ContainerAcceptsEvent, HostExt, MenuButtonEvent, NativeScreen, ScreenDrawEvent, ServerExt,
 };
 
-use crate::{assemblicator, assemblicators, generator, generators, laser, lasers, miner, miners, oredicts, qios, securities, security, seismic, seismics};
+use crate::{assemblicator, assemblicators, chargepad, chargepads, generator, generators, laser, lasers, miner, miners, oredicts, qios, securities, security, seismic, seismics, sorter, sorters};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Block {
@@ -23,6 +23,10 @@ pub enum Block {
     Assemblicator,
     /// A Laser, Laser Amplifier or Laser Tractor Beam (`lasers.rs`).
     Laser(laser::Kind),
+    /// The Chargepad (`chargepads.rs`): no menu, no container.
+    Chargepad,
+    /// The Logistical Sorter (`sorters.rs`).
+    Sorter,
 }
 
 pub const OREDICTIONIFICATOR: &str = "mekanism:oredictionificator";
@@ -34,12 +38,14 @@ pub fn find(block: &str) -> Option<Block> {
         seismic::BLOCK => Some(Block::SeismicVibrator),
         security::DESK => Some(Block::SecurityDesk),
         assemblicator::BLOCK => Some(Block::Assemblicator),
+        chargepad::BLOCK => Some(Block::Chargepad),
+        sorter::BLOCK => Some(Block::Sorter),
         _ => qios::find(block).map(Block::Qio).or_else(|| laser::find(block).map(Block::Laser)),
     }
 }
 
-pub fn container(b: Block) -> ModContainer {
-    match b {
+pub fn container(b: Block) -> Option<ModContainer> {
+    Some(match b {
         Block::Oredictionificator => oredicts::container(),
         Block::DigitalMiner => miners::container(),
         Block::Qio(p) => qios::container(p),
@@ -47,18 +53,21 @@ pub fn container(b: Block) -> ModContainer {
         Block::SecurityDesk => securities::container(),
         Block::Assemblicator => assemblicators::container(),
         Block::Laser(k) => lasers::container(k),
-    }
+        Block::Chargepad => return None,
+        Block::Sorter => sorters::container(),
+    })
 }
 
 /// The miner, the vibrator and the Assemblicator hold energy (the Oredictionificator, QIO and the desk use none).
 pub fn energy_buffer(b: Block) -> Option<ModEnergyBuffer> {
     match b {
-        Block::Oredictionificator | Block::SecurityDesk => None,
+        Block::Oredictionificator | Block::SecurityDesk | Block::Sorter => None,
         Block::DigitalMiner => Some(miners::energy_buffer()),
         Block::Qio(_) => None,
         Block::SeismicVibrator => Some(seismics::energy_buffer()),
         Block::Assemblicator => Some(assemblicators::energy_buffer()),
         Block::Laser(k) => Some(lasers::energy_buffer(k)),
+        Block::Chargepad => Some(chargepads::energy_buffer()),
     }
 }
 
@@ -71,6 +80,9 @@ pub fn screen(b: Block) -> NativeScreen {
         Block::SecurityDesk => securities::screen(),
         Block::Assemblicator => assemblicators::screen(),
         Block::Laser(k) => lasers::screen(k),
+        // Never opened: the Chargepad has no menu.
+        Block::Chargepad => NativeScreen::default(),
+        Block::Sorter => sorters::screen(),
     }
 }
 
@@ -83,6 +95,8 @@ pub fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent, b: Block) {
         Block::SecurityDesk => securities::draw(host, event),
         Block::Assemblicator => assemblicators::draw(host, event),
         Block::Laser(k) => lasers::draw(host, event, k),
+        Block::Chargepad => {}
+        Block::Sorter => sorters::draw(host, event),
     }
 }
 
@@ -95,6 +109,8 @@ pub fn click(b: Block, at: [f32; 2], right: bool) -> Option<i32> {
         Block::SecurityDesk => securities::click(at),
         Block::Assemblicator => assemblicators::click(at),
         Block::Laser(k) => lasers::click(k, at),
+        Block::Chargepad => None,
+        Block::Sorter => sorters::click(at, right),
     }
 }
 
@@ -107,6 +123,8 @@ pub fn button(host: &mut dyn ServerHost, event: &mut MenuButtonEvent, b: Block) 
         Block::SecurityDesk => securities::button(host, event),
         Block::Assemblicator => assemblicators::button(host, event),
         Block::Laser(k) => lasers::button(event, k),
+        Block::Chargepad => {}
+        Block::Sorter => sorters::button(host, event),
     }
 }
 
@@ -119,13 +137,17 @@ pub fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, b: Bloc
         Block::SecurityDesk => securities::tick(host, event),
         Block::Assemblicator => assemblicators::tick(host, event),
         Block::Laser(k) => lasers::tick(host, event, k),
+        Block::Chargepad => chargepads::tick(host, event),
+        Block::Sorter => sorters::tick(host, event),
     }
 }
 
 pub fn accepts(event: &ContainerAcceptsEvent<'_>, b: Block) -> Flow {
     match b {
         Block::Oredictionificator => oredicts::accepts(event),
-        Block::DigitalMiner | Block::SeismicVibrator | Block::SecurityDesk | Block::Laser(_) => Flow::Continue,
+        Block::DigitalMiner | Block::SeismicVibrator | Block::SecurityDesk | Block::Chargepad | Block::Laser(_) => Flow::Continue,
+        // The hidden slot takes nothing (a shift-click would hide a stack in it).
+        Block::Sorter => Flow::Cancel,
         Block::Qio(p) => qios::accepts(event, p),
         Block::Assemblicator => if assemblicators::accepts(event) { Flow::Continue } else { Flow::Cancel },
     }
@@ -135,6 +157,10 @@ pub fn accepts(event: &ContainerAcceptsEvent<'_>, b: Block) -> Flow {
 pub fn place_block(host: &mut dyn ServerHost, item: &str, pos: [i32; 3]) -> bool {
     if is_tall(item) {
         place_tall(host, pos);
+        return true;
+    }
+    if item == sorter::BLOCK {
+        sorters::place(host, pos);
         return true;
     }
     if item != miner::BLOCK {

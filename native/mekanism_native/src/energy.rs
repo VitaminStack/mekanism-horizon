@@ -56,6 +56,11 @@ pub fn acceptor(block: &str, installed: &upgrade::Installed) -> Option<Acceptor>
     if block == super::laser::LASER {
         return Some(Acceptor { capacity: super::laser::LASER_CAPACITY, rate: super::laser::LASER_CAPACITY, sided: false });
     }
+    // The Chargepad (upstream: back and bottom only).
+    if block == super::chargepad::BLOCK {
+        let c = super::chargepad::CAPACITY;
+        return Some(Acceptor { capacity: c, rate: c, sided: false });
+    }
     // Machines take up to their whole buffer per call (no side config ported).
     machine::find(block).map(|m| {
         let capacity = m.upgraded(installed).capacity();

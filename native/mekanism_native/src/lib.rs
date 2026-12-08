@@ -50,6 +50,10 @@ mod bin;
 mod boiler;
 mod boilers;
 mod bins;
+mod card;
+mod cards;
+mod chargepad;
+mod chargepads;
 mod chemicals;
 mod compat;
 mod content_ids;
@@ -82,6 +86,9 @@ mod pump;
 mod pumps;
 mod radiation;
 mod radiations;
+mod readers;
+mod sorter;
+mod sorters;
 mod miner;
 mod miners;
 mod oredict;
@@ -95,6 +102,8 @@ mod sideconfigs;
 mod seismic;
 mod seismics;
 mod special;
+mod sps;
+mod spss;
 mod storage;
 mod storages;
 mod tank;
@@ -116,6 +125,9 @@ mod laser;
 mod lasers;
 mod worn;
 mod obsidian_tnt;
+mod mektools;
+mod walkie;
+mod mob_gear;
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{LazyLock, Mutex};
@@ -505,11 +517,14 @@ fn configure(host: &mut dyn ServerHost, pos: [i32; 3], face: [i32; 3]) -> bool {
 }
 
 /// What the block entity `id` with saved data `nbt` takes from a neighbour: `energy::acceptor`
-/// with its installed upgrades, and an Induction Port in input mode (its Horizon buffer).
+/// with its installed upgrades, an Induction Port in input mode (its Horizon buffer) and an SPS Port.
 fn acceptor(id: &str, nbt: &Compound) -> Option<energy::Acceptor> {
     if id == induction::PORT {
         let buffer = induction::PORT_BUFFER;
         return (!inductions::output(nbt)).then_some(energy::Acceptor { capacity: buffer, rate: buffer, sided: false });
+    }
+    if id == sps::PORT {
+        return Some(energy::Acceptor { capacity: sps::PORT_ENERGY, rate: sps::PORT_ENERGY, sided: false });
     }
     energy::acceptor(id, &process::installed(nbt))
 }
@@ -615,7 +630,7 @@ fn container(kind: Kind, block: &str) -> Option<ModContainer> {
         Kind::Multiblock(_) => Some(multiblocks::container(block)),
         Kind::Teleporter => Some(teleporters::container()),
         Kind::Entangloporter => Some(entangloporter::container()),
-        Kind::Special(b) => Some(special::container(b)),
+        Kind::Special(b) => special::container(b),
         // One hidden placeholder slot; all interactions are buttons.
         Kind::Cube { .. } => Some(ModContainer {
             slots: 1,
@@ -755,6 +770,7 @@ impl BlockPart for MekBlock {
             Kind::Special(special::Block::Qio(p)) if p != qios::Part::DriveArray => event.context.pitch,
             // Lasers face any of the six ways (`AttributeStateFacing` with `BlockStateProperties.FACING`).
             Kind::Special(special::Block::Laser(_)) => event.context.pitch,
+            Kind::Special(special::Block::Sorter) => event.context.pitch,
             Kind::Machine(_) | Kind::Factory(_) | Kind::Generator(_) | Kind::Pump { .. } | Kind::Special(_) => 0.0,
             Kind::Tank(t) if t.family == tank::Family::Chemical => 0.0,
             Kind::Bin(_) => 0.0,
@@ -1131,6 +1147,12 @@ impl MekanismNative {
             if item == CONFIGURATOR && sideconfigs::use_on(host, pos, face) {
                 return Flow::Cancel;
             }
+            if item == readers::ITEM && matches!(readers::use_on(host, pos), Flow::Cancel) {
+                return Flow::Cancel;
+            }
+            if item == card::ITEM && matches!(cards::use_on(host, &self.gear, pos), Flow::Cancel) {
+                return Flow::Cancel;
+            }
         }
         match kind(&host.block(pos)) {
             // Bins have no screen: every click on one is the bin's.
@@ -1335,6 +1357,10 @@ impl MekanismNative {
             event.lines.push(sideconfigs::tooltip(event.stack));
             return;
         }
+        if item == card::ITEM {
+            event.lines.extend(cards::tooltip(event.stack).map(|t| (t, 0xFF_AAAAAA)));
+            return;
+        }
         if let Some(t) = tank::tier_of(&item) {
             event.lines.push(tanks::tooltip(event.stack, t));
             return;
@@ -1367,6 +1393,9 @@ impl MekanismNative {
         }
         if item == CONFIGURATOR {
             return sideconfigs::use_item(host, &self.gear, event.stack);
+        }
+        if item == card::ITEM {
+            return cards::use_item(host, &self.gear);
         }
         if matches!(self.gear.use_item(host, event.stack), Flow::Cancel) {
             return Flow::Cancel;
@@ -1550,6 +1579,28 @@ impl Hooks for MekanismMod {
     fn entity_join_level(&self, host: &mut dyn ServerHost, event: &mut mod_api::EntityJoinLevelEvent<'_>) -> Flow {
         obsidian_tnt::entity_join_level(host, event);
         Flow::Continue
+    }
+
+    /// Mekanism Tools' paxel as a shovel (`mektools.rs`).
+    fn use_item_on_block(&self, host: HostSide, event: &mut mod_api::UseItemOnBlockEvent<'_>) -> Flow {
+        if mektools::use_item_on_block(host, event) { Flow::Cancel } else { Flow::Continue }
+    }
+
+    /// Mekanism Tools' spawn equipment for zombies, skeletons and piglins (`mektools.rs`, `mob_gear.rs`).
+    fn finalize_spawn(&self, host: &dyn Host, event: &mut mod_api::FinalizeSpawnEvent<'_>) -> Flow {
+        mektools::finalize_spawn(host, event);
+        Flow::Continue
+    }
+
+    /// Mekanism Additions' Walkie-Talkie: on/off and channel (`walkie.rs`).
+    fn right_click_item(&self, host: HostSide, event: &mut mod_api::RightClickItemEvent<'_>) -> Flow {
+        if walkie::right_click_item(host, event) { Flow::Cancel } else { Flow::Continue }
+    }
+
+    /// Mekanism Tools' "HP" durability line (`mektools.rs`) and the Walkie-Talkie's state (`walkie.rs`).
+    fn item_tooltip(&self, host: &dyn ClientHost, event: &mut mod_api::ItemTooltipEvent<'_>) {
+        mektools::item_tooltip(host, event);
+        walkie::item_tooltip(host, event);
     }
 
     fn player_died(&self, host: &mut dyn ServerHost, event: &mut PlayerDiedEvent<'_>) {
