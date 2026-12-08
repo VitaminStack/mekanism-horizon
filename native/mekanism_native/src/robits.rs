@@ -122,6 +122,12 @@ fn state(host: &mut dyn ServerHost, id: u32) -> Option<Compound> {
     STATE.get_existing(host, Holder::Entity(id)).ok().flatten()
 }
 
+/// The stored state, `Err` when the attachment cannot be read: callers that write or discard abort
+/// then, rather than acting on a default.
+fn read_state(host: &mut dyn ServerHost, id: u32) -> Result<Option<Compound>, ()> {
+    STATE.get_existing(host, Holder::Entity(id)).map_err(|_| ())
+}
+
 /// The state as the tick needs it: `Err` when the attachment cannot be read (the tick is skipped),
 /// `Ok(None)` for a Robit that was never placed from its item.
 fn ticked_state(host: &mut dyn ServerHost, id: u32) -> Result<Option<Compound>, ()> {
@@ -145,10 +151,11 @@ fn save(host: &mut dyn ServerHost, id: u32, c: Compound) {
     let _ = STATE.set(host, Holder::Entity(id), c);
 }
 
-fn slots(host: &mut dyn ServerHost, id: u32) -> mod_api::StackList<ItemResource> {
-    let mut list = ITEMS.get_existing(host, Holder::Entity(id)).ok().flatten().unwrap_or_default();
+/// The 29 slots; `Err` when the attachment cannot be read (no value is an empty inventory).
+fn slots(host: &mut dyn ServerHost, id: u32) -> Result<mod_api::StackList<ItemResource>, ()> {
+    let mut list = ITEMS.get_existing(host, Holder::Entity(id)).map_err(|_| ())?.unwrap_or_default();
     list.resize(SLOTS, None);
-    list
+    Ok(list)
 }
 
 fn save_slots(host: &mut dyn ServerHost, id: u32, list: mod_api::StackList<ItemResource>) {
@@ -300,10 +307,11 @@ fn spawn(host: &mut dyn ServerHost, s: Spawn) {
 }
 
 /// `getItemVariant` + `drop`: the Robit as an item (energy, slots, name, skin) where it stands.
-fn drop_item(host: &mut dyn ServerHost, e: EntityRef, st: &Compound) {
+/// Whether the item entity was spawned: only then may the Robit be discarded.
+fn drop_item(host: &mut dyn ServerHost, e: EntityRef, st: &Compound) -> bool {
     let id = e.id();
-    let Some(mut item) = compat::stack_of(&*host, ITEM, 1) else { return };
-    let list = slots(host, id);
+    let Some(mut item) = compat::stack_of(&*host, ITEM, 1) else { return false };
+    let Ok(list) = slots(host, id) else { return false };
     let name = e.nbt(host).and_then(|n| n.get(&"CustomName".into()).cloned());
     edit_data(&mut item, |d| {
         d.insert(crate::ITEM_ENERGY.into(), Tag::Int(int(st, ENERGY)));
@@ -319,7 +327,7 @@ fn drop_item(host: &mut dyn ServerHost, e: EntityRef, st: &Compound) {
             d.insert(ITEM_SKIN.into(), Tag::String(skin.as_str().into()));
         }
     });
-    let _ = e.spawn_at_location(host, item, 0.3);
+    matches!(e.spawn_at_location(host, item, 0.3), Ok(Some(_)))
 }
 
 // --- ticking -------------------------------------------------------------------------------------
@@ -408,13 +416,17 @@ fn smelt(host: &mut dyn ServerHost, st: &mut Compound, list: &mut mod_api::Stack
     let mut energy = int(st, ENERGY);
     let mut progress = int(st, PROGRESS);
     let input = stack(&list[SMELT_IN]);
+    // The recipe list is cloned out so the lock is not held across the host's ingredient tests.
     let found = input.as_ref().and_then(|input| {
-        let mut recipes = lock(&crate::NATIVE.recipes);
-        recipes
+        let candidates: Vec<(mod_api::Ingredient, u32, ItemStack)> = lock(&crate::NATIVE.recipes)
             .processing(&*host, machine::SMELTING)
             .iter()
-            .find(|r| r.input.test(&*host, input) && input.count() >= r.count)
-            .and_then(|r| Some((r.count, r.output.clone()?)))
+            .filter_map(|r| Some((r.input.clone(), r.count, r.output.clone()?)))
+            .collect();
+        candidates
+            .into_iter()
+            .find(|(ingredient, count, _)| ingredient.test(&*host, input) && input.count() >= *count)
+            .map(|(_, count, output)| (count, output))
     });
     let out = found.as_ref().and_then(|(_, o)| crate::merged(&*host, stack(&list[SMELT_OUT]).as_ref(), o));
     let before = (energy, progress);
@@ -434,9 +446,40 @@ fn smelt(host: &mut dyn ServerHost, st: &mut Compound, list: &mut mod_api::Stack
     before != (energy, progress)
 }
 
+/// The Robits in loaded levels (`entity_join_level` / `entity_leave_level`): entity ticks are asked
+/// for only while there is one.
+static LIVE: Mutex<std::collections::BTreeSet<u32>> = Mutex::new(std::collections::BTreeSet::new());
+
 /// Whether the game should tell entity ticks (`entity_tick_listened`).
 pub fn listened() -> bool {
-    true
+    !lock(&LIVE).is_empty()
+}
+
+pub fn entity_join_level(event: &mod_api::EntityJoinLevelEvent<'_>) {
+    if event.kind == ENTITY && !event.cancelled {
+        lock(&LIVE).insert(event.entity);
+    }
+}
+
+/// A Robit left its level (killed, discarded, unloaded): its in-memory entries go. Upstream drops
+/// nothing on death (`EntityRobit` has no death loot or inventory spill; `/kill` loses its contents).
+pub fn entity_leave_level(event: &mod_api::EntityLeaveLevelEvent<'_>) {
+    if event.kind == ENTITY {
+        forget(event.entity);
+    }
+}
+
+fn forget(id: u32) {
+    lock(&LIVE).remove(&id);
+    lock(&LAST).remove(&id);
+    lock(&INIT).remove(&id);
+}
+
+pub fn server_stopping() {
+    lock(&LIVE).clear();
+    lock(&LAST).clear();
+    lock(&INIT).clear();
+    lock(&WINDOWS).clear();
 }
 
 pub fn entity_tick_post(host: &mut dyn ServerHost, event: &mod_api::EntityTickPostEvent<'_>) {
@@ -446,7 +489,7 @@ pub fn entity_tick_post(host: &mut dyn ServerHost, event: &mod_api::EntityTickPo
     let id = event.entity;
     let Some(e) = host.entity(id) else { return };
     if !e.added_to_level(&*host) {
-        lock(&LAST).remove(&id);
+        forget(id);
         return;
     }
     let mut st = match ticked_state(host, id) {
@@ -467,10 +510,10 @@ pub fn entity_tick_post(host: &mut dyn ServerHost, event: &mod_api::EntityTickPo
                 .level(&dimension)
                 .filter(|l| l.is_loaded(&*host, pos))
                 .is_some_and(|l| l.block(&*host, pos).is_none_or(|b| b.id(&*host) != chargepad::BLOCK));
-            if gone {
-                drop_item(host, e, &st);
+            // Not dropped (no item spawned): it stays and is checked again next second.
+            if gone && drop_item(host, e, &st) {
                 e.discard(host);
-                lock(&LAST).remove(&id);
+                forget(id);
                 return;
             }
         }
@@ -488,7 +531,7 @@ pub fn entity_tick_post(host: &mut dyn ServerHost, event: &mod_api::EntityTickPo
         energy = (energy - robit::travel_energy(moved)).max(0);
     }
     set_int(&mut st, ENERGY, energy);
-    let mut list = slots(host, id);
+    let Ok(mut list) = slots(host, id) else { return };
     let mut changed = false;
     if int(&st, PICKUP) != 0 {
         changed |= collect(host, e, feet, &mut list);
@@ -569,10 +612,13 @@ pub fn entity_interact(host: HostSide, event: &mut mod_api::EntityInteractEvent<
     let id = u32::try_from(event.entity).ok()?;
     let e = host.entity(id)?;
     if sneaking && held == crate::CONFIGURATOR {
-        let st = state(host, id).unwrap_or_default();
-        drop_item(host, e, &st);
+        // Only a Robit whose state reads and whose item spawned goes.
+        let Ok(Some(st)) = read_state(host, id) else { return Some(InteractionResult::Fail) };
+        if !drop_item(host, e, &st) {
+            return Some(InteractionResult::Fail);
+        }
         e.discard(host);
-        lock(&LAST).remove(&id);
+        forget(id);
         return Some(InteractionResult::SuccessServer);
     }
     lock(&OPENS).push((player.uuid, id));
@@ -607,7 +653,7 @@ fn named(host: &dyn mod_api::Host, item: &str, name: String) -> Option<ItemStack
 
 fn view(host: &mut dyn ServerHost, id: u32) -> Vec<Option<ItemStack>> {
     let st = state(host, id).unwrap_or_default();
-    let list = slots(host, id);
+    let list = slots(host, id).unwrap_or_else(|()| vec![None; SLOTS]);
     let mut items: Vec<Option<ItemStack>> = vec![None; SIZE];
     for (i, slot) in list.iter().take(INVENTORY).enumerate() {
         items[i] = stack(slot);
@@ -661,8 +707,8 @@ pub fn menu_clicked(host: &mut dyn ServerHost, event: &mod_api::MenuClickedEvent
     let (Ok(slot), Some(menu), Some(e)) = (usize::try_from(event.slot), host.menu(event.uuid, event.window), host.entity(id)) else {
         return true;
     };
-    let mut st = state(host, id).unwrap_or_default();
-    let mut list = slots(host, id);
+    // A read error changes nothing (writing defaults back would lose the Robit's data).
+    let (Ok(Some(mut st)), Ok(mut list)) = (read_state(host, id), slots(host, id)) else { return true };
     match slot {
         B_FOLLOW => {
             let on = int(&st, FOLLOW) == 0;

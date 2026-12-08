@@ -102,6 +102,18 @@ charging).
 - Unverified: whether entity attachments with a codec save with the entity (first use of `AttachmentType` in
   this mod); the state is also kept in memory until the first tick sees it stored.
 
+### Review fixes (Wave 6 review, after merging `test/wave6-acceptance`)
+- A Robit is discarded only after its item entity spawned (`drop_item` reports it): home-missing check and
+  sneak + Configurator. An attachment read error (state or slots) aborts the tick, the pick-up or the window
+  click instead of acting on defaults.
+- Death: upstream `EntityRobit` has no death loot and spills no inventory (no loot table, no `dropEquipment`
+  override), so `/kill` loses its contents there too; nothing is spilled here either. The in-memory entries
+  (`LAST`, `INIT`, live set) are cleared in `entity_leave_level` and `server_stopping`.
+- `entity_tick_listened` answers true only while a Robit is in a loaded level (live set from
+  `entity_join_level`/`entity_leave_level`), so other entities' ticks are not asked for otherwise.
+- Smelting copies the candidate recipes (ingredient, count, output) out of `NATIVE.recipes` and drops the lock
+  before the host's ingredient tests.
+
 ## 4. Horizon notes
 
 - HORIZON_REQUESTS request 5: general entities are unusable at `8a268c6` (see above); the Robit is built on a
