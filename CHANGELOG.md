@@ -6,6 +6,11 @@ Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon `8a268c6` (2026-12-07; unti
 
 ## [Unreleased] (as of 2026-12-08)
 
+### Horizon pin moved to the installable Nightly (2026-12-08)
+- `content/mekanism/horizon-mod.toml` pins `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` (`nightly-2026-12-06-11cd443`) instead of GitLab `8a268c6`: the launcher (0.2.109-mirror.5) installs only that Nightly, built off the old GitHub history, and GitLab `8a268c6` has no installable build. The ported code compiles unchanged against its SDK.
+- Built for instance `horizon` with `horizon-launcher native-build <package> --instance horizon --version nightly-2026-12-06-11cd443` (`native-11cd443-5a5dfd29e7c6`, 146 s). `--server-output` does not work on Windows for this SDK (server engine only for Linux). Not tested in game.
+- `scripts/Install-Horizon-Tool.ps1` still installs `cargo-horizon-mod` from GitLab `8a268c6` (11cd4438 is not on GitLab).
+
 ### Wave 4: vanilla recipes (M05, M11)
 Built, compiles at `8a268c6`, not tested in game; details and in-game checklist in `docs/sessions/w4-vanilla-recipes.md`.
 - Energized Smelter and Smelting Factories read every `minecraft:smelting` recipe (vanilla, all mods, data packs) and any `mekanism:smelting` recipe through `recipes_of_type`, as upstream. `scripts/gen_smelting.py`, its 32 generated `mekanism:smelting` copies and the `--vanilla` step are removed.
