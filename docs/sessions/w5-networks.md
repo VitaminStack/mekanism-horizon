@@ -209,3 +209,27 @@ Pipes and tubes:
 4. A tube with hydrogen from an Electrolytic Separator to a Chemical Tank. Restart and check the amounts.
 
 Conductors: None on a side stops heat through it.
+
+## Review (Wave 5 manager), after merging `test/wave5-acceptance`
+
+1. **Lock re-entry.** `with_networks` holds the registry lock while it calls the host: `give`, `fluid_insert`,
+   `energy_insert`, `fluid_extract_exact` and `change_mod_block_entity`.
+   - Those calls run other mods' capability handlers and our own providers.
+   - Nothing read proves that none of them can tick a block entity or fire a hook that reaches `with_networks`
+     on the same thread. A std `Mutex` is not re-entrant, so that would deadlock.
+   - Fix: `with_networks` now uses `try_lock`, as `post` does. A nested call skips that transmitter's network
+     step for the tick, and its share stays in its own saved data. Events from inside are queued, as before.
+2. **Chunk unload order.** Horizon fires `chunk_unload` after the chunk's last save.
+   - In `horizon-client/src/game/native_hooks/shared.rs`, `native_chunks_unloaded` is documented as "after
+     their last save".
+   - The hook doc in `on_chunk_unloaded.rs` says "the chunk is saved before it unloads".
+   - So the comment in `network.rs` was right. The `lib.rs` `chunk_unload` comment ("before it is saved") was
+     wrong and is corrected.
+   - Rule: the unload path writes no NBT. Transmitters only drop members from memory.
+   - Found in passing: `entangloporter::unloaded` moves the windows into the pool in that hook. The chunk on disk
+     keeps its full windows, so the content can exist twice after a reload.
+   - That code belongs to another session and is not changed here. It is marked `TODO(w5-review)` in
+     `entangloporter.rs` and reported to the manager.
+
+Gates after the merge: `cargo check` 0 errors (42 warnings, none in the files of this session);
+`cargo test -q` 429 passed; `validate_content.py` OK; `parity.py --check` 0 regressions.
