@@ -16,9 +16,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use mod_api::{
-    ArrowLooseEvent, ClientHost, ClientTickPostEvent, Compound, EntityShootBowEvent, EquipmentSlot, Flow, HostSide,
-    IPayloadContext, IPayloadHandler, InventoryTickEvent, ItemStack, LivingBreatheEvent, LivingFallEvent,
-    OnUseTickEvent, PayloadBytes, PayloadHandleError, PayloadId, PlayerRef, ServerHost, Tag, Text, UseDurationEvent,
+    ClientHost, ClientTickPostEvent, Compound, EquipmentSlot, Flow, HostSide, IPayloadContext, IPayloadHandler,
+    InventoryTickEvent, ItemStack, LivingBreatheEvent, LivingFallEvent, OnUseTickEvent, PayloadBytes,
+    PayloadHandleError, PayloadId, PlayerRef, ReleaseUsingEvent, ServerHost, Tag, Text, UseAnimation,
+    UseAnimationEvent, UseDurationEvent,
 };
 
 use super::compat::{ClientExt, HostExt, ServerExt};
@@ -43,6 +44,8 @@ const CHEST: [i32; 2] = [102, 38];
 const EYE: f64 = 1.62;
 /// Use ticks the flamethrower can be held: vanilla's bow and crossbow take 72000.
 const FLAME_USE_TICKS: i32 = 72_000;
+/// The ammunition the Electric Bow shoots.
+const ARROW: &str = "minecraft:arrow";
 
 #[derive(Clone, Copy)]
 struct Snap {
@@ -294,26 +297,50 @@ impl State {
         }
     }
 
-    /// A bow that cannot pay for its shot does not release it.
-    pub fn arrow_loose(&self, event: &mut ArrowLooseEvent<'_>) -> Flow {
-        if item_of(event.stack) != gear::ELECTRIC_BOW {
-            return Flow::Continue;
+    /// `ItemElectricBow.releaseUsing`: a draw let go shoots an arrow as `BowItem` does, and only
+    /// when the bow pays for it. Horizon draws and shoots only `minecraft:bow` itself, so the
+    /// shot is ours: an arrow summoned from the eye with the draw's speed. Creative players shoot
+    /// without energy or arrows (`MekanismUtils.isPlayingMode`). The energy is booked here and
+    /// paid at the main hand's next `inventory_tick` (`held`), as the stack is read-only here.
+    pub fn release_using(&self, host: HostSide, event: &mut ReleaseUsingEvent<'_>) {
+        // `entity` is None for the player whose hand acts; mobs do not hold this bow.
+        if item_of(event.stack) != gear::ELECTRIC_BOW || event.entity.is_some() {
+            return;
         }
+        // The world changes only where it runs; a client's own release shoots nothing.
+        let HostSide::Server(host) = host else { return };
+        let Some(player) = host.acting_player() else { return };
+        if player.game_mode == 3 {
+            return;
+        }
+        let power = gear::bow_power(gear::BOW_USE_TICKS - event.time_left);
+        if power < gear::BOW_MIN_POWER {
+            return;
+        }
+        let creative = player.game_mode == 1;
         let fire = mode_byte(event.stack).unwrap_or(0) != 0;
-        if gear::bow_can_shoot(energy_of(event.stack), fire) { Flow::Continue } else { Flow::Cancel }
-    }
-
-    /// An arrow left the bow: book its energy, and light it in fire mode.
-    pub fn entity_shoot_bow(&self, host: &mut dyn ServerHost, event: &mut EntityShootBowEvent<'_>) {
-        let Some(held) = host.held_stack(event.player).filter(|h| item_of(h) == gear::ELECTRIC_BOW) else { return };
-        let fire = mode_byte(&held).unwrap_or(0) != 0;
-        self.bow_cost.lock().unwrap().insert(event.player, gear::bow_cost(fire));
-        if fire {
-            let mut nbt = Compound::default();
-            nbt.insert(key(&nbt, "Fire"), Tag::Short(i16::MAX));
-            let dimension = host.dimension().to_owned();
-            host.merge_entity_nbt(&dimension, event.projectile, nbt);
+        if !creative {
+            let owed = self.bow_cost.lock().unwrap().get(&player.uuid).copied().unwrap_or(0);
+            if !gear::bow_can_shoot(energy_of(event.stack) - owed, fire) || host.take_items(ARROW, 1) == 0 {
+                return;
+            }
         }
+        let dimension = host.dimension().to_owned();
+        let from = [player.position[0], player.position[1] + EYE - 0.1, player.position[2]];
+        let arrow = arrow_nbt(&player, power, fire, creative);
+        if host.summon(&dimension, ARROW, from, arrow).is_none() {
+            if !creative {
+                host.give_items(ARROW, 1);
+            }
+            return;
+        }
+        if !creative {
+            *self.bow_cost.lock().unwrap().entry(player.uuid).or_insert(0) += gear::bow_cost(fire);
+        }
+        // `BowItem.shootProjectile`'s sound, at the middle of its random pitch.
+        let pitch = 1.0 / 1.4 + power * 0.5;
+        host.play_sound("minecraft:entity.arrow.shoot", player.position, 7, 1.0, pitch);
+        event.used = true;
     }
 
     /// Sneaking with the item in hand changes its mode (Free Runners, Jetpack, Scuba Tank, Bow,
@@ -352,13 +379,45 @@ impl State {
     }
 }
 
+/// The arrow a bow draw of `power` shoots (`BowItem.shootProjectile`: `shootFromRotation(power * 3,
+/// inaccuracy 1)`, critical at full power; `ProjectileWeaponItem.useAmmo`: pickup only for an
+/// arrow that was used up), as `/summon` takes it. The fire mode lights it as Flame does.
+fn arrow_nbt(player: &super::compat::ServerPlayer, power: f32, fire: bool, creative: bool) -> Compound {
+    let dir = gear::look(player.yaw, player.pitch);
+    let speed = f64::from(power) * gear::BOW_SPEED;
+    let double = |v: f64| Tag::Double(v.to_bits());
+    let float = |v: f32| Tag::Float(v.to_bits());
+    let u = player.uuid;
+    let mut nbt = Compound::default();
+    nbt.insert(key(&nbt, "Motion"), Tag::List(dir.iter().map(|d| double(d * speed)).collect()));
+    nbt.insert(key(&nbt, "Rotation"), Tag::List(vec![float(player.yaw), float(player.pitch)]));
+    nbt.insert(key(&nbt, "Owner"), Tag::IntArray(vec![(u >> 96) as i32, (u >> 64) as i32, (u >> 32) as i32, u as i32]));
+    nbt.insert(key(&nbt, "pickup"), Tag::Byte(if creative { 2 } else { 1 }));
+    nbt.insert(key(&nbt, "crit"), Tag::Byte(i8::from(power >= 1.0)));
+    nbt.insert(key(&nbt, "damage"), double(gear::ARROW_DAMAGE));
+    if fire {
+        nbt.insert(key(&nbt, "Fire"), Tag::Short((gear::BOW_FIRE_SECONDS * 20) as i16));
+    }
+    nbt
+}
+
 // --- flamethrower ---------------------------------------------------------------------------
 
 impl State {
-    /// A flamethrower is held down like a bow, and starts only with hydrogen.
+    /// A flamethrower is held down like a bow, and starts only with hydrogen. The Electric Bow is
+    /// drawn as long as vanilla's (`BowItem.getUseDuration`).
     pub fn use_duration(&self, event: &mut UseDurationEvent<'_>) {
-        if item_of(event.stack) == gear::FLAMETHROWER {
-            event.duration = FLAME_USE_TICKS;
+        match item_of(event.stack) {
+            gear::FLAMETHROWER => event.duration = FLAME_USE_TICKS,
+            gear::ELECTRIC_BOW => event.duration = gear::BOW_USE_TICKS,
+            _ => {}
+        }
+    }
+
+    /// The Electric Bow is drawn with the bow pose (`BowItem.getUseAnimation`).
+    pub fn use_animation(&self, event: &mut UseAnimationEvent<'_>) {
+        if item_of(event.stack) == gear::ELECTRIC_BOW {
+            *event.animation = UseAnimation::Bow;
         }
     }
 

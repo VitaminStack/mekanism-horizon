@@ -87,6 +87,16 @@ pub(super) fn rewrite_slot(host: &mut dyn ServerHost, uuid: u128, slot: i32, cha
         .unwrap_or(false)
 }
 
+/// Mutate the main-hand stack of player `uuid` now, in place (item and count stay): what the use
+/// hooks hold. False when the hand is empty, the change touches item or count, or the write is
+/// refused (the player not in the level in place, a client's copy).
+pub(super) fn rewrite_hand(host: &mut dyn ServerHost, uuid: u128, change: impl FnOnce(&mut ItemStack)) -> bool {
+    let place = ItemPlace::PlayerHand { player: uuid, hand: mod_api::Hand::Main };
+    let mut change = Some(change);
+    host.transaction(|h, tx| Ok::<bool, ()>(change.take().is_some_and(|c| place.edit(h, tx, c))))
+        .unwrap_or(false)
+}
+
 /// A copy of the stack in `slot` (`inventory_tick` numbering) of player `uuid`.
 pub(super) fn slot_stack(host: &mut dyn ServerHost, uuid: u128, slot: i32) -> Option<ItemStack> {
     ItemPlace::PlayerSlot { player: uuid, slot }.stack(host)
@@ -178,12 +188,16 @@ pub(super) fn dir_of(face: [i32; 3]) -> Direction {
 pub(super) type Edit = Box<dyn FnOnce(&mut ItemStack) + Send>;
 
 impl State {
-    /// Queue a change of the main-hand stack. The use hooks run with the player's state swapped in,
-    /// where the inventory cannot be written, so `inventory_tick` applies it a moment later.
-    // TODO(pin-move): `ItemPlace::PlayerHand { .. }.edit` may change the held stack inside a use hook
-    // now (not checked in game); then this queue through `inventory_tick` is not needed.
-    pub(super) fn edit_held(&self, host: &mut dyn ServerHost, change: impl FnOnce(&mut ItemStack) + Send + 'static) -> bool {
+    /// Change the main-hand stack. The use hooks run with the player's state in place, so
+    /// `ItemPlace::PlayerHand` writes it at once (`rewrite_hand`). Where that is refused (an empty
+    /// hand, another level), or earlier changes still wait, it is queued for the hand's next
+    /// `inventory_tick`, as the old API needed for every change.
+    pub(super) fn edit_held(&self, host: &mut dyn ServerHost, change: impl Fn(&mut ItemStack) + Send + 'static) -> bool {
         let Some(player) = host.acting_player() else { return false };
+        let waiting = self.pending.lock().unwrap().get(&player.uuid).is_some_and(|q| !q.is_empty());
+        if !waiting && rewrite_hand(host, player.uuid, &change) {
+            return true;
+        }
         self.queue(player.uuid, Box::new(change));
         true
     }
