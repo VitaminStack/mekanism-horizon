@@ -10,8 +10,8 @@ As of 30.11.2026 (after the wave 1 acceptance of 18.11.2026), version 0.2.0 (con
 - **One native package.** Since 0.3.0 `mekanism` (with the generators) is one native package in `horizon-native-mods/`; the old content packages `mekanism.hmod` and `mekanismgenerators.hmod` must leave `horizon-mods/` (`Build-Content.ps1` removes them).
 - **No configuration.** Values (tiers, energy use, material values, TNT radius) are fixed Mekanism defaults. Horizon content has no config.
 - **Multiplayer, mod interop (AE2 and others), performance** with many machines, and shader compatibility are not systematically tested.
-- **Transport without networks.** Universal Cables, pipes, tubes, conductors and Logistical Transporters exist, but each block has its own buffer and evens out with its neighbors per tick; there is no shared network (details below). The Logistical Sorter is missing.
-- **Mekanism energy only.** Cables and machines reach only Mekanism blocks: Horizon gives mods no energy access to foreign blocks.
+- **Transmitter networks (Wave 5, built, not tested in game).** Universal Cables, pipes and tubes form networks with a shared buffer ([sessions/w5-networks.md](sessions/w5-networks.md)); each transmitter keeps its share in its own NBT. Gaps: Push/None sides still take what other mods or Horizon's fluid path push in (Horizon's buffers have per-type faces), one push enters at most the touched transmitter's free room, no network redstone mode or Network Reader. Conductors and Logistical Transporters keep their per-block logic. The Logistical Sorter is missing.
+- **Energy to other mods** goes through cables only (Horizon's `ENERGY` capability, Wave 5, not tested in game); cubes and generators still push only into Mekanism blocks.
 - **Mod fluids (built, not tested in game).** The 22 Mekanism and Generators fluids are world fluids with block and bucket since Wave 4 (`docs/sessions/w4-mod-fluids.md`). Missing: light level, density, temperature and viscosity (Horizon's world fluid has no such fields), a drinkable Nutritional Paste Bucket, fluid item slots (machines take buckets by right click instead; the Dynamic Tank only on its valves). Tank contents of mod fluids are drawn as water in the fluid's colour.
 - **Native tests do not run with `cargo test`.** The crate `native/mekanism_native` depends on Horizon's mod API SDK and is built only by the launcher (a local type check needs the SDK source, see the session doc). CI only checks content validation and `logic/energy`.
 - **Line-ending warnings** (`LF will be replaced by CRLF`) on `git add` under Windows are harmless.
@@ -127,17 +127,17 @@ Details and feasibility per item: [ITEM_HOOKS.md](ITEM_HOOKS.md).
 
 Basic tiers accepted in game on 13.11.2026. Not tested: Advanced to Ultimate tiers, 200+ pipes, chunk unload, sounds, tooltips, crafting recipes.
 
-- **No network**: capacity and rate of a tier apply per block, not per network. Long lines buffer more than Mekanism would. Throughput is the tier rate per block and tick.
-- **No side modes**: Pull/Push/Off and the Configurator are missing. Pipes only take what neighbors push into them (tank auto-eject downward, machine outputs, pump upward). They do not pull from tanks.
+- **Networks (Wave 5, not tested in game)**: pipes and tubes share one tank per network (sum of capacities) and send it whole per tick; see [sessions/w5-networks.md](sessions/w5-networks.md). The 13.11.2026 acceptance was of the old per-block logic.
+- **Side modes (Wave 5)**: Normal/Push/Pull/None by Configurator (Configurate mode, sneak cycles the clicked face). Push/None do not stop Horizon's own fluid path from filling the pipe.
 - **Model**: Mekanism's OBJ models (custom loader) are missing in Horizon. The parts are cuboids. Since wave 1 the selection box follows the arms (`0cd5d54`).
-- **Connections** are set by the tick (`down`..`east`) with up to one tick of delay and one check per neighbor per tick. Many pipes can make this noticeable.
+- **Connections** (`down`..`east`) of network members are redrawn only after a change next to them, a formation or a chunk load (Wave 5); conductors still check every tick.
 - **Heat**: only conductor to conductor and to the Heat Generator. Each conductor calculates on its own in tick order instead of in one network round.
 
 ## Wave 1: cables, transport, multiblocks, teleport, special machines (accepted in part on 18.11.2026)
 
 Results: [TESTLOG.md](TESTLOG.md), "Wave 1 acceptance". Session notes: [sessions/](sessions/).
 
-- **Universal Cables** (4 tiers): each cable has its own buffer and evens out with its neighbors every tick, no shared network. Generators output only to the front and the bottom, and the cable shows no arm to generators. The Basic Solar Generator outputs only downward. Load test (100+ cables), chunk borders and redstone are open.
+- **Universal Cables** (4 tiers): shared network since Wave 5 (built, not tested in game, [sessions/w5-networks.md](sessions/w5-networks.md)). Generators output only to the front and the bottom, and the cable shows no arm to generators. The Basic Solar Generator outputs only downward. Load test (100+ cables), chunk borders and redstone are open.
 - **Logistical Transporters**: accepted in game (Pull by sneak + right-click on an arm, items flow chest to chest). Not tested in game: tier speeds, Restrictive, Diversion with redstone. Dijkstra over at most 512 blocks, no colors, no stack merging, no path prediction. Two full transporters that want to swap stacks can block each other (nothing is lost).
 - **Factories** (36 with the 4 Smelting Factories) and **Tier Installers**: built, not accepted in game. The capacity formula differs from the original.
 - **Dynamic Tank** and **Induction Matrix**: accepted in game. Higher cell/provider tiers are untested. Contents live in the master block: if it is destroyed without a neighboring member, they are gone. Forming and dissolving are polled and can take up to about 10 s. No energy/item slots, no redstone output.
