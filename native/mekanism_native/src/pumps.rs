@@ -139,6 +139,8 @@ impl pump::PumpWorld for World<'_> {
         let (rule, default) = match liquid {
             Liquid::Water => ("water_source_conversion", true),
             Liquid::Lava => ("lava_source_conversion", false),
+            // A world fluid makes no new sources (`WorldFluid::source_conversion` off, as Mekanism's).
+            Liquid::World(_) => return false,
         };
         match self.level.game_rule(&*self.host, rule) {
             Ok(Some(GameRuleValue::Bool(b))) => b,
@@ -225,11 +227,7 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, 
         (p.tank, p.energy, p.operating, used, None, finished, Saved::Plenisher(p.state))
     } else {
         let state = pump::PumpState {
-            active: match read_energy(nbt, PUMP_TYPE) {
-                1 => Some(Liquid::Water),
-                2 => Some(Liquid::Lava),
-                _ => None,
-            },
+            active: Liquid::from_save_id(read_energy(nbt, PUMP_TYPE)),
             nodes: read_list(nbt, PUMP_NODES),
         };
         let mut p = pump::Pump { energy, operating, tank, state };
@@ -256,7 +254,7 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, 
     tanks::write_fluid(&mut e.nbt, tank.id.as_deref(), tank.amount);
     match saved {
         Saved::Pump(state) => {
-            write_int(&mut e.nbt, PUMP_TYPE, state.active.map_or(0, |l| if l == Liquid::Water { 1 } else { 2 }));
+            write_int(&mut e.nbt, PUMP_TYPE, Liquid::save_id(state.active));
             write_list(&mut e.nbt, PUMP_NODES, state.nodes.iter());
         }
         Saved::Plenisher(state) => {

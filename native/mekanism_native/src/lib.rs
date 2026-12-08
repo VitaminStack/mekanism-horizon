@@ -1303,8 +1303,10 @@ impl Hooks for MekanismMod {
     fn register(&self, r: &mut dyn Registrar, _cx: &RegistrationContext) {
         // Mekanism's fluids and chemicals live in the tanks by id (`mekanism:brine`, `mekanism:chemical/hydrogen`).
         // The old game took any id string; 8a268c6 resolves only declared fluids (others stay unresolved
-        // and unreachable through `FLUIDS`), so each is declared as a tank-only fluid of the package.
-        for id in (2..).map_while(chemicals::id_at) {
+        // and unreachable through `FLUIDS`), so each chemical is declared as a tank-only fluid of the
+        // package. The fluids are world fluids, declared by their content files (`horizon/fluid/<id>.json`,
+        // w4-mod-fluids) under the same ids: a second declaration here would be refused.
+        for id in (2..).map_while(chemicals::id_at).filter(|id| chemicals::is_chemical(id)) {
             if let Some(path) = id.strip_prefix("mekanism:") {
                 r.declare_fluid(path);
             }
@@ -1373,6 +1375,19 @@ impl Hooks for MekanismMod {
 
     fn loot_drops(&self, host: &mut dyn ServerHost, event: &mut LootDropsEvent<'_>) {
         NATIVE.loot_drops(host, event);
+    }
+
+    /// The world fluids' flowing sprites (Mekanism's `FluidTypeRenderProperties`): the still sprite and
+    /// tint are in their content files; heavy water has none and draws water's textures in its tint.
+    fn register_fluid_models(&self, _context: &RegistrationContext, event: &mut mod_api::RegisterFluidModelsEvent<'_>) {
+        for (fluid, flowing) in chemicals::WORLD_FLUIDS {
+            let Some(flowing) = flowing else { continue };
+            let mut model = mod_api::FluidModel::default();
+            model.fluid = fluid.to_owned();
+            model.flowing = Some(flowing.to_owned());
+            model.overlay = Some("minecraft:block/water_overlay".to_owned());
+            event.models.push(model);
+        }
     }
 
     /// The Wind Generator's tower and blades (Mekanism's `RenderWindGenerator`) and the

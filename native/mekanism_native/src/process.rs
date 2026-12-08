@@ -208,24 +208,27 @@ fn mix(host: &dyn Host, m: &Machine, t: &FluidTanks, recipes: &mut Recipes, flui
 }
 
 /// One tick of the Electrolytic Separator: the first recipe whose fluid is in
-/// the input tank, with room in both output tanks, runs once at `usage`;
-/// without energy it waits. Returns whether it ran.
+/// the input tank, with room in both output tanks, runs once at `usage` times
+/// its `energy_multiplier`; without energy it waits. Returns whether it ran.
 fn separate(host: &dyn Host, m: &Machine, t: &FluidTanks, recipes: &mut Recipes, fluids: &mut [Fluid], energy: &mut i32) -> bool {
     if *energy < m.usage {
         return false;
     }
-    let ran = recipes.separating(host, m.recipe).iter().any(|r| {
-        machine::convert(
-            fluids,
-            t,
-            (machine::SEPARATOR_INPUT, &r.input.0, r.input.1),
-            &[(machine::SEPARATOR_LEFT, &r.left.0, r.left.1), (machine::SEPARATOR_RIGHT, &r.right.0, r.right.1)],
-        )
+    let cost = recipes.separating(host, m.recipe).iter().find_map(|r| {
+        let cost = m.usage.saturating_mul(r.energy_multiplier);
+        (*energy >= cost
+            && machine::convert(
+                fluids,
+                t,
+                (machine::SEPARATOR_INPUT, &r.input.0, r.input.1),
+                &[(machine::SEPARATOR_LEFT, &r.left.0, r.left.1), (machine::SEPARATOR_RIGHT, &r.right.0, r.right.1)],
+            ))
+        .then_some(cost)
     });
-    if ran {
-        *energy -= m.usage;
+    if let Some(cost) = cost {
+        *energy -= cost;
     }
-    ran
+    cost.is_some()
 }
 
 /// One tick of the Rotary Condensentrator in its mode (`fluid_to_chemical`):
