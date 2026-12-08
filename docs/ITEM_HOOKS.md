@@ -62,12 +62,12 @@ Status: **implemented** (in this branch, tested in-game, see [TESTLOG.md](TESTLO
 | Geiger Counter, Dosimeter | blocked (system) | no radiation system; item model states (`item_model_property`) would be feasible |
 | Dictionary | implemented | Right-click on a block: block and item tags; right-click in the air: tags of the item in the offhand. Only tags from the generated list (no list hook) |
 | Crafting Formula | blocked (system) | belongs to the Formulaic Assemblicator (missing); item NBT for recipe lists would be feasible |
-| Network Reader | blocked (system) | reads transmitter networks (cables, pipes; M07/M08 open) |
+| Network Reader | implemented (Wave 5, not tested in game) | right click on a cable, pipe, tube, conductor or transporter: upstream's network lines (transmitters, acceptors, stored, capacity, temperature); the network is the connected run of one transmitter kind, summed per block; no throughput. Other blocks: the connected sides (`network_reader.mekanism.connected`). `readers.rs` |
 | Portable QIO Dashboard | blocked (system, ingredient) | needs the QIO Dashboard and frequencies (M10 open), the recipe needs polonium pellets |
 
 ## Items not built
 
-Items without a function are deliberately not registered (Geiger Counter, Dosimeter, Crafting Formula, Network Reader, Portable QIO Dashboard, Hazmat, MekaSuit, Meka-Tool, HDPE Elytra, Jetpack, Free Runners, Scuba, Electric Bow, Flamethrower). A craftable item that does nothing would be fake. Order of the next candidates: Electric Bow, Free Runners, Scuba, Jetpack, Flamethrower.
+Items without a function are deliberately not registered (Geiger Counter, Dosimeter, Crafting Formula, Portable QIO Dashboard, Hazmat, MekaSuit, Meka-Tool, HDPE Elytra, Jetpack, Free Runners, Scuba, Electric Bow, Flamethrower). A craftable item that does nothing would be fake. Order of the next candidates: Electric Bow, Free Runners, Scuba, Jetpack, Flamethrower.
 
 ## Values
 
