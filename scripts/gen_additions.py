@@ -257,6 +257,17 @@ def main(up):
         dst = OUT / f'assets/{NS}/textures/entity/{f.name}'
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(f, dst)
+    # The entity: a content living type on the parrot template (balloon.rs: a native general entity is not sent to
+    # clients at Horizon 8a268c6). Upstream `EntityBalloon` is a plain `Entity` with no health: 1 here (a parrot
+    # has 6), though every hit is cancelled and pops it; no shadow (`BalloonRenderer` keeps the renderer's 0).
+    dump(OUT / f'data/{NS}/horizon/entity_type/balloon.json',
+         {'template': 'minecraft:parrot', 'shadow_radius': 0.0, 'attributes': {'minecraft:max_health': 1.0}})
+    # `AdditionsTags.DamageTypes.BALLOON_INVULNERABLE`; `#neoforge:is_magic` made optional (no NeoForge tags here) and
+    # its vanilla members added. balloon.rs does not read the tag: it checks the same members.
+    dump(OUT / f'data/{NS}/tags/damage_type/balloon_invulnerable.json',
+         {'replace': False, 'values': ['#minecraft:is_fall', {'id': '#neoforge:is_magic', 'required': False},
+                                       'minecraft:magic', 'minecraft:indirect_magic', 'minecraft:drown',
+                                       'minecraft:fly_into_wall']})
 
     # --- recipes: every recipe whose Mekanism item ids are registered ---
     # Recolour recipes use NeoForge's `difference` ingredient (resolved by Horizon's crafting loader);

@@ -28,7 +28,7 @@ Colors: Upstream tints the gray textures at runtime (block/item color providers)
 Taken over: Plastic base blocks and Glow Panels (with `mekanism:hdpe_sheet`, Wave 3), Slabs, Stairs, Fences, Gates, Roads, Reinforced, Glow, Transparent (shaped/shapeless) and the Slick recipes of the Enrichment Chamber, as far as all Mekanism ingredients are registered. Not included:
 
 - Recoloring (`neoforge:difference` ingredient) and Painting Machine recipes (`mekanism:painting`, M06).
-- Pigment extraction, Balloons. (The Walkie-Talkie recipe is in since Wave 5.)
+- Pigment extraction. (The Walkie-Talkie recipe is in since Wave 5, the balloon recipes since Wave 6.)
 
 ## Differences from the original (Horizon limits, nothing faked)
 
@@ -49,15 +49,15 @@ Taken over: Plastic base blocks and Glow Panels (with `mekanism:hdpe_sheet`, Wav
 
 Upstream's radio is a TCP voice server for microphone audio (`common/voice`, `client/voice`), off by default (`voice_server.enabled = false`); Horizon has no microphone input or audio streaming for mods, so there is no radio, and the tooltip shows upstream's default "disabled" line. No mode key: the channel changes by a plain right click (upstream passes that click). Details: [sessions/w5-entities-paxel.md](sessions/w5-entities-paxel.md).
 
-## Balloons (server side only)
+## Balloons
 
-Since Wave 6 ([sessions/w6-additions-fold.md](sessions/w6-additions-fold.md)): the 18 balloon items with upstream's models, recipes (dye, recolour, painting) and the `mekanismadditions:balloons` tag; the native general entity type `mekanismadditions:balloon` (`balloon.rs`, `balloon_logic.rs`). Use: a free balloon rises and pops at the build limit; sneak + use on a block latches it above the block; sneak + use on a mob latches it and lifts the mob. Horizon `8a268c6`/`11cd4438` does not send general entities to clients, so **the balloon itself is invisible and cannot be hit**; hitting the mob pops its balloon instead, and balloons do not latch to players.
+Since Wave 6 ([sessions/w6-additions-fold.md](sessions/w6-additions-fold.md)): the 18 balloon items with upstream's models, recipes (dye, recolour, painting) and the `mekanismadditions:balloons` tag; the entity type `mekanismadditions:balloon` (`balloon.rs`, `balloon_logic.rs`), a content living type on the parrot template (as the Robit on the cat: Horizon `8a268c6` does not send native general entities to clients). Use: a free balloon rises and pops at the build limit; sneak + use on a block latches it above the block; sneak + use on a mob or player latches it and lifts them (not a player in creative flight). It is drawn with upstream's balloon model in its colour; a hit, or any damage but fall, magic, drowning and flying into a wall, pops it (sound, dust in its colour, no drop). Differences: the parrot's hit box (0.5 x 0.9 instead of 0.4 x 0.45), clicks on the balloon do nothing (no parrot taming or lead).
 
 ## Not built: baby mobs, spawn eggs (blocked)
 
 Checked against Horizon `8a268c6` (names confirmed in the `11cd4438` SDK), details in [sessions/w5-entities-paxel.md](sessions/w5-entities-paxel.md) and [sessions/w6-additions-fold.md](sessions/w6-additions-fold.md):
 
-- **Baby mobs** (Bogged, Creeper, Enderman, Parched, Skeleton, Stray, Wither Skeleton): upstream registers own types `mekanismadditions:baby_*` of the adult's class. A content `entity_type` copies only `snowball`, `cat`, `parrot`, `villager`, `wandering_trader`, `wolf` or `zombie` (`horizon-mod-package/src/content.rs`, `ENTITY_TEMPLATES`); a native general type is `Misc` (no natural spawning, no mob AI). The namespace is owned since Wave 6, but that does not help without a monster template. The upstream values are kept in `native/mekanism_native/src/baby_logic.rs` (not registered). So there is no baby type for `biome_modifier` `add_spawns` to name. A stand-in on scaled vanilla mobs would not be the upstream entity (no `/summon mekanismadditions:baby_*`, other save id) and is not built.
+- **Baby mobs** (Bogged, Creeper, Enderman, Parched, Skeleton, Stray, Wither Skeleton): upstream registers own types `mekanismadditions:baby_*` of the adult's class. A content `entity_type` copies only `snowball`, `cat`, `parrot`, `villager`, `wandering_trader`, `wolf` or `zombie` (`horizon-mod-package/src/content.rs`, `ENTITY_TEMPLATES`); a native general type is `Misc` (no natural spawning, no mob AI). The namespace is owned since Wave 6, but that does not help without a monster template. The upstream values are kept in `native/mekanism_native/src/baby_logic.rs` (not registered). So there is no baby type for `biome_modifier` `add_spawns` to name. A stand-in on scaled vanilla mobs would not be the upstream entity (no `/summon mekanismadditions:baby_*`, other save id) and is not built (porting manager's decision of 2026-12-08).
 - **Spawn Eggs**: depend on the baby types.
 
 These items stay open in `TODO.md`.

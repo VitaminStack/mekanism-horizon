@@ -1,5 +1,5 @@
 {
-  "meta": {"upstream": "mekanism/Mekanism@26.3", "upstream_commit": "1002465710e8ebb828aefe992e46359a2ca2a621", "mods": ["mekanism", "mekanismgenerators", "mekanismtools", "mekanismadditions"], "categories": ["items", "blocks", "recipes", "tags", "models", "textures", "lang", "loot"], "statuses": ["done", "partial", "blocked", "missing"], "entries": 13069},
+  "meta": {"upstream": "mekanism/Mekanism@26.3", "upstream_commit": "8f3187d547b78ac1c7244feb825a15d55dcc4c12", "mods": ["mekanism", "mekanismgenerators", "mekanismtools", "mekanismadditions"], "categories": ["items", "blocks", "recipes", "tags", "models", "textures", "lang", "loot"], "statuses": ["done", "partial", "blocked", "missing"], "entries": 13069},
   "entries": [
     {"id":"mekanism:advanced_bin","mod":"mekanism","cat":"items","horizon":"mekanism:advanced_bin","status":"done","file":"content/mekanism/assets/mekanism/items/advanced_bin.json"},
     {"id":"mekanism:advanced_chemical_tank","mod":"mekanism","cat":"items","horizon":"mekanism:advanced_chemical_tank","status":"done","file":"content/mekanism/assets/mekanism/items/advanced_chemical_tank.json"},

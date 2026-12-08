@@ -1579,6 +1579,7 @@ impl Hooks for MekanismMod {
         event.models.extend(generator::WIND_PARTS.iter().map(|(model, _, _)| (*model).to_owned()));
         event.models.push(generator::ADVANCED_SOLAR_TOP.to_owned());
         event.models.push(robits::MODEL.to_owned());
+        event.models.extend(balloon::MODELS.iter().map(|m| (*m).to_owned()));
     }
 
     fn on_equip(&self, host: &mut dyn ServerHost, event: &mut OnEquipEvent<'_>) {
@@ -1646,6 +1647,7 @@ impl Hooks for MekanismMod {
             let time = multiblocks::game_time(host);
             qio_portable::server_tick(host, time);
             robits::server_tick(host, time);
+            balloon::server_tick(host);
         }
     }
 
@@ -1715,27 +1717,29 @@ impl Hooks for MekanismMod {
         }
     }
 
-    /// Mekanism Additions' balloons: hitting a mob pops the balloon latched to it (`balloon.rs`).
-    fn attack_entity(&self, host: &mut dyn ServerHost, event: &mut mod_api::AttackEntityEvent<'_>) -> Flow {
-        balloon::attack_entity(host, event);
-        Flow::Continue
+    /// Mekanism Additions' balloons: a hit pops the balloon (`balloon.rs`).
+    fn attack_entity(&self, _host: &mut dyn ServerHost, event: &mut mod_api::AttackEntityEvent<'_>) -> Flow {
+        if balloon::attack_entity(event) { Flow::Cancel } else { Flow::Continue }
     }
 
-    /// The Robit (`robits.rs`): its tick and its window.
+    /// The Robit (`robits.rs`): its tick and its window; the balloon's tick (`balloon.rs`).
     fn entity_tick_listened(&self, _host: &mut dyn ServerHost, event: &mut mod_api::EntityTickListenedEvent) {
-        event.listened |= robits::listened();
+        event.listened |= robits::listened() || balloon::listened();
     }
 
     fn entity_tick_post(&self, host: &mut dyn ServerHost, event: &mut mod_api::EntityTickPostEvent<'_>) {
         robits::entity_tick_post(host, event);
+        balloon::entity_tick_post(host, event);
     }
 
     fn register_entity_renderers(&self, _context: &RegistrationContext, event: &mut mod_api::RegisterEntityRenderersEvent<'_>) {
         event.renderers.register(robit::ENTITY.to_owned(), robits::renderer());
+        event.renderers.register(balloon_logic::ENTITY.to_owned(), balloon::renderer());
     }
 
     fn model_baking_completed(&self, host: &mut dyn ClientHost, _event: &mut mod_api::ModelBakingCompletedEvent) {
         robits::model_baking_completed(host);
+        balloon::model_baking_completed(host);
     }
 
     /// Mekanism Tools' spawn equipment for zombies, skeletons and piglins (`mektools.rs`, `mob_gear.rs`).
@@ -1783,7 +1787,7 @@ impl Hooks for MekanismMod {
     fn living_incoming_damage(&self, level: &mut dyn LevelRandomHost, event: &mut LivingIncomingDamageEvent<'_>) -> Flow {
         NATIVE.gear.damage(level, event);
         NATIVE.modules.damage(event);
-        if robits::living_incoming_damage(event) { Flow::Cancel } else { Flow::Continue }
+        if robits::living_incoming_damage(event) | balloon::living_incoming_damage(event) { Flow::Cancel } else { Flow::Continue }
     }
 
     // Meka-Tool and MekaSuit (W6, `modules.rs`).
@@ -1829,6 +1833,7 @@ impl Hooks for MekanismMod {
     fn client_tick_post(&self, host: &mut dyn ClientHost, event: &mut ClientTickPostEvent) {
         NATIVE.worn.client_tick_post(host, event);
         robits::client_tick(host);
+        balloon::client_tick(host);
     }
 
     /// `/mekanism_security trust|untrust|list`: the Security Desk's trusted list (`securities.rs`).
