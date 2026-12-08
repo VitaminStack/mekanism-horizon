@@ -43,6 +43,9 @@ BLOCKS = {
     'fusion_reactor_port': (ACTIVE, {'active': 'false'}),
     'fusion_reactor_logic_adapter': ({}, {}),
 }
+# Shell blocks of a native multiblock (M09/M10): barrel template so they open their menu, `formed` set by the
+# native mod, menu data slots = the module's DATA_LEN (turbine.rs).
+SHELLS = {'turbine_valve': 32, 'turbine_vent': 32}
 # Upstream recipe ids (under data/mekanismgenerators/recipe) of the new blocks.
 RECIPES = ['turbine/valve', 'turbine/vent', 'fission_reactor/port', 'fission_reactor/logic_adapter',
            'reactor/controller', 'reactor/port', 'reactor/logic_adapter']
@@ -101,6 +104,11 @@ def main(up):
         if props:
             decl['state_properties'] = props
             decl['default_state'] = default
+        if id_ in SHELLS:
+            decl['template'] = 'minecraft:barrel'
+            decl['state_properties'] = {**props, 'formed': {'type': 'boolean'}}
+            decl['default_state'] = {'facing': 'north', **default, 'formed': 'false'}
+            dump(OUT / f'data/{NS}/horizon/menu/{id_}.json', {'slots': 1, 'data_slots': SHELLS[id_], 'results': [0]})
         dump(OUT / f'data/{NS}/horizon/block/{id_}.json', decl)
         copy(gen / f'data/{NS}/loot_table/blocks/{id_}.json', OUT / f'data/{NS}/loot_table/blocks/{id_}.json', True)
         copy(res / f'blockstates/{id_}.json', OUT / f'assets/{NS}/blockstates/{id_}.json', True)
