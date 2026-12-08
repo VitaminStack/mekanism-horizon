@@ -98,6 +98,9 @@ pub mod turbine;
 /// Fission Reactor simulation logic (M10), not wired to Horizon yet.
 #[path = "../../../native/mekanism_native/src/fission.rs"]
 pub mod fission;
+/// Supercritical Phase Shifter shape and polonium to antimatter process (M10, Wave 5).
+#[path = "../../../native/mekanism_native/src/sps.rs"]
+pub mod sps;
 /// Frequency registry and shared buffers (M08).
 #[path = "../../../native/mekanism_native/src/frequency.rs"]
 pub mod frequency;

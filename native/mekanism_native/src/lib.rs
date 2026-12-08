@@ -95,6 +95,8 @@ mod sideconfigs;
 mod seismic;
 mod seismics;
 mod special;
+mod sps;
+mod spss;
 mod storage;
 mod storages;
 mod tank;
