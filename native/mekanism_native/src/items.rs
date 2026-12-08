@@ -260,6 +260,7 @@ impl State {
         let item = compat::item_id(&*host, &held);
         if matches!(item.as_str(), gear::DICTIONARY | gear::GAUGE_DROPPER | gear::CANTEEN | super::module::MEKA_TOOL)
             || super::worn::chemical_of(&item).is_some()
+            || super::modules::tank(&held).is_some()
         {
             self.clicked.lock().unwrap().insert(player.uuid, Instant::now());
         }
@@ -274,6 +275,12 @@ impl State {
                 self.dropper(host, &held, pos, face, sneaking)
             }
             gear::CANTEEN => self.canteen_fill(host, &held, pos, face),
+            // The MekaSuit's module tanks (W6): hydrogen for the Jetpack Unit, paste for the
+            // Nutritional Injection Unit, drawn the same way.
+            _ if super::modules::tank(&held).is_some() => match super::modules::tank(&held) {
+                Some((chemical, capacity)) => self.chemical_fill(host, &held, chemical, capacity, pos, face),
+                None => Flow::Continue,
+            },
             // A Hohlraum fills with D-T fuel from a tank holding it (upstream: in a chemical tank's slot).
             super::fusion::HOHLRAUM => {
                 self.chemical_fill(host, &held, super::fusion::FUEL, super::fusion::HOHLRAUM_CAPACITY as i32, pos, face)

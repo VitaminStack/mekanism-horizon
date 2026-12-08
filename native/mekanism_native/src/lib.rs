@@ -145,6 +145,7 @@ mod walkie;
 mod mob_gear;
 mod module;
 mod modules;
+mod suit;
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{LazyLock, Mutex};
@@ -405,6 +406,8 @@ struct MekanismNative {
     worn: worn::State,
     /// The Meka-Tool and MekaSuit (`modules.rs`).
     modules: modules::State,
+    /// The MekaSuit's worn module effects (`suit.rs`).
+    suit: suit::State,
 }
 
 impl MekanismNative {
@@ -1528,6 +1531,7 @@ impl Hooks for MekanismMod {
         r.menu_part(assemblicator::MENU, assemblicators::Menu);
         r.menu_part(module::STATION, modules::Menu);
         worn::register(r);
+        suit::register(r);
         balloon::register(r);
 
         stabilizers::register(r);
@@ -1629,6 +1633,7 @@ impl Hooks for MekanismMod {
         let HostSide::Server(host) = host else { return };
         teleporters::player_tick(host, event.player);
         NATIVE.worn.player_tick(host, event.player);
+        NATIVE.suit.player_tick(host, event.player);
         radiations::player_tick(host, event.player);
     }
 
@@ -1818,8 +1823,14 @@ impl Hooks for MekanismMod {
         NATIVE.worn.living_breathe(event);
     }
 
+    /// The local player's jump, for the Hydraulic Propulsion Unit (W6, `suit.rs`).
+    fn living_jump(&self, _context: &dyn LoopContext, event: &mut mod_api::LivingJumpEvent<'_>) {
+        NATIVE.suit.living_jump(event.entity);
+    }
+
     fn client_tick_post(&self, host: &mut dyn ClientHost, event: &mut ClientTickPostEvent) {
         NATIVE.worn.client_tick_post(host, event);
+        NATIVE.suit.client_tick(host);
         robits::client_tick(host);
     }
 

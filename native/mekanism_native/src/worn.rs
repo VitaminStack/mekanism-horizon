@@ -34,7 +34,7 @@ const SNAP_LIFE: Duration = Duration::from_millis(1_000);
 const THRUST_LIFE: Duration = Duration::from_millis(300);
 /// Client to server: one byte, 1 while the jetpack pushes.
 const THRUST_CHANNEL: &str = "mekanism:jet_thrust";
-/// Server to client: `[mode, has_fuel]`, mode 255 when no jetpack is worn.
+/// Server to client: `[mode, has_fuel, mB a tick]`, mode 255 when no jetpack is worn.
 const STATE_CHANNEL: &str = "mekanism:jet_state";
 /// The armour slots `inventory_tick` reports: 100 to 103 (feet to head), as the hook's doc says;
 /// 36 to 39 as docs/ITEM_HOOKS.md has it.
@@ -59,6 +59,8 @@ struct Snap {
 struct Client {
     mode: Option<JetMode>,
     fuel: bool,
+    /// mB the worn jetpack burns a tick: the thrust is 0.15 for each.
+    units: u8,
     at: Option<Instant>,
     last: Option<[f64; 3]>,
     thrusting: bool,
@@ -76,7 +78,7 @@ pub struct State {
     /// When the server last saw a jetpack thrust, by entity id.
     thrust_eid: Mutex<HashMap<u32, Instant>>,
     /// The state last sent to a player's client: `[mode, has_fuel]`, and when.
-    told: Mutex<HashMap<u128, ([u8; 2], Instant)>>,
+    told: Mutex<HashMap<u128, ([u8; 3], Instant)>>,
     /// Players whose step height this mod raised.
     stepped: Mutex<HashSet<u128>>,
     /// Energy a bow shot owes, by player.
@@ -206,20 +208,22 @@ impl State {
             gear::JETPACK | gear::JETPACK_ARMORED => {
                 self.snap(eid, |s| s.scuba = false);
                 let stack = stack.unwrap();
-                let (fluid, fuel) = fluid_of(&stack);
-                let fuel = if fluid.as_deref() == Some(gear::HYDROGEN) { fuel } else { 0 };
                 let mode = JetMode::from_byte(mode_byte(&stack).unwrap_or(0));
-                let fresh = self.thrust.lock().unwrap().get(&uuid).is_some_and(|t| t.elapsed() < THRUST_LIFE);
-                if fresh && mode != JetMode::Disabled && fuel >= gear::JET_FUEL_PER_TICK {
-                    self.thrust_eid.lock().unwrap().insert(eid, Instant::now());
-                    // Creative flight uses no fuel, as in Mekanism.
-                    if host.acting_player().is_some_and(|p| p.game_mode != 1) {
-                        Self::rewrite(host, uuid, slot, |s| {
-                            set_fluid(s, Some(gear::HYDROGEN), fuel - gear::JET_FUEL_PER_TICK)
-                        });
+                self.jet(host, uuid, eid, slot, &stack, mode, gear::JET_FUEL_PER_TICK);
+            }
+            // The MekaSuit's Jetpack Unit (W6): the same jetpack, its mode and thrust from the
+            // module's config.
+            super::module::BODYARMOR => {
+                self.snap(eid, |s| s.scuba = false);
+                let stack = stack.unwrap();
+                let m = super::modules::modules_of(&stack);
+                match m.enabled("mekanism:jetpack_unit") {
+                    Some(unit) => {
+                        let mode = JetMode::from_byte(unit.get("jetpack_mode") as u8);
+                        self.jet(host, uuid, eid, slot, &stack, mode, super::module::jet_fuel(unit));
                     }
+                    None => self.tell(host, uuid, None),
                 }
-                self.tell(host, uuid, Some([mode.byte(), u8::from(fuel > 0)]));
             }
             _ => {
                 self.snap(eid, |s| s.scuba = false);
@@ -228,9 +232,32 @@ impl State {
         }
     }
 
-    /// Tell a player's client what the worn jetpack is, when it changes and every second.
-    fn tell(&self, host: &mut dyn ServerHost, uuid: u128, now: Option<[u8; 2]>) {
-        let now = now.unwrap_or([255, 0]);
+    /// One tick of a worn jetpack burning `per_tick` mB while the client says it pushes (less when
+    /// less is left: the push scales down with it, as `useJetpackFuel`).
+    #[allow(clippy::too_many_arguments)]
+    fn jet(&self, host: &mut dyn ServerHost, uuid: u128, eid: u32, slot: i32, stack: &ItemStack, mode: JetMode, per_tick: i32) {
+        let (fluid, fuel) = fluid_of(stack);
+        let fuel = if fluid.as_deref() == Some(gear::HYDROGEN) { fuel } else { 0 };
+        let fresh = self.thrust.lock().unwrap().get(&uuid).is_some_and(|t| t.elapsed() < THRUST_LIFE);
+        let burn = per_tick.min(fuel);
+        if fresh && mode != JetMode::Disabled && burn > 0 {
+            self.thrust_eid.lock().unwrap().insert(eid, Instant::now());
+            // Creative flight uses no fuel, as in Mekanism.
+            if host.acting_player().is_some_and(|p| p.game_mode != 1) {
+                Self::rewrite(host, uuid, slot, |s| {
+                    let (_, have) = fluid_of(s);
+                    set_fluid(s, Some(gear::HYDROGEN), (have - burn).max(0))
+                });
+            }
+        }
+        let units = per_tick.min(fuel.max(1)).clamp(1, 255) as u8;
+        self.tell(host, uuid, Some([mode.byte(), u8::from(fuel > 0), units]));
+    }
+
+    /// Tell a player's client what the worn jetpack is, when it changes and every second:
+    /// `[mode, has_fuel, mB burnt a tick]`.
+    fn tell(&self, host: &mut dyn ServerHost, uuid: u128, now: Option<[u8; 3]>) {
+        let now = now.unwrap_or([255, 0, 1]);
         let mut told = self.told.lock().unwrap();
         let due = told.get(&uuid).is_none_or(|(last, at)| *last != now || at.elapsed() > Duration::from_secs(1));
         if due && !(now[0] == 255 && !told.contains_key(&uuid)) {
@@ -535,6 +562,7 @@ impl State {
         let mut c = self.client.lock().unwrap();
         c.mode = (data[0] != 255).then(|| JetMode::from_byte(data[0]));
         c.fuel = data[1] != 0;
+        c.units = data.get(2).copied().unwrap_or(1).max(1);
         c.at = Some(Instant::now());
     }
 
@@ -559,7 +587,8 @@ impl State {
         let active = gear::jet_active(mode, ascending, descending, on_ground);
         if active {
             let up = gear::jet_up(me.yaw, me.pitch);
-            let next = gear::jet_motion(mode, v, up, ascending, descending, on_ground, descending);
+            let thrust = gear::JET_THRUST * f64::from(c.units.max(1));
+            let next = gear::jet_motion_at(thrust, mode, v, up, ascending, descending, on_ground, descending);
             host.push_player([
                 (next[0] - v[0]) as f32,
                 (next[1] - v[1]) as f32,

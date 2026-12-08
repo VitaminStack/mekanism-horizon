@@ -111,6 +111,41 @@ fn energy_in(data: &Compound) -> i32 {
     read_energy(data, ENERGY_KEY).max(0)
 }
 
+/// A module container's stored energy.
+pub fn energy_of(stack: &ItemStack) -> i32 {
+    compat::custom_data(stack).map_or(0, |d| energy_in(&d))
+}
+
+/// Add `d` FE (negative: take) to the module container in a player's `slot`, read fresh.
+pub fn add_energy(host: &mut dyn ServerHost, uuid: u128, slot: i32, d: i32) {
+    items::rewrite_slot(host, uuid, slot, move |s| edit(s, |_, e| *e = e.saturating_add(d)));
+}
+
+/// The tank a module adds to its piece (`ItemMekaSuitArmor` tank specs): hydrogen for the
+/// Jetpack Unit, `24,000 mB` a unit, in the body armour; nutritional paste for the Nutritional
+/// Injection Unit, 128,000 mB, in the helmet. `(chemical, capacity)`.
+pub fn tank(stack: &ItemStack) -> Option<(&'static str, i32)> {
+    let m = modules_of(stack);
+    match container_of(stack)? {
+        Container::Body => match m.count("mekanism:jetpack_unit") {
+            0 => None,
+            n => Some((gear::HYDROGEN, module::jetpack_capacity(n))),
+        },
+        Container::Helmet if m.count("mekanism:nutritional_injection_unit") > 0 => Some((gear::NUTRITIONAL_PASTE, module::PASTE_CAPACITY)),
+        _ => None,
+    }
+}
+
+/// `ModuleJetpackUnit.onRemoved` and the paste tank alike: what no longer fits the tank is let out.
+fn clamp_tank(stack: &mut ItemStack) {
+    let (fluid, have) = items::fluid_of(stack);
+    let Some(fluid) = fluid else { return };
+    let cap = tank(stack).filter(|(f, _)| *f == fluid).map_or(0, |(_, c)| c);
+    if have > cap {
+        items::set_fluid(stack, Some(&fluid), cap);
+    }
+}
+
 /// Energy capacity and charge rate of a module container (`ModuleEnergyUnit`).
 fn limits(data: &Compound) -> (i32, i32) {
     let m = read_data(data);
@@ -132,6 +167,7 @@ fn edit(stack: &mut ItemStack, change: impl FnOnce(&mut Modules, &mut i32)) {
         let energy = energy.clamp(0, m.capacity());
         d.insert(key(d, ENERGY_KEY), Tag::Int(energy));
     });
+    clamp_tank(stack);
 }
 
 /// A stack of `n` modules of type `def`, as the module recipes make them.
@@ -221,11 +257,15 @@ pub fn tooltip(stack: &ItemStack) -> Vec<(Text, u32)> {
                 Container::Boots => "MekaSuit Boots",
             })
             .collect();
-        return vec![
+        let mut lines = vec![
             (Text::translate(format!("description.{}", def.id.replace(':', ".")), Vec::new()), grey),
             (Text::literal(format!("Max installed: {}", def.max)), grey),
             (Text::literal(format!("Fits: {}", on.join(", "))), grey),
         ];
+        if let Some(reason) = module::unavailable(def.id) {
+            lines.push((Text::literal(reason), 0xFF_FF5555));
+        }
+        return lines;
     }
     if container_of(stack).is_none() {
         return Vec::new();
@@ -236,6 +276,10 @@ pub fn tooltip(stack: &ItemStack) -> Vec<(Text, u32)> {
         Text::literal(format!("Stored: {} / {} FE", cube::si(energy_in(&data) as i64), cube::si(m.capacity() as i64))),
         grey,
     )];
+    if let Some((fluid, cap)) = tank(stack) {
+        let name = if fluid == gear::HYDROGEN { "Hydrogen" } else { "Nutritional Paste" };
+        lines.push((Text::literal(format!("{name}: {} / {cap} mB", items::fluid_of(stack).1)), grey));
+    }
     for i in &m.0 {
         let state = if i.enabled { "" } else { " (off)" };
         lines.push((Text::literal(format!("{} x{}{state}", humanize(i.def.id), i.count)), grey));
@@ -536,6 +580,10 @@ pub(super) fn destroy(host: &mut dyn ServerHost, pos: [i32; 3]) -> bool {
 struct Piece {
     container: Container,
     energy: i32,
+    /// The Inhalation Purification Unit is on (it takes magic damage).
+    magic: bool,
+    /// The Geothermal Generator Unit's share of fire damage (`module::heat_ratio`).
+    heat: f32,
     /// When its slot last ticked: a piece taken off stops counting after `SNAP_LIFE`.
     at: Instant,
 }
@@ -562,6 +610,19 @@ const UNABSORBED: [&str; 8] = [
     "minecraft:in_wall",
     "minecraft:cramming",
     "mekanism:radiation",
+];
+
+/// `mekanism:is_preventable_magic`, which the Inhalation Purification Unit takes.
+const MAGIC: [&str; 2] = ["minecraft:magic", "minecraft:indirect_magic"];
+/// `minecraft:is_fire`, which the Geothermal Generator Unit takes a share of.
+const FIRE: [&str; 7] = [
+    "minecraft:in_fire",
+    "minecraft:campfire",
+    "minecraft:on_fire",
+    "minecraft:lava",
+    "minecraft:hot_floor",
+    "minecraft:fireball",
+    "minecraft:unattributed_fireball",
 ];
 
 fn piece_index(c: Container) -> u8 {
@@ -663,14 +724,34 @@ impl State {
         if amount <= 0.0 {
             return;
         }
+        let kind = event.source.damage_type;
         let mut absorbed = 0.0f32;
-        let mut owed = self.owed.lock().unwrap();
-        for p in pieces {
-            let (share, used) = module::absorb(p.energy, amount, p.container.absorption() * module::SUIT_UNSPECIFIED_RATIO, absorbed, module::SUIT_ENERGY_DAMAGE);
+        let mut used = vec![0i32; pieces.len()];
+        // First the modules that take a kind of damage (`ICustomModule.getDamageAbsorbInfo`): the
+        // Inhalation Purification Unit magic, the Geothermal Generator Unit fire (for no energy).
+        for (i, p) in pieces.iter().enumerate() {
+            if p.magic && MAGIC.contains(&kind) && absorbed < 1.0 {
+                let (share, cost) = module::absorb(p.energy, amount, module::MAGIC_RATIO, absorbed, module::MAGIC_ENERGY);
+                absorbed += share;
+                used[i] += cost;
+            }
+            if p.heat > 0.0 && FIRE.contains(&kind) && absorbed < 1.0 {
+                absorbed += module::absorb(p.energy, amount, p.heat, absorbed, 0).0;
+            }
+        }
+        for (i, p) in pieces.iter().enumerate() {
+            if absorbed >= 1.0 {
+                break;
+            }
+            let (share, cost) = module::absorb(p.energy - used[i], amount, p.container.absorption() * module::SUIT_UNSPECIFIED_RATIO, absorbed, module::SUIT_ENERGY_DAMAGE);
             absorbed += share;
-            if used > 0 {
+            used[i] += cost;
+        }
+        let mut owed = self.owed.lock().unwrap();
+        for (p, cost) in pieces.iter().zip(used) {
+            if cost > 0 {
                 // Overwritten, not added: the hook may run more than once for one hit.
-                owed.insert((eid, piece_index(p.container)), used);
+                owed.insert((eid, piece_index(p.container)), cost);
             }
         }
         if absorbed > 0.0 {
@@ -700,15 +781,25 @@ impl State {
         let data = compat::custom_data(event.stack).unwrap_or_default();
         let m = read_data(&data);
         let energy = (energy_in(&data) - owed).max(0);
-        entry.push(Piece { container: c, energy, at: Instant::now() });
+        let magic = c == Container::Helmet && m.enabled("mekanism:inhalation_purification_unit").is_some();
+        let heat = m.enabled("mekanismgenerators:geothermal_generator_unit").map_or(0.0, |u| module::heat_ratio(u.count));
+        entry.push(Piece { container: c, energy, magic, heat, at: Instant::now() });
         drop(suits);
+        // The worn modules' effects (`suit.rs`), then one write of what changed.
+        let change = crate::NATIVE.suit.tick(host, &player, c, event.stack, &m, energy);
+        let energy_change = change.energy - owed;
+        let paste = change.paste;
         // The Elytra Unit makes the body armour a glider while it is on (`ModuleElytraUnit`).
         let glide = c == Container::Body && m.enabled("mekanism:elytra_unit").is_some();
         let has_glide = event.stack.components().is_some_and(|x| x.as_nbt().contains_key(&"minecraft:glider".into()));
-        if owed > 0 || glide != has_glide {
+        if energy_change != 0 || paste != 0 || glide != has_glide {
             items::rewrite_slot(host, player.uuid, event.slot, move |s| {
-                if owed > 0 {
-                    edit(s, |_, e| *e -= owed);
+                if energy_change != 0 {
+                    edit(s, |_, e| *e = e.saturating_add(energy_change));
+                }
+                if paste != 0 {
+                    let (_, have) = items::fluid_of(s);
+                    items::set_fluid(s, Some(gear::NUTRITIONAL_PASTE), (have + paste).max(0));
                 }
                 if glide != has_glide {
                     set_glider(s, glide);
@@ -851,6 +942,24 @@ pub fn enchantments(event: &mut mod_api::GetEnchantmentLevelEvent<'_>) {
             }
         }
     }
+}
+
+/// The Laser Dissipation Unit of the armour an entity wears: summed dissipation and refraction.
+pub fn laser_shielding(host: &dyn Host, entity: mod_api::EntityRef) -> (f32, f32) {
+    let Some(living) = host.living(entity) else { return (0.0, 0.0) };
+    let mut out = (0.0, 0.0);
+    for slot in [mod_api::EquipmentSlot::Head, mod_api::EquipmentSlot::Chest, mod_api::EquipmentSlot::Legs, mod_api::EquipmentSlot::Feet] {
+        let Some(stack) = living.equipment(host, slot) else { continue };
+        match container_of(&stack) {
+            Some(c) if modules_of(&stack).enabled("mekanism:laser_dissipation_unit").is_some() => {
+                let (d, r) = module::laser(c);
+                out.0 += d;
+                out.1 += r;
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 /// The Radiation Shielding Unit shields like the Hazmat piece of the same slot.

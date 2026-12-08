@@ -347,6 +347,7 @@ pub fn jet_active(mode: JetMode, ascending: bool, descending: bool, on_ground: b
 
 /// The new velocity of a thrusting jetpack (`IJetpackItem.handleJetpackMotion`). `up` is the
 /// look-based up vector of the vector mode; sneaking turns vector into regular.
+#[cfg(test)]
 pub fn jet_motion(
     mode: JetMode,
     v: [f64; 3],
@@ -356,7 +357,22 @@ pub fn jet_motion(
     on_ground: bool,
     sneaking: bool,
 ) -> [f64; 3] {
-    let t = JET_THRUST;
+    jet_motion_at(JET_THRUST, mode, v, up, ascending, descending, on_ground, sneaking)
+}
+
+/// `jet_motion` at another thrust: the MekaSuit's Jetpack Unit pushes 0.15 per mB it burns a tick
+/// (`ItemMekaSuitArmor.useJetpackFuel`).
+#[allow(clippy::too_many_arguments)]
+pub fn jet_motion_at(
+    t: f64,
+    mode: JetMode,
+    v: [f64; 3],
+    up: [f64; 3],
+    ascending: bool,
+    descending: bool,
+    on_ground: bool,
+    sneaking: bool,
+) -> [f64; 3] {
     let mode = if mode == JetMode::Vector && sneaking { JetMode::Normal } else { mode };
     let coef = (-v[1]).exp().min(1.0);
     match mode {
@@ -608,6 +624,8 @@ mod tests {
             jet_motion(JetMode::Normal, at_rest, up, true, false, false, false)
         );
         // Vector pushes along the look-based up vector.
+        let doubled = jet_motion_at(2.0 * JET_THRUST, JetMode::Normal, at_rest, up, true, false, false, false);
+        assert!((doubled[1] - 2.0 * n[1]).abs() < 1e-12);
         let v = jet_motion(JetMode::Vector, at_rest, [1.0, 0.0, 0.0], true, false, false, false);
         assert!((v[0] - JET_THRUST).abs() < 1e-9);
     }
