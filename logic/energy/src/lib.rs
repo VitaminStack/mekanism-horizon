@@ -28,6 +28,9 @@ pub mod chargepad;
 #[path = "../../../native/mekanism_native/src/sorter.rs"]
 pub mod sorter;
 
+#[path = "../../../native/mekanism_native/src/card.rs"]
+pub mod card;
+
 /// What takes energy from a neighbouring Mekanism block, and how much.
 #[path = "../../../native/mekanism_native/src/energy.rs"]
 pub mod energy;

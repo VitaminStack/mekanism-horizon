@@ -50,6 +50,8 @@ mod bin;
 mod boiler;
 mod boilers;
 mod bins;
+mod card;
+mod cards;
 mod chargepad;
 mod chargepads;
 mod chemicals;
@@ -1124,6 +1126,9 @@ impl MekanismNative {
             if item == readers::ITEM && matches!(readers::use_on(host, pos), Flow::Cancel) {
                 return Flow::Cancel;
             }
+            if item == card::ITEM && matches!(cards::use_on(host, &self.gear, pos), Flow::Cancel) {
+                return Flow::Cancel;
+            }
         }
         match kind(&host.block(pos)) {
             // Bins have no screen: every click on one is the bin's.
@@ -1326,6 +1331,10 @@ impl MekanismNative {
             event.lines.push(sideconfigs::tooltip(event.stack));
             return;
         }
+        if item == card::ITEM {
+            event.lines.extend(cards::tooltip(event.stack).map(|t| (t, 0xFF_AAAAAA)));
+            return;
+        }
         if let Some(t) = tank::tier_of(&item) {
             event.lines.push(tanks::tooltip(event.stack, t));
             return;
@@ -1358,6 +1367,9 @@ impl MekanismNative {
         }
         if item == CONFIGURATOR {
             return sideconfigs::use_item(host, &self.gear, event.stack);
+        }
+        if item == card::ITEM {
+            return cards::use_item(host, &self.gear);
         }
         if matches!(self.gear.use_item(host, event.stack), Flow::Cancel) {
             return Flow::Cancel;
