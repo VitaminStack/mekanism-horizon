@@ -4,7 +4,8 @@ Wave 6, TODO M11 (MekaSuit, Meka-Tool, Modification Station, modules) and the tw
 Branch `claude/w6-modules-meka-281afe`, Horizon pin `11cd4438`. State: **built, compiles (`cargo check`,
 0 errors), the rules are unit-tested in `logic/energy` (20 tests in `module::tests`), not tested in game**.
 Follow-up (same branch, after merging `test/wave6-acceptance`): the module effects of §3b; every module type now
-either works or is refused at the station with its reason (§4).
+has its effect, is refused at the station with its reason (Color Modulation), or misses one part named in §4
+(the Hydrostatic Repulsor's swim boost).
 
 Upstream sources (Mekanism 26.3, `upstream/mekanism-26.3` at `5ec01ae1`; assets and datagen from
 `upstream/mek-ae01d09`):
@@ -133,9 +134,11 @@ energy, as upstream; HORIZON_REQUESTS §8 is answered.
 
 Refused at the station (the module item's tooltip gives the reason, `module::unavailable`):
 
-- **Color Modulation**: the colour is for the worn MekaSuit, which Horizon cannot draw (upstream: OBJ armour models
-  with a tint, `MekaSuitArmor`; Horizon has no custom armour renderer, HORIZON_REQUESTS §9). The item icon tint alone
-  could use the vanilla `minecraft:dye` tint with `minecraft:dyed_color`, but the station has no colour input.
+- **Color Modulation**, for two reasons: (1) the colour is for the worn MekaSuit, and this port has no worn look
+  (upstream draws OBJ armour models, `MekaSuitArmor`; Horizon content has flat equipment layers only, no OBJ armour,
+  HORIZON_REQUESTS §9; a dyeable flat layer would need a texture upstream does not ship); (2) this port's station has
+  no colour input (not a Horizon limit). The item icon tint alone could use vanilla's `minecraft:dye` tint with
+  `minecraft:dyed_color` once a colour can be set.
 
 Works only in part:
 
@@ -144,10 +147,12 @@ Works only in part:
 - Shearing: mobs only; shearing blocks (`SHEARS_TRIM`, `SHEARS_DIG`) and dispensers do not use the unit.
 - Farming: vanilla's transforms only (no copper scraping or waxing, no campfire dousing, no data-pack
   `neoforge:block_transformer` entries).
-- Blasting: the vein of a blasted block is not followed (upstream vein-mines from every blasted block).
+- Blasting: the vein of a blasted block is not followed (upstream vein-mines from every blasted block); the side is
+  the look's strongest axis, not a ray to the block face.
 - Gravitational Modulating: the flight is a game ability, saved with the player, while this mod's list of grants is
   not; so a survival or adventure player who may fly without a powered unit loses the flight (also flight another mod
-  gave). No game event (`GRAVITY_MODULATE`) is sent.
+  gave). No game event (`GRAVITY_MODULATE`) is sent. A player who logs out flying may fall on login: the player tick
+  can run before the body armour's first tick and take the flight back.
 - Electrolytic Breathing: water is the block at eye level being `minecraft:water` (no waterlogged blocks, no fluid
   height); hydrogen goes only into this mod's hydrogen items.
 - Geothermal Generator: Horizon tells "in lava", not the lava's height; other hot fluids do not count.

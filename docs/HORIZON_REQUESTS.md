@@ -138,11 +138,10 @@ Meka-Tool, its vein mining and the Blasting Unit use it since the W6 module foll
 ## 9. Custom worn armour models
 
 **Problem.** The MekaSuit is drawn with OBJ models and a tint from the Color Modulation Unit (`MekaSuitArmor`,
-`ColorModulationTint`). Horizon content has equipment assets (flat layer textures) only, and no hook to draw a
-worn armour model or tint it per stack ([sessions/w6-modules-meka.md](sessions/w6-modules-meka.md) §4).
+`ColorModulationTint`). Horizon content has equipment assets (flat layer textures) only, no worn OBJ armour model,
+and upstream ships no flat MekaSuit layer texture ([sessions/w6-modules-meka.md](sessions/w6-modules-meka.md) §4).
 
-**Proposal.** A client part hook to draw a worn piece (model id + per-stack ARGB tint), or a per-stack tint for
-equipment layers.
+**Proposal.** A client part hook to draw a worn piece from a block/item model id, with a per-stack ARGB tint.
 
 **Unlocks.** The MekaSuit's look and the Color Modulation Unit (refused at the station until then).
 

@@ -956,6 +956,7 @@ pub fn use_on_block(host: &mut dyn ServerHost, held: &ItemStack, pos: [i32; 3], 
         return Flow::Continue;
     }
     let mut used = 0;
+    let mut changed = 0;
     for p in std::iter::once(pos).chain(module::farm_positions(pos, face, (diameter - 1) / 2, tool).into_iter().filter(|p| *p != pos)) {
         if energy < cost {
             break;
@@ -968,7 +969,11 @@ pub fn use_on_block(host: &mut dyn ServerHost, held: &ItemStack, pos: [i32; 3], 
         if host.set_block(&player.dimension, p, state, 3) {
             energy -= cost;
             used += cost;
+            changed += 1;
         }
+    }
+    if changed == 0 {
+        return Flow::Continue;
     }
     let sound = match tool {
         module::Farm::Strip => "minecraft:item.axe.strip",

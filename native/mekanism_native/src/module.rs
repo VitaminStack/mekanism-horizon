@@ -395,11 +395,11 @@ pub enum Refusal {
 }
 
 /// Why a module type cannot work in Horizon, for the ones the station refuses to install.
-/// - Color Modulation: the station has no colour input and the MekaSuit has no worn model to tint
-///   (docs/HORIZON_REQUESTS.md §9).
+/// - Color Modulation: this port has no worn MekaSuit look to colour (upstream draws OBJ models,
+///   docs/HORIZON_REQUESTS.md §9), and the station has no colour input.
 pub fn unavailable(id: &str) -> Option<&'static str> {
     match id {
-        "mekanism:color_modulation_unit" => Some("Not available in Horizon: no colour picker and no worn MekaSuit model"),
+        "mekanism:color_modulation_unit" => Some("Not available here: the MekaSuit has no worn look to colour, and the station has no colour input"),
         _ => None,
     }
 }
@@ -1242,7 +1242,8 @@ pub enum Farm {
 /// and rooted dirt. Not covered: copper scraping and waxing, campfire dousing.
 pub fn farm_transform(block: &str, face: usize, air_above: bool) -> Option<(Farm, String)> {
     let name = block.strip_prefix("minecraft:")?;
-    let wood = ["_log", "_wood", "_stem", "_hyphae"].iter().any(|s| name.ends_with(s)) || name == "bamboo_block";
+    let wood = ["_log", "_wood", "_hyphae"].iter().any(|s| name.ends_with(s))
+        || matches!(name, "crimson_stem" | "warped_stem" | "bamboo_block");
     if wood && !name.starts_with("stripped_") {
         return Some((Farm::Strip, format!("minecraft:stripped_{name}")));
     }
@@ -1589,6 +1590,9 @@ mod tests {
     fn farming_transforms() {
         assert_eq!(farm_transform("minecraft:oak_log", 2, false), Some((Farm::Strip, "minecraft:stripped_oak_log".into())));
         assert_eq!(farm_transform("minecraft:stripped_oak_log", 2, false), None);
+        assert_eq!(farm_transform("minecraft:warped_stem", 2, false), Some((Farm::Strip, "minecraft:stripped_warped_stem".into())));
+        assert_eq!(farm_transform("minecraft:mushroom_stem", 2, false), None);
+        assert_eq!(farm_transform("minecraft:pumpkin_stem", 1, true), None);
         assert_eq!(farm_transform("minecraft:grass_block", 1, true), Some((Farm::Flatten, "minecraft:dirt_path".into())));
         assert_eq!(farm_transform("minecraft:grass_block", 1, false), None);
         assert_eq!(farm_transform("minecraft:dirt_path", 1, true), Some((Farm::Till, "minecraft:farmland".into())));
