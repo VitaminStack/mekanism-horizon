@@ -1,8 +1,8 @@
 //! Industrial Turbine (M09): Turbine Casing, Turbine Valve, Turbine Vent,
 //! Turbine Rotor, Rotational Complex, Pressure Disperser, Electromagnetic Coil
 //! and Saturating Condenser. Host-free simulation logic only, so its tests run
-//! in `logic/energy`; nothing here is wired to Horizon yet (the host glue comes
-//! after the Horizon pin move, see `docs/sessions/w3-turbine-fission-logic.md`).
+//! in `logic/energy`; the Horizon glue is
+//! `turbines.rs` (`docs/sessions/w4-turbine-fission.md`).
 //!
 //! Ported from Mekanism 26.3 (paths below `src/generators/java/mekanism/generators/common/`
 //! unless they start with `src/`):

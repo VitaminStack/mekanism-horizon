@@ -1,8 +1,7 @@
 //! Fission Reactor (M10): Fission Reactor Casing, Port, Logic Adapter, Reactor
 //! Glass, Fission Fuel Assembly and Control Rod Assembly. Host-free simulation
-//! logic only, so its tests run in `logic/energy`; nothing here is wired to
-//! Horizon yet (the host glue comes after the Horizon pin move, see
-//! `docs/sessions/w3-turbine-fission-logic.md`).
+//! logic only, so its tests run in `logic/energy`; the Horizon glue is
+//! `fissions.rs` (`docs/sessions/w4-turbine-fission.md`).
 //!
 //! Ported from Mekanism 26.3 (paths below `src/generators/java/mekanism/generators/common/`
 //! unless they start with `src/`):
