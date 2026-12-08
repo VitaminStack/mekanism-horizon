@@ -243,27 +243,34 @@ impl State {
     }
 
     /// The main-hand stack: pay for bow shots and flamethrower fuel booked since the last tick.
+    /// A booking stays until the selected slot holds the item that booked it and the write lands:
+    /// shooting and then switching the hotbar slot before this tick does not make the shot free.
+    /// (Earlier shots' unpaid energy and fuel already count against the next one.)
     fn held(&self, host: &mut dyn ServerHost, uuid: u128, slot: i32) {
-        let bow = self.bow_cost.lock().unwrap().remove(&uuid);
-        let flame = self.flame_cost.lock().unwrap().remove(&uuid);
-        if bow.is_none() && flame.is_none() {
+        let booked = self.bow_cost.lock().unwrap().contains_key(&uuid) || self.flame_cost.lock().unwrap().contains_key(&uuid);
+        if !booked {
             return;
         }
-        Self::rewrite(host, uuid, slot, |s| match item_of(s) {
+        let Some(stack) = slot_stack(host, uuid, slot) else { return };
+        match item_of(&stack) {
             gear::ELECTRIC_BOW => {
-                if let Some(cost) = bow {
-                    let energy = energy_of(s) - cost;
-                    set_energy(s, energy);
+                let Some(cost) = self.bow_cost.lock().unwrap().remove(&uuid) else { return };
+                if !rewrite_slot(host, uuid, slot, |s| set_energy(s, energy_of(s) - cost)) {
+                    *self.bow_cost.lock().unwrap().entry(uuid).or_insert(0) += cost;
                 }
             }
             gear::FLAMETHROWER => {
-                if let Some(cost) = flame {
+                let Some(cost) = self.flame_cost.lock().unwrap().remove(&uuid) else { return };
+                let paid = rewrite_slot(host, uuid, slot, |s| {
                     let (_, have) = fluid_of(s);
                     set_fluid(s, Some(gear::HYDROGEN), (have - cost).max(0));
+                });
+                if !paid {
+                    *self.flame_cost.lock().unwrap().entry(uuid).or_insert(0) += cost;
                 }
             }
             _ => {}
-        });
+        }
     }
 
     fn fresh(&self, entity: u32) -> Option<Snap> {
