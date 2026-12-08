@@ -1,6 +1,6 @@
 # Mekanism: Tools (M12)
 
-Content mod `content/mekanismtools` (namespace `mekanismtools`, needs `mekanism` for the ingots). Pure content, no native code: Horizon items are a vanilla template (`template`) plus `components`, and tool values, armor, shield and spear are vanilla data components.
+Content mod `content/mekanismtools` (namespace `mekanismtools`, needs `mekanism` for the ingots). Pure content, no native code: Horizon items are a vanilla template (`template`) plus `components`, and tool values, armor, shield and spear are vanilla data components. Since Wave 5 the `mekanism` package adds the Paxel's shovel action, the "HP" tooltip and mob spawn equipment through global hooks keyed by item id (`native/mekanism_native/src/mektools.rs`); it owns no `mekanismtools` namespace, and without that mod nothing changes.
 
 Generated with `python scripts/gen_tools.py <Mekanism-26.3-checkout>` (a sparse clone of `src/tools` and `src/datagen/generated/mekanismtools` is enough). The material tables in the script are Mekanism's default values (`*MaterialDefaults`, `ToolsMaterialConfig`); assets, recipes, tags and names are copied from the checkout. License: MIT, see `content/mekanismtools/LICENSE-MEKANISM`.
 
@@ -16,12 +16,13 @@ Generated with `python scripts/gen_tools.py <Mekanism-26.3-checkout>` (a sparse 
 
 | Original | Here | Reason |
 |---|---|---|
-| Paxel acts as axe **and** shovel (`PaxelItem.useOn`) | axe action only (strip bark); grass is not turned into paths | Content items have no code; `minecraft:block_transformer` takes one transformation. Needs a native hook; `use_item_on` (API 13) exists, see [ITEM_HOOKS.md](ITEM_HOOKS.md), but is not built here yet |
+| Paxel acts as axe **and** shovel (`PaxelItem.useOn`) | axe through the content `block_transformer`; shovel (dirt path) by the `mekanism` package's global `use_item_on_block` hook since Wave 5, not tested in game ([sessions/w5-entities-paxel.md](sessions/w5-entities-paxel.md)) | Horizon has no host call for a block transformer, so the shovel rule is coded from vanilla 26.3's `shovel.json` |
 | `mekanismtools:paxel` recipe averages the durability of the ingredients | `minecraft:crafting_shaped`, Paxel starts undamaged | No custom recipe type in Horizon content |
-| Shield with its own texture (`mekanismtools:shield` special model) | shield shows the vanilla shield model; values (durability, block delay, threshold) are correct | A custom item model type is NeoForge/Mekanism code |
+| Shield with its own texture (`mekanismtools:shield` special model) | shield shows the vanilla shield model; values (durability, block delay, threshold) are correct | Horizon's special model renderers (`register_special_model_renderer`) draw only JSON resource models, not the entity `ShieldModel`; the geometry would have to be rebuilt as a JSON model, unverifiable without the game |
 | Armor trims with Mekanism palettes (`neoforge:trimmed_armor`, `trim_overrides`) | vanilla model, no Mekanism palette | NeoForge only |
-| `ToolsDataComponents.DISPLAY_HP`, durability tooltip | missing (vanilla durability bar present) | A custom component needs code |
-| Mob spawn equipment (`MobEquipmentHelper`), configuration, advancements, recipe book aliases | missing | Code, or data types that Horizon content does not load |
+| `ToolsDataComponents.DISPLAY_HP`, durability tooltip | "HP: N" from the `mekanism` package's global `item_tooltip` since Wave 5 (not tested in game), appended at the end | No custom component in content; the line is keyed by item id |
+| Mob spawn equipment (`MobEquipmentHelper`) | since Wave 5 (not tested in game): global `finalize_spawn`, upstream's default chances; no enchanting, rolls seeded by the spawn position | Horizon has no `enchantItemFromProvider`; the hook must be a pure function, so it may not draw the level random |
+| Configuration, advancements, recipe book aliases | missing | Code, or data types that Horizon content does not load |
 | Configurable material values | fixed default values | Horizon content has no config; change values by regenerating |
 
 Whether Horizon reads the items for armor/shield values identically on a multiplayer server is not tested.

@@ -28,7 +28,7 @@ Colors: Upstream tints the gray textures at runtime (block/item color providers)
 Taken over: Plastic base blocks and Glow Panels (with `mekanism:hdpe_sheet`, Wave 3), Slabs, Stairs, Fences, Gates, Roads, Reinforced, Glow, Transparent (shaped/shapeless) and the Slick recipes of the Enrichment Chamber, as far as all Mekanism ingredients are registered. Not included:
 
 - Recoloring (`neoforge:difference` ingredient) and Painting Machine recipes (`mekanism:painting`, M06).
-- Pigment extraction, Balloons, Walkie-Talkie.
+- Pigment extraction, Balloons. (The Walkie-Talkie recipe is in since Wave 5.)
 
 ## Differences from the original (Horizon limits, nothing faked)
 
@@ -43,14 +43,18 @@ Taken over: Plastic base blocks and Glow Panels (with `mekanism:hdpe_sheet`, Wav
 | Configuration (TNT radius/fuse time, baby mobs, spawn rates) | missing | Horizon content has no config |
 | Advancements, recipe book entries | missing | Data type not loaded |
 
-## Not built: entities, Balloons, Walkie-Talkies, Spawn Eggs
+## Walkie-Talkie (Wave 5, built, not tested in game)
 
-Investigated only (schema from `cargo horizon-mod`, no Horizon source code available):
+`mekanismadditions:walkie_talkie` (template `minecraft:iron_ingot`, stack 1) with upstream's models, textures and recipe. On/off, channel and tooltip come from the `mekanism` package's global hooks (`native/mekanism_native/src/walkie.rs`, `right_click_item`, `item_tooltip`): sneak + use toggles it, use while on moves to the next channel (1..8) with "Channel changed to: N", the tooltip shows on/off, the channel and "Voice server disabled.". The state sits in `custom_data` (`walkie_channel`, `walkie_running`); the item definition picks the channel model by the `custom_model_data` string `ch<N>`.
 
-- Horizon content can declare `entity_type/*.json` (template + attributes, "living type"), that is, a vanilla creature with vanilla AI and vanilla model under a new ID. Custom behavior, custom models, biome spawns and network data are not part of the schema.
-- **Baby mobs** (Creeper, Enderman, Skeleton, Stray, Wither Skeleton, Bogged, Parched): In the original these are separate entity classes with a small model and Mekanism's drops/spawn biomes (`biome_modifier`). As a template, only possible with the vanilla baby variant; spawns need NeoForge biome modifiers. Not built because parity is not reachable.
-- **Balloons**: an entity that hangs on a leash from a block or player, rises and pops (`EntityBalloon`, interaction, network sync, color, advancement `pop_pop`). Needs native code (entity tick, right-click on entity, sync); Horizon content has none of that.
-- **Walkie-Talkie**: channels, voice radio between players via packet/chat (`ItemWalkieTalkie`, channel components, key). Needs items with state, key polling and networking; according to their capabilities, native mods may "see the keys you hold…/message", but the effort belongs in a separate native task (M13 interop).
-- **Spawn Eggs**: depend on the baby entities.
+Upstream's radio is a TCP voice server for microphone audio (`common/voice`, `client/voice`), off by default (`voice_server.enabled = false`); Horizon has no microphone input or audio streaming for mods, so there is no radio, and the tooltip shows upstream's default "disabled" line. No mode key: the channel changes by a plain right click (upstream passes that click). Details: [sessions/w5-entities-paxel.md](sessions/w5-entities-paxel.md).
+
+## Not built: baby mobs, spawn eggs, Balloons (blocked)
+
+Checked against Horizon `8a268c6` (names confirmed in the `11cd4438` SDK), details in [sessions/w5-entities-paxel.md](sessions/w5-entities-paxel.md):
+
+- **Baby mobs** (Bogged, Creeper, Enderman, Parched, Skeleton, Stray, Wither Skeleton): upstream registers own types `mekanismadditions:baby_*` of the adult's class. A content `entity_type` copies only `snowball`, `cat`, `parrot`, `villager`, `wandering_trader`, `wolf` or `zombie` (`horizon-mod-package/src/content.rs`, `ENTITY_TEMPLATES`); a native general type is `Misc` (no natural spawning, no mob AI) and must be in a namespace the package owns. So there is no baby type for `biome_modifier` `add_spawns` to name. A stand-in on scaled vanilla mobs would not be the upstream entity (no `/summon mekanismadditions:baby_*`, other save id) and is not built.
+- **Spawn Eggs**: depend on the baby types.
+- **Balloons** (`EntityBalloon`, 16 colour items): a native general type (`Misc`, tick, attachments, entity renderer) would fit, but only as `mekanism:balloon`, because the `mekanism` package does not own `mekanismadditions`. Making `mekanismadditions` a namespace of the native package (as `mekanismgenerators`) would allow the upstream id; that packaging decision is open.
 
 These items stay open in `TODO.md`.

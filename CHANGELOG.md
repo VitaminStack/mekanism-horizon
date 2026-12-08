@@ -6,6 +6,14 @@ Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon `8a268c6` (2026-12-07; unti
 
 ## [Unreleased] (as of 2026-12-08)
 
+### Wave 5: Paxel shovel, Tools tooltip and mob gear, Walkie-Talkie (M12)
+Built, compiles (`cargo check` against `8a268c6`), not tested in game; details, blockers and in-game checklist in `docs/sessions/w5-entities-paxel.md`. Native code in the `mekanism` package on global hooks only (no `mekanismtools`/`mekanismadditions` namespace).
+- Mekanism Tools: the Paxel turns path blocks into dirt paths (vanilla 26.3 shovel transform: not from below, air above, 1 damage, flatten sound); the axe action is unchanged.
+- Mekanism Tools: "HP: N" durability line on every damageable tool, armour piece, shield and paxel (`DISPLAY_HP`).
+- Mekanism Tools: zombies, skeletons and piglins spawn with Mekanism armour and zombies with Mekanism weapons at upstream's default chances (`MobEquipmentHelper`); no enchanting.
+- Mekanism Additions: Walkie-Talkie item (recipe, models): sneak + use turns it on/off, use while on changes the channel 1..8, tooltip on/off, channel, "Voice server disabled.". No radio (upstream's voice server is off by default; Horizon has no microphone or audio streaming).
+- Not built, blockers documented: baby mobs and their spawn eggs (no creeper/skeleton/enderman template for content entity types), balloons (own entity type only possible as `mekanism:balloon`), shield texture (special model renderers draw only JSON models).
+
 ### Horizon pin moved to the installable Nightly (2026-12-08)
 - `content/mekanism/horizon-mod.toml` pins `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` (`nightly-2026-12-06-11cd443`) instead of GitLab `8a268c6`: the launcher (0.2.109-mirror.5) installs only that Nightly, built off the old GitHub history, and GitLab `8a268c6` has no installable build. The ported code compiles unchanged against its SDK.
 - Built for instance `horizon` with `horizon-launcher native-build <package> --instance horizon --version nightly-2026-12-06-11cd443` (`native-11cd443-5a5dfd29e7c6`, 146 s). `--server-output` does not work on Windows for this SDK (server engine only for Linux). Not tested in game.
