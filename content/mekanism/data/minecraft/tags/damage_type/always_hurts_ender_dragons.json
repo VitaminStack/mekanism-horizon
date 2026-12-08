@@ -1,7 +1,5 @@
 {
-  "replace": false,
   "values": [
-    "mekanism:radiation",
-    "mekanism:laser"
+    "mekanism:radiation"
   ]
 }

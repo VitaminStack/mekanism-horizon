@@ -247,12 +247,20 @@ impl State {
         }
     }
 
+    /// Whether the player's last right click was on a block a moment ago: the in-air use the
+    /// client sends after it is not one of its own (`use_item` drops it).
+    pub(super) fn clicked_block(&self, uuid: u128) -> bool {
+        self.clicked.lock().unwrap().get(&uuid).is_some_and(|t| t.elapsed() < CLICK_SPAN)
+    }
+
     /// A right click on a block, before the block's own use. Returns whether it was used.
     pub fn right_click_block(&self, host: &mut dyn ServerHost, pos: [i32; 3], face: [i32; 3]) -> Flow {
         let Some(player) = host.acting_player() else { return Flow::Continue };
         let Some(held) = host.held_stack(player.uuid) else { return Flow::Continue };
         let item = compat::item_id(&*host, &held);
-        if matches!(item.as_str(), gear::DICTIONARY | gear::GAUGE_DROPPER | gear::CANTEEN) || super::worn::chemical_of(&item).is_some() {
+        if matches!(item.as_str(), gear::DICTIONARY | gear::GAUGE_DROPPER | gear::CANTEEN | super::module::MEKA_TOOL)
+            || super::worn::chemical_of(&item).is_some()
+        {
             self.clicked.lock().unwrap().insert(player.uuid, Instant::now());
         }
         match item.as_str() {

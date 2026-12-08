@@ -1489,6 +1489,7 @@ impl Hooks for MekanismMod {
             }
         }
         r.menu_part(assemblicator::MENU, assemblicators::Menu);
+        r.menu_part(module::STATION, modules::Menu);
         worn::register(r);
     }
 

@@ -906,7 +906,7 @@ block('modification_station', 'minecraft:iron_block', 3.5, 16.0, sounds=STONE, o
     'state_properties': {'facing': {'type': 'enum', 'values': ['north', 'south', 'east', 'west']}},
     'default_state': {'facing': 'north'}})
 SPECIAL_IDS.append('modification_station')
-put(f'data/{NS}/horizon/menu/modification_station.json', {'slots': 3, 'data_slots': 15, 'results': []})
+put(f'data/{NS}/horizon/menu/modification_station.json', {'slots': 3, 'data_slots': 22, 'results': []})
 # --- end W6 modules ---
 
 # Base tag for hand-written blocks; import_upstream.py merges Mekanism's own tags into it.

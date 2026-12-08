@@ -747,13 +747,14 @@ pub const STATION_TICKS: i32 = 10;
 pub const SLOT_MODULE: usize = 0;
 pub const SLOT_CONTAINER: usize = 1;
 pub const SLOT_ENERGY: usize = 2;
-/// Menu data: energy, progress, then one packed slot per installed module type.
+/// Menu data (16-bit values): energy, progress, then two packed slots per installed module type.
 pub const DATA_ENERGY: usize = 0;
 pub const DATA_PROGRESS: usize = 1;
 pub const DATA_MODULES: usize = 2;
-/// The most module types one item takes (the Meka-Tool: 4 for every container + 9 of its own).
-pub const MAX_TYPES: usize = 13;
-pub const STATION_DATA: usize = DATA_MODULES + MAX_TYPES;
+/// The most module types one item takes: the Meka-Tool's 9 and the Energy Unit, or the body
+/// armour's 6 and the 4 every armour piece takes.
+pub const MAX_TYPES: usize = 10;
+pub const STATION_DATA: usize = DATA_MODULES + 2 * MAX_TYPES;
 
 /// One tick of the station: `(energy, progress, install)`. While a module and a container that
 /// takes it sit in their slots and the buffer holds a tick's usage, the progress counts up; at
@@ -781,27 +782,29 @@ pub struct Shown {
     pub values: [u32; 3],
 }
 
-/// One data slot: type index + 1 (6 bits), count (4), enabled, mode change, three values (4 each).
-pub fn pack(m: &Installed) -> i32 {
-    let Some(i) = index(m.def.id) else { return 0 };
-    let mut v = (i as u32 + 1) | (u32::from(m.count) << 6) | (u32::from(m.enabled) << 10) | (u32::from(m.mode_change) << 11);
+/// Two 16-bit data slots: type index + 1 (6 bits), count (4), enabled, mode change; then three
+/// config values (4 bits each).
+pub fn pack(m: &Installed) -> [i32; 2] {
+    let Some(i) = index(m.def.id) else { return [0, 0] };
+    let head = (i as u32 + 1) | (u32::from(m.count) << 6) | (u32::from(m.enabled) << 10) | (u32::from(m.mode_change) << 11);
+    let mut values = 0;
     for c in 0..3.min(m.def.configs.len()) {
         if !matches!(m.def.configs[c].kind, Kind::Color { .. }) {
-            v |= (m.value(c) & 0xF) << (12 + 4 * c);
+            values |= (m.value(c) & 0xF) << (4 * c);
         }
     }
-    v as i32
+    [head as i32, values as i32]
 }
 
-pub fn unpack(v: i32) -> Option<Shown> {
-    let v = v as u32;
+pub fn unpack([head, values]: [i32; 2]) -> Option<Shown> {
+    let (v, w) = (head as u32 & 0xFFFF, values as u32 & 0xFFFF);
     let def = MODULES.get(((v & 0x3F) as usize).checked_sub(1)?)?;
     Some(Shown {
         def,
         count: ((v >> 6) & 0xF) as u8,
         enabled: v & (1 << 10) != 0,
         mode_change: v & (1 << 11) != 0,
-        values: [(v >> 12) & 0xF, (v >> 16) & 0xF, (v >> 20) & 0xF],
+        values: [w & 0xF, (w >> 4) & 0xF, (w >> 8) & 0xF],
     })
 }
 
@@ -1134,9 +1137,14 @@ mod tests {
         m.set_value("mekanism:vein_mining_unit", 0, 1);
         m.set_value("mekanism:vein_mining_unit", 1, 3);
         let s = unpack(pack(&m.0[0])).unwrap();
+        assert!(pack(&m.0[0]).iter().all(|v| (0..=0xFFFF).contains(v)));
         assert_eq!(s.def.id, "mekanism:vein_mining_unit");
         assert_eq!((s.count, s.enabled, s.mode_change, s.values), (3, true, true, [1, 3, 0]));
-        assert!(unpack(0).is_none());
+        assert!(unpack([0, 0]).is_none());
+        // The fullest containers fit the menu.
+        for c in [Container::Tool, Container::Body] {
+            assert_eq!(MODULES.iter().filter(|d| d.supports(c)).count(), MAX_TYPES);
+        }
         for b in [Button::Toggle, Button::ModeChange, Button::Remove, Button::Cycle(2)] {
             assert_eq!(parse_button(button_id(5, b)), Some((5, b)));
         }

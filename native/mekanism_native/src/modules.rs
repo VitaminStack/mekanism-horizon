@@ -276,6 +276,25 @@ pub(super) fn accepts(event: &ContainerAcceptsEvent<'_>) -> Flow {
     if ok { Flow::Continue } else { Flow::Cancel }
 }
 
+/// Players' clicks into the station's slots follow the same rules as automation.
+pub(super) struct Menu;
+
+#[mod_api::horizon_part]
+impl mod_api::MenuPart for Menu {
+    fn menu_slot_rules(&self, _host: &dyn Host, event: &mut mod_api::MenuSlotRulesEvent<'_>) {
+        if event.container != mod_api::MenuContainer::Main {
+            return;
+        }
+        let ok = match event.slot {
+            module::SLOT_MODULE => type_of(event.stack).is_some(),
+            module::SLOT_CONTAINER => container_of(event.stack).is_some(),
+            module::SLOT_ENERGY => crate::item_buffer(items::item_of(event.stack)).is_some(),
+            _ => true,
+        };
+        event.may_place = event.may_place && ok;
+    }
+}
+
 // Screen layout: the module list (one row per installed type), the slots, then the inventory.
 const LIST_X: f32 = 6.0;
 const LIST_Y: f32 = 18.0;
@@ -285,15 +304,15 @@ const CHIP_X: [f32; 3] = [100.0, 116.0, 132.0];
 const CHIP_W: f32 = 15.0;
 const MODE_X: f32 = 148.0;
 const REMOVE_X: f32 = 156.0;
-const SLOTS_Y: f32 = 142.0;
-const PROGRESS_Y: f32 = 136.0;
+const SLOTS_Y: f32 = 118.0;
+const PROGRESS_Y: f32 = 112.0;
 
 pub(super) fn screen() -> NativeScreen {
     NativeScreen {
         width: 176.0,
-        height: 248.0,
+        height: 228.0,
         slots: vec![Some([26.0, SLOTS_Y]), Some([80.0, SLOTS_Y]), Some([134.0, SLOTS_Y])],
-        inventory_y: 166.0,
+        inventory_y: 146.0,
         inventory_x: 8.0,
         own_labels: true,
         own_background: false,
@@ -311,7 +330,8 @@ pub(super) fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent) {
     host.fill(event.batch, [x + LIST_X - 2.0, y + LIST_Y - 2.0, 162.0 - LIST_X, ROW_H * module::MAX_TYPES as f32 + 2.0], 0xFF1E2A1E);
     let mut rows = 0;
     for row in 0..module::MAX_TYPES {
-        let Some(s) = module::unpack(d(module::DATA_MODULES + row)) else { continue };
+        let at = module::DATA_MODULES + 2 * row;
+        let Some(s) = module::unpack([d(at), d(at + 1)]) else { continue };
         rows += 1;
         let ry = y + LIST_Y + row as f32 * ROW_H;
         let mark = if s.enabled { 0xFF3CFE9A } else { 0xFF555555 };
@@ -341,7 +361,7 @@ pub(super) fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent) {
     host.fill(event.batch, [x + 26.0, y + PROGRESS_Y, 108.0, 3.0], 0xFF333333);
     host.fill(event.batch, [x + 26.0, y + PROGRESS_Y, 108.0 * progress as f32 / module::STATION_TICKS as f32, 3.0], 0xFF3CFE9A);
     generators::energy_bar(host, event.batch, event.origin, d(module::DATA_ENERGY), module::STATION_CAPACITY);
-    host.text(event.batch, "Inventory", [x + 8.0, y + 156.0], 0x404040, false);
+    host.text(event.batch, "Inventory", [x + 8.0, y + 136.0], 0x404040, false);
 }
 
 pub(super) fn click(at: [f32; 2]) -> Option<i32> {
@@ -437,7 +457,9 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) 
     data[module::DATA_PROGRESS] = progress;
     if let Some(s) = e.items[module::SLOT_CONTAINER].as_ref().filter(|s| container_of(s).is_some()) {
         for (i, m) in modules_of(s).0.iter().take(module::MAX_TYPES).enumerate() {
-            data[module::DATA_MODULES + i] = module::pack(m);
+            let [head, values] = module::pack(m);
+            data[module::DATA_MODULES + 2 * i] = head;
+            data[module::DATA_MODULES + 2 * i + 1] = values;
         }
     }
     if e.data != data {
@@ -514,12 +536,14 @@ pub(super) fn destroy(host: &mut dyn ServerHost, pos: [i32; 3]) -> bool {
 struct Piece {
     container: Container,
     energy: i32,
+    /// When its slot last ticked: a piece taken off stops counting after `SNAP_LIFE`.
+    at: Instant,
 }
 
 #[derive(Default)]
 pub struct State {
     /// The worn suit pieces per entity id, from `inventory_tick`.
-    suits: Mutex<HashMap<u32, (Instant, Vec<Piece>)>>,
+    suits: Mutex<HashMap<u32, Vec<Piece>>>,
     /// Energy the hostless hooks used, per entity id and piece, paid at the next `inventory_tick`.
     owed: Mutex<HashMap<(u32, u8), i32>>,
     /// Energy the Meka-Tool owes for hits, per player entity id.
@@ -631,9 +655,9 @@ impl State {
             return;
         }
         let eid = event.entity as u32;
-        let Some(pieces) = self.suits.lock().unwrap().get(&eid).filter(|(at, _)| at.elapsed() < SNAP_LIFE).map(|s| s.1.clone())
-        else {
-            return;
+        let pieces: Vec<Piece> = match self.suits.lock().unwrap().get(&eid) {
+            Some(worn) => worn.iter().filter(|p| p.at.elapsed() < SNAP_LIFE).copied().collect(),
+            None => return,
         };
         let amount = event.container.new_damage();
         if amount <= 0.0 {
@@ -667,8 +691,8 @@ impl State {
         let Some(&(c, _)) = ARMOR_SLOTS.iter().find(|(_, s)| s.contains(&event.slot)) else { return };
         let worn = container_of(event.stack) == Some(c);
         let mut suits = self.suits.lock().unwrap();
-        let entry = suits.entry(eid).or_insert_with(|| (Instant::now(), Vec::new()));
-        entry.1.retain(|p| p.container != c);
+        let entry = suits.entry(eid).or_default();
+        entry.retain(|p| p.container != c);
         if !worn {
             return;
         }
@@ -676,8 +700,7 @@ impl State {
         let data = compat::custom_data(event.stack).unwrap_or_default();
         let m = read_data(&data);
         let energy = (energy_in(&data) - owed).max(0);
-        entry.0 = Instant::now();
-        entry.1.push(Piece { container: c, energy });
+        entry.push(Piece { container: c, energy, at: Instant::now() });
         drop(suits);
         // The Elytra Unit makes the body armour a glider while it is on (`ModuleElytraUnit`).
         let glide = c == Container::Body && m.enabled("mekanism:elytra_unit").is_some();
@@ -701,6 +724,9 @@ impl State {
             return Flow::Continue;
         }
         let Some(player) = host.acting_player() else { return Flow::Continue };
+        if crate::NATIVE.gear.clicked_block(player.uuid) {
+            return Flow::Continue;
+        }
         if host.sneaking() {
             let mut m = modules_of(stack);
             if let Some((_, text)) = m.change_mode() {
