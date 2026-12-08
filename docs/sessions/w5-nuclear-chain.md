@@ -5,7 +5,9 @@ source (`upstream/horizon`, GitLab `8a268c6`); the package pin is Nightly `11cd4
 
 Content was imported from upstream Mekanism at the parity pin `ae01d09` (the shared checkout's HEAD is newer,
 `5ec01ae1`, so `ae01d09` was extracted with `git archive` into `target/upstream-ae01d09` for the import; importing
-from the newer HEAD changes unrelated lang texts and Generators models).
+from the newer HEAD changes unrelated lang texts and Generators models). Even from `ae01d09` the importer rewrites
+the `mekanismgenerators` Advanced Solar and Wind Generator models and item definitions (normally fixed by
+`import_generator_models.py`); those four files were restored with `git checkout`, so they are unchanged here.
 
 ## Files
 
@@ -19,7 +21,8 @@ from the newer HEAD changes unrelated lang texts and Generators models).
 | `native/.../process.rs` | `nucleosynthesize` tick, tank filter, progress display; upgrades a machine does not support stay in the slot |
 | `native/.../sps.rs` | new, Horizon-free (tests in `logic/energy`): shape validator, process, screen data |
 | `native/.../spss.rs` | new: master NBT, port ticks (polonium in, antimatter out, coil energy), coil facing, screen, port mode button |
-| `native/.../multiblock.rs`, `multiblocks.rs`, `lib.rs` | `Type::Sps` and its arms (one line each, after Fission); `mod sps; mod spss;` |
+| `native/.../multiblock.rs`, `multiblocks.rs`, `lib.rs` | `Type::Sps` and its arms (one line each, after Fission); `mod sps; mod spss;`; the SPS Port in `acceptor` (cubes, cables and generators push energy into it) |
+| `native/.../dictionary_tags.rs` | regenerated (`gen_dictionary_tags.py`): the new tags and members |
 | `logic/energy/src/lib.rs` | includes `sps.rs` |
 
 ## The chain (all recipes upstream's, imported unchanged)
@@ -46,7 +49,7 @@ Time-Dilating and Supermassive (already shipped, not craftable before).
 - Shape: exactly 7 x 7 x 7. Each face follows `ALLOWED_GRID`: the 0 cells (cut corners) take anything (also an
   unloaded chunk), 1 cells must be SPS Casing, 2 cells casing or SPS Port. Inside: air or Supercharged Coils; every
   coil must sit right behind a port (`postcheck`), else "a coil is not connected to a port". Casings on cut corners
-  are not part of the structure. The master is the lowest casing on a frame cell (a casing).
+  are not part of the structure and form nothing themselves. The master is the lowest casing on a frame cell.
 - Values (`GeneralConfig` "sps", `StorageConfig`): `inputPerAntimatter` 1000 mB polonium per mB antimatter, input
   tank 2 x 1000 = 2000 mB, `outputTankCapacity` 1000 mB, `energyPerInput` 1,000,000 FE per mB polonium,
   `spsPort` energy 1,000,000,000 FE per port.
@@ -88,6 +91,7 @@ Time-Dilating and Supermassive (already shipped, not craftable before).
   The port mode is a screen button, not a sneak right click.
 - SPS and coil block items have no `Rarity.EPIC`; the pellets' coloured names (`EnumColor`) are not ported.
 - A coil placed into a finished shell forms the SPS on the members' next retry (up to 200 ticks), not at once.
+  A coil added to an SPS that is already formed keeps its placed `facing` (up) until the SPS forms again.
 - Nucleosynthesizer: no gas-item slot (`ChemicalInventorySlot`, filling the tank from a chemical tank item); the
   screen is the 176-wide machine screen, not upstream's wider one; no process-rate readout.
 

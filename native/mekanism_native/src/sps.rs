@@ -137,6 +137,12 @@ pub fn validate(seed: Pos, classify: &mut dyn FnMut(Pos) -> Cell) -> Outcome {
     if (0..3).any(|a| hi[a] - lo[a] + 1 != SIZE) {
         return Outcome::Invalid("must be 7 x 7 x 7");
     }
+    // A casing on a cut corner is not part of the structure: it forms nothing (else it would re-form the SPS
+    // on every retry, never being linked).
+    let seed_rel = [seed[0] - lo[0], seed[1] - lo[1], seed[2] - lo[2]];
+    if requirement(seed_rel) == 0 && seed_rel.iter().any(|&v| v == 0 || v == SIZE - 1) {
+        return Outcome::Invalid("not part of a structure");
+    }
     let mut s = Structure { min: lo, max: hi, shell: Vec::new(), valves: Vec::new(), controllers: Vec::new(), interior: Vec::new() };
     for y in lo[1]..=hi[1] {
         for x in lo[0]..=hi[0] {
@@ -371,6 +377,10 @@ mod tests {
         let Outcome::Formed(s) = run(&w, [0, 0, 2]) else { panic!() };
         assert!(!s.shell.contains(&[0, 0, 0]));
         assert_eq!(s.master(|_| true), Some([0, 0, 2]));
+        // One touching the shell forms nothing itself.
+        w.insert([0, 0, 1], Cell::Frame);
+        assert_eq!(run(&w, [0, 0, 1]), Outcome::Invalid("not part of a structure"));
+        assert!(matches!(run(&w, [0, 0, 2]), Outcome::Formed(_)));
     }
 
     #[test]

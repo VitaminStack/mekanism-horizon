@@ -503,11 +503,14 @@ fn configure(host: &mut dyn ServerHost, pos: [i32; 3], face: [i32; 3]) -> bool {
 }
 
 /// What the block entity `id` with saved data `nbt` takes from a neighbour: `energy::acceptor`
-/// with its installed upgrades, and an Induction Port in input mode (its Horizon buffer).
+/// with its installed upgrades, an Induction Port in input mode (its Horizon buffer) and an SPS Port.
 fn acceptor(id: &str, nbt: &Compound) -> Option<energy::Acceptor> {
     if id == induction::PORT {
         let buffer = induction::PORT_BUFFER;
         return (!inductions::output(nbt)).then_some(energy::Acceptor { capacity: buffer, rate: buffer, sided: false });
+    }
+    if id == sps::PORT {
+        return Some(energy::Acceptor { capacity: sps::PORT_ENERGY, rate: sps::PORT_ENERGY, sided: false });
     }
     energy::acceptor(id, &process::installed(nbt))
 }

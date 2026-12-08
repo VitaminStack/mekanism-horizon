@@ -400,6 +400,9 @@ impl Machine {
     /// recipe energy sets its buffer here, keeps `getMaxEnergy` on its table storage.
     pub fn upgraded(&self, installed: &upgrade::Installed) -> Machine {
         let [speed, energy, _] = *installed;
+        // Kinds the machine does not take count as none (its buffer is declared from `max_capacity`).
+        let speed = if self.supports(upgrade::Upgrade::Speed) { speed } else { 0 };
+        let energy = if self.supports(upgrade::Upgrade::Energy) { energy } else { 0 };
         let mut m = *self;
         if self.solar() {
             return m;
@@ -2033,5 +2036,7 @@ mod tests {
         assert!(machine("mekanism:crusher").supports(upgrade::Upgrade::Speed));
         // Two own slots, then energy, upgrade in and out; one tank of data.
         assert_eq!((m.all_slots(), m.data_len()), (5, 6));
+        assert_eq!(m.max_capacity(), 60, "no energy upgrade grows its buffer");
+        assert_eq!(m.upgraded(&[8, 8, 1]).usage, 15);
     }
 }
