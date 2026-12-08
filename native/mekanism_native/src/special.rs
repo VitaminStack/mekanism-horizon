@@ -173,7 +173,7 @@ pub fn place_block(host: &mut dyn ServerHost, item: &str, pos: [i32; 3]) -> bool
 /// Breaking a multiblock's main or bounding block; whether it was one of M08's.
 pub fn destroy_block(host: &mut dyn ServerHost, pos: [i32; 3]) -> bool {
     qios::destroy(host, pos);
-    lasers::forget(pos);
+    lasers::forget(host.dimension(), pos);
     miners::destroy(host, pos) || destroy_tall(host, pos)
 }
 
