@@ -51,6 +51,8 @@ pub enum Type {
     Turbine,
     /// Fission Reactor (`fission.rs`): sorted by `fission::classify`.
     Fission,
+    /// Fusion Reactor (`fusion.rs`): its fixed 5x5x5 shape is checked by `fusion::validate`.
+    Fusion,
     /// Supercritical Phase Shifter (`sps.rs`): its own shape, validated by `sps::validate`.
     Sps,
 }

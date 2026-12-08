@@ -57,6 +57,9 @@
     "mekanism:qio_redstone_adapter",
     "mekanism:security_desk",
     "mekanism:seismic_vibrator",
+    "mekanism:laser",
+    "mekanism:laser_amplifier",
+    "mekanism:laser_tractor_beam",
     "mekanism:antiprotonic_nucleosynthesizer",
     "mekanism:chargepad",
     "mekanism:logistical_sorter"

@@ -52,6 +52,10 @@ pub fn acceptor(block: &str, installed: &upgrade::Installed) -> Option<Acceptor>
     if block == super::seismic::BLOCK {
         return Some(Acceptor { capacity: super::seismic::CAPACITY, rate: super::seismic::CAPACITY, sided: false });
     }
+    // The Laser takes energy on every side (the amplifier and tractor beam only from lasers).
+    if block == super::laser::LASER {
+        return Some(Acceptor { capacity: super::laser::LASER_CAPACITY, rate: super::laser::LASER_CAPACITY, sided: false });
+    }
     // The Chargepad (upstream: back and bottom only).
     if block == super::chargepad::BLOCK {
         let c = super::chargepad::CAPACITY;

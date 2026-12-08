@@ -79,8 +79,8 @@ Time-Dilating and Supermassive (already shipped, not craftable before).
 
 ## Gaps
 
-- Supercharged Coil recipe (`supercharged_coil.json`) needs `mekanism:laser`, which the fusion/lasers session
-  registers. After merging both, re-run `python -I scripts/import_upstream.py <ae01d09 checkout>` to import it.
+- Supercharged Coil recipe (`supercharged_coil.json`) needs `mekanism:laser`: imported in the merge with the
+  fusion/lasers branch (`w5-fusion-lasers.md`).
 - Portable QIO Dashboard: still not ported. It did not only lack polonium pellets: it needs the QIO dashboard
   window on an item (`docs/sessions/m08-qio.md`).
 - SPS not ported: the kill zone (entities inside take `lastReceivedEnergy / 1000` damage), the lightning

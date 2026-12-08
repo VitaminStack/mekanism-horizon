@@ -1,6 +1,7 @@
 {
   "replace": false,
   "values": [
+    "mekanism:laser",
     "mekanism:radiation"
   ]
 }

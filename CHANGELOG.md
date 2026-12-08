@@ -6,6 +6,12 @@ Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon `8a268c6` (2026-12-07; unti
 
 ## [Unreleased] (as of 2026-12-08)
 
+### Wave 5: Fusion Reactor and lasers (M10, M12)
+Built, compiles (local check at `8a268c6`), not tested in game; values, structure, gaps and in-game checklist in `docs/sessions/w5-fusion-lasers.md`.
+- Fusion Reactor (`fusion.rs`, `fusions.rs`): fixed 5x5x5 structure (frame grid, controller top middle, glass/ports/logic adapter/Laser Focus Matrix on casing places) formed through the multiblock framework; plasma and casing temperature model, D-T fuel injection from deuterium and tritium, Hohlraum ignition from the controller's slot, laser heating, passive energy and water-cooled steam; ports (input/output by screen button), logic adapter modes with redstone out, screens with injection rate buttons; state kept in the controller's NBT.
+- Laser, Laser Amplifier, Laser Tractor Beam (`laser.rs`, `lasers.rs`): new blocks with upstream recipes; beam along the facing hurts and ignites entities (damage type `mekanism:laser`), digs blocks by hardness, feeds receptors (amplifier, tractor beam, Laser Focus Matrix); amplifier thresholds, delay, redstone control and output modes; tractor beam keeps drops and hit items in 27 slots.
+- A Hohlraum fills with D-T fuel by right click on a tank holding it.
+
 ### Wave 5: Paxel shovel, Tools tooltip and mob gear, Walkie-Talkie (M12)
 Built, compiles (`cargo check` against `8a268c6`), not tested in game; details, blockers and in-game checklist in `docs/sessions/w5-entities-paxel.md`. Native code in the `mekanism` package on global hooks only (no `mekanismtools`/`mekanismadditions` namespace).
 - Mekanism Tools: the Paxel turns path blocks into dirt paths (vanilla 26.3 shovel transform: not from below, air above, 1 damage, flatten sound); the axe action is unchanged.
@@ -27,7 +33,7 @@ Built, type-checked at `8a268c6`, not tested in game; details, gaps and in-game 
 - New items Plutonium, Polonium and Antimatter Pellets and Reprocessed Fissile Fragment with upstream's recipes (Pressurized Reaction Chamber, Chemical Injection Chamber, Chemical Oxidizer, Chemical Crystallizer) and the `c:pellets/*` tags. This makes the Fusion Reactor Frame and the Hyper-Dense, Time-Dilating and Supermassive QIO drives craftable.
 - Supercritical Phase Shifter (`sps.rs`, `spss.rs`): SPS Casing, SPS Port and Supercharged Coil; 7x7x7 multiblock with upstream's cut corners, coils behind ports, polonium to antimatter (1,000 mB polonium and 1,000,000,000 FE per mB antimatter), ports in input/output mode, screens.
 - Antiprotonic Nucleosynthesizer on the machine framework: 23 `mekanism:nucleosynthesizing` recipes, 15 FE/t, duration per recipe, antimatter tank of 10 buckets, muffling upgrade only.
-- Not yet: the Supercharged Coil recipe (needs `mekanism:laser`), the SPS kill zone, beams and sound, the Portable QIO Dashboard.
+- The Supercharged Coil recipe imports since the merge with the lasers (it needs `mekanism:laser`). Not yet: the SPS kill zone, beams and sound, the Portable QIO Dashboard.
 
 ### Wave 5: transmitter networks (M03, M06, M08)
 Built, compiles, not tested in game; design, NBT, gaps and in-game checklist (with a 150-cable load test) in `docs/sessions/w5-networks.md`.

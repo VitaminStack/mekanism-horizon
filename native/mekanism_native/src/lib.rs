@@ -120,6 +120,10 @@ mod turbine;
 mod turbines;
 mod fission;
 mod fissions;
+mod fusion;
+mod fusions;
+mod laser;
+mod lasers;
 mod worn;
 mod obsidian_tnt;
 mod mektools;
@@ -769,6 +773,8 @@ impl BlockPart for MekBlock {
             Kind::Cube { .. } => event.context.pitch,
             // QIO parts but the Drive Array face any of the six ways (`FacePlacementType.SELECTED_FACE`).
             Kind::Special(special::Block::Qio(p)) if p != qios::Part::DriveArray => event.context.pitch,
+            // Lasers face any of the six ways (`AttributeStateFacing` with `BlockStateProperties.FACING`).
+            Kind::Special(special::Block::Laser(_)) => event.context.pitch,
             Kind::Special(special::Block::Sorter) => event.context.pitch,
             Kind::Machine(_) | Kind::Factory(_) | Kind::Generator(_) | Kind::Pump { .. } | Kind::Special(_) => 0.0,
             Kind::Tank(t) if t.family == tank::Family::Chemical => 0.0,
@@ -786,8 +792,16 @@ impl BlockPart for MekBlock {
     /// An emitting QIO Redstone Adapter gives a weak signal of 15 on every side (API 38).
     fn block_signal(&self, level: &dyn LevelHost, event: &mut BlockSignalEvent) {
         let pos = [event.pos.x, event.pos.y, event.pos.z];
-        if !event.direct && (qios::emitting(level, pos, event.state) || fissions::emitting(level, pos, event.state)) {
+        if !event.direct && (qios::emitting(level, pos, event.state)
+            || fissions::emitting(level, pos, event.state)
+            || fusions::emitting(level, pos, event.state)) {
             event.signal = 15;
+        }
+        // A Laser Amplifier's signal follows its output mode.
+        if !event.direct {
+            if let Some(s) = lasers::signal(level, pos, event.state) {
+                event.signal = event.signal.max(s);
+            }
         }
     }
 }
@@ -831,7 +845,7 @@ impl BlockEntityPart for MekBlock {
 
     /// A Horizon mod screen replaces the default inventory artwork when the
     /// content menu for this block opens.
-    fn screen(&self, _host: &dyn Host, _event: &mut ScreenEvent<'_>) -> Option<NativeScreen> {
+    fn screen(&self, _host: &dyn Host, event: &mut ScreenEvent<'_>) -> Option<NativeScreen> {
         match self.kind {
             Kind::Machine(m) => Some(process::screen(m)),
             Kind::Factory(f) => Some(factories::screen(&f)),
@@ -840,7 +854,7 @@ impl BlockEntityPart for MekBlock {
             Kind::Bounding => Some(generators::screen(generator::WIND)),
             Kind::Tank(_) => Some(tanks::screen()),
             Kind::Pump { .. } => Some(pumps::screen()),
-            Kind::Multiblock(d) => Some(multiblocks::screen(d)),
+            Kind::Multiblock(d) => Some(multiblocks::screen(d, event.block)),
             Kind::Teleporter => Some(teleporters::screen()),
             Kind::Entangloporter => Some(entangloporter::screen()),
             Kind::Special(b) => Some(special::screen(b)),
@@ -969,6 +983,8 @@ impl BlockEntityPart for MekBlock {
         match self.kind {
             Kind::Bin(t) if !bins::accepts(t, &entity, old.slot, old.stack) => Some(false),
             Kind::Special(b) => matches!(special::accepts(&old, b), Flow::Cancel).then_some(false),
+            // The Fusion Reactor Controller's slot holds only a Hohlraum.
+            Kind::Multiblock(_) if !fusions::accepts_item(&entity.id, old.stack) => Some(false),
             _ => None,
         }
     }
@@ -1151,6 +1167,8 @@ impl MekanismNative {
             }
             Some(Kind::Storage(_)) if !storages::allowed(host, pos) => Flow::Cancel,
             Some(Kind::Special(b)) if !special::may_open(host, pos, b) => Flow::Cancel,
+            // A creative player's click on a Laser Focus Matrix ignites the plasma.
+            Some(Kind::Multiblock(_)) if fusions::right_click(host, pos) => Flow::Cancel,
             // An empty hand sets a transporter's sides (diversion control, connection).
             Some(Kind::Transporter(t)) => {
                 if transporters::right_click(host, pos, face, t) { Flow::Cancel } else { Flow::Continue }

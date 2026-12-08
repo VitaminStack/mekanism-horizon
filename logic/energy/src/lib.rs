@@ -112,6 +112,11 @@ pub mod turbine;
 /// Fission Reactor simulation logic (M10), not wired to Horizon yet.
 #[path = "../../../native/mekanism_native/src/fission.rs"]
 pub mod fission;
+// Fusion Reactor and lasers (Wave 5): structure check, plasma model, laser rules.
+#[path = "../../../native/mekanism_native/src/fusion.rs"]
+pub mod fusion;
+#[path = "../../../native/mekanism_native/src/laser.rs"]
+pub mod laser;
 /// Supercritical Phase Shifter shape and polonium to antimatter process (M10, Wave 5).
 #[path = "../../../native/mekanism_native/src/sps.rs"]
 pub mod sps;
