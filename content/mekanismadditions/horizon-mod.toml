@@ -1,7 +1,7 @@
 id = "mekanismadditions"
 name = "Mekanism Additions Horizon (Prototype)"
 version = "0.1.0"
-description = "Unofficial experimental port of Mekanism: Additions (plastic blocks, glow panels, Obsidian TNT)."
+description = "Unofficial experimental port of Mekanism: Additions (plastic blocks, glow panels, Obsidian TNT, Walkie-Talkie)."
 authors = ["VitaminStack"]
 api = "0.2"
 side = "both"

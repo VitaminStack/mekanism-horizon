@@ -37,6 +37,8 @@
 //!   ticks and `energy_required` FE per tick on top of the machine's own, read as a `Reaction`.
 //! - chemical to chemical (`centrifuging`, `activating`): `input` {`ingredient`, `amount`},
 //!   `output` {`id`, `amount`}, read as a `Transmutation`.
+//! - item and chemical to item over a duration (`nucleosynthesizing`): `item_input`, `chemical_input`
+//!   {`ingredient`, `amount`}, `output`, `duration` ticks and `per_tick_usage`, read as a `Nucleosynthesis`.
 //!
 //! - furnace (`minecraft:smelting`, for the Energized Smelter): the game's typed parse, its first
 //!   ingredient and result (`Recipe::furnace`), not the file.
@@ -338,6 +340,31 @@ fn positive(v: &Value) -> Option<i32> {
     v.as_i64().and_then(|a| i32::try_from(a).ok()).filter(|&a| a > 0)
 }
 
+/// An item and a chemical make an item over the recipe's own duration (`nucleosynthesizing`).
+pub struct Nucleosynthesis {
+    pub item: Ingredient,
+    pub count: u32,
+    /// The chemical's tank id and mB: used once at the end, or every tick when `per_tick`.
+    pub chemical: (String, i32),
+    pub per_tick: bool,
+    pub output: ItemStack,
+    pub duration: i32,
+}
+
+impl Nucleosynthesis {
+    fn parse(host: &dyn Host, j: &Value) -> Option<Self> {
+        let (item, count) = sized(host, &j["item_input"])?;
+        Some(Nucleosynthesis {
+            item,
+            count,
+            chemical: chemical_ingredient(&j["chemical_input"])?,
+            per_tick: j["per_tick_usage"].as_bool().unwrap_or(false),
+            output: host.recipe_result_json(&j["output"])?,
+            duration: positive(&j["duration"])?,
+        })
+    }
+}
+
 /// The server's data generation: bumped by `data_loaded` each time the server has built its data
 /// tables (world open, `/reload`). Starts at 1 so a new table (generation 0) always reads once.
 static GENERATION: AtomicU64 = AtomicU64::new(1);
@@ -410,6 +437,7 @@ pub struct Recipes {
     reaction: Table<Reaction>,
     /// One table per recipe type: the Centrifuge and the Activator each read their own.
     transmutation: HashMap<&'static str, Table<Transmutation>>,
+    nucleosynthesis: Table<Nucleosynthesis>,
 }
 
 impl Recipes {
@@ -458,6 +486,11 @@ impl Recipes {
     /// The Isotopic Centrifuge's or the Solar Neutron Activator's recipes (`kind` is their type).
     pub fn transmuting(&mut self, host: &dyn Host, kind: &'static str) -> &[Transmutation] {
         self.transmutation.entry(kind).or_default().refresh_json(host, kind, Transmutation::parse)
+    }
+
+    /// The Antiprotonic Nucleosynthesizer's recipes.
+    pub fn nucleosynthesizing(&mut self, host: &dyn Host, kind: &'static str) -> &[Nucleosynthesis] {
+        self.nucleosynthesis.refresh_json(host, kind, Nucleosynthesis::parse)
     }
 
     /// The chemical conversions (item to chemical) into any buffer.

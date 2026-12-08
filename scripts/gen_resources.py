@@ -262,6 +262,8 @@ CHEMICAL_MENUS = {
     'pressurized_reaction_chamber': {'slots': 2, 'data_slots': 10, 'results': [1]},
     'isotopic_centrifuge': {'slots': 1, 'data_slots': 8, 'results': []},
     'solar_neutron_activator': {'slots': 1, 'data_slots': 10, 'results': []},
+    # Antiprotonic Nucleosynthesizer (W5): 0 input item, 1 output item (results); its antimatter tank (4-5).
+    'antiprotonic_nucleosynthesizer': {'slots': 2, 'data_slots': 6, 'results': [1]},
 }
 for m, menu in CHEMICAL_MENUS.items():
     block(m, 'minecraft:barrel', 3.5, 16.0, extra={'default_state': {'facing': 'north'}})
@@ -376,9 +378,17 @@ FISSION_DATA_SLOTS = 41
 block('fission_reactor_casing', 'minecraft:barrel', 5.0, 9.0, sounds=STONE, ns=GEN, extra={
     'state_properties': {'formed': {'type': 'boolean'}}, 'default_state': {'facing': 'north', 'formed': 'false'}})
 put(f'data/{GEN}/horizon/menu/fission_reactor_casing.json', {'slots': 1, 'data_slots': FISSION_DATA_SLOTS, 'results': [0]}, GEN)
-block('fusion_reactor_frame', 'minecraft:iron_block', 5.0, 9.0, sounds=STONE, ns=GEN)
+# Fusion Reactor (M10/M12, native/.../fusion.rs, fusions.rs): the frame and the Laser Focus Matrix are members with a
+# block entity, so barrel template, `formed` and a menu (data = fusion.rs DATA_LEN 33); reactor glass needs none. The
+# controller, port and logic adapter come from scripts/import_generator_extras.py.
+FUSION_DATA_SLOTS = 33
+block('fusion_reactor_frame', 'minecraft:barrel', 5.0, 9.0, sounds=STONE, ns=GEN, extra={
+    'state_properties': {'formed': {'type': 'boolean'}}, 'default_state': {'facing': 'north', 'formed': 'false'}})
+put(f'data/{GEN}/horizon/menu/fusion_reactor_frame.json', {'slots': 1, 'data_slots': FUSION_DATA_SLOTS, 'results': [0]}, GEN)
 block('reactor_glass', 'minecraft:glass', 5.0, 9.0, ns=GEN, occludes=False)
-block('laser_focus_matrix', 'minecraft:glass', 3.5, 4.8, ns=GEN, occludes=False)
+block('laser_focus_matrix', 'minecraft:barrel', 3.5, 4.8, ns=GEN, occludes=False, extra={
+    'state_properties': {'formed': {'type': 'boolean'}}, 'default_state': {'facing': 'north', 'formed': 'false'}})
+put(f'data/{GEN}/horizon/menu/laser_focus_matrix.json', {'slots': 1, 'data_slots': FUSION_DATA_SLOTS, 'results': [0]}, GEN)
 # Turbine Rotor: its Turbine Blades (0..2) are the block state `blades` (upstream keeps them in the rotor's block
 # entity, which this port does not give it); the native mod sets it on right click. The loot drops them
 # (upstream `preRemoveSideEffects` pops them).
@@ -780,10 +790,56 @@ block('security_desk', 'minecraft:barrel', 3.5, 16.0, extra=MACHINE_STATE, occlu
 SPECIAL_IDS.append('security_desk')
 put(f'data/{NS}/horizon/menu/security_desk.json', {'slots': 1, 'data_slots': 2, 'results': []})
 item('seismic_reader', stack=1)
+# --- M10 lasers (native/.../laser.rs, lasers.rs): six-way `facing` (the barrel's), `active` while firing. The Laser
+# has no screen (one hidden slot, no menu); the amplifier's menu data = laser.rs AMPLIFIER_DATA_LEN 7, the tractor
+# beam's 27 output slots (players take, never put) and TRACTOR_DATA_LEN 2. BlockTile strength 3.5 / 16.
+LASER_STATE = {'state_properties': {'active': {'type': 'boolean'}}, 'default_state': {'facing': 'north', 'active': 'false'}}
+for lid, lmenu in (('laser', None), ('laser_amplifier', (1, 7)), ('laser_tractor_beam', (27, 2))):
+    block(lid, 'minecraft:barrel', 3.5, 16.0, extra=LASER_STATE, occludes=False)
+    SPECIAL_IDS.append(lid)
+    if lmenu:
+        results = list(range(lmenu[0])) if lid == 'laser_tractor_beam' else []
+        put(f'data/{NS}/horizon/menu/{lid}.json', {'slots': lmenu[0], 'data_slots': lmenu[1], 'results': results})
+# --- end M10 lasers ---
 # Upstream's vibrator item model is a `neoforge:composite` (body + shaft); the item shows the block model instead
 # (import_upstream.py skips the upstream item definition).
 put(f'assets/{NS}/items/seismic_vibrator.json', {'model': {'type': 'minecraft:model', 'model': f'{NS}:block/seismic_vibrator'}})
 # --- end M08 Seismic/Security ---
+# --- Wave 5 logistics (native/.../sorter.rs, sorters.rs, chargepads.rs, cards.rs) ---
+# Logistical Sorter (`BlockLogisticalSorter`): BlockTile strength 3.5 / 16, faces any of the six ways (the front
+# pushes, the back pulls), `active` while it sends. One hidden menu slot (upstream's internal slot); data =
+# sorter.rs DATA_LEN (global settings, then 4 visible filter rows with the filter's text packed 2 chars a slot).
+block('logistical_sorter', 'minecraft:barrel', 3.5, 16.0, occludes=False, extra={
+    'state_properties': {'active': {'type': 'boolean'}}, 'default_state': {'facing': 'north', 'active': 'false'}})
+SPECIAL_IDS.append('logistical_sorter')
+put(f'data/{NS}/horizon/menu/logistical_sorter.json', {'slots': 1, 'data_slots': 121, 'results': []})
+
+
+def chargepad_boxes(facing):
+    """`BlockShapes.CHARGEPAD` (base, two stands, the port at the back), turned like the blockstate."""
+    boxes = [(0, 0, 0, 16, 1, 16), (9, 1, 12, 10, 5, 15), (6, 1, 12, 7, 5, 15), (5, 5, 12, 11, 11, 15),
+             (4, 4, 15, 12, 12, 16)]
+    turn = {'north': lambda x, z: (x, z), 'south': lambda x, z: (16 - x, 16 - z),
+            'east': lambda x, z: (16 - z, x), 'west': lambda x, z: (z, 16 - x)}[facing]
+    out = []
+    for x0, y0, z0, x1, y1, z1 in boxes:
+        (ax, az), (bx, bz) = turn(x0, z0), turn(x1, z1)
+        out.append([min(ax, bx) / 16, y0 / 16, min(az, bz) / 16, max(ax, bx) / 16, y1 / 16, max(az, bz) / 16])
+    return out
+
+
+# Chargepad (`BlockChargepad`): BlockTile strength 3.5 / 16, horizontal facing, the pad's shape (a player stands on
+# its 1/16 base); no menu. Energy and the charging live in the native mod.
+HORIZONTAL = ['north', 'south', 'east', 'west']
+CHARGEPAD_SHAPES = {'properties': ['facing'], 'values': {f: chargepad_boxes(f) for f in HORIZONTAL}}
+block('chargepad', 'minecraft:iron_block', 3.5, 16.0, sounds=STONE, occludes=False, extra={
+    'state_properties': {'facing': {'type': 'enum', 'values': HORIZONTAL}}, 'default_state': {'facing': 'north'},
+    'shapes': CHARGEPAD_SHAPES, 'collision_shapes': CHARGEPAD_SHAPES})
+SPECIAL_IDS.append('chargepad')
+# Configuration Card and Network Reader (`ItemConfigurationCard`, `ItemNetworkReader`): stack 1, uncommon.
+item('configuration_card', stack=1, rarity='uncommon')
+item('network_reader', stack=1, rarity='uncommon')
+# --- end Wave 5 logistics ---
 
 # Base tag for hand-written blocks; import_upstream.py merges Mekanism's own tags into it.
 put('data/minecraft/tags/block/mineable/pickaxe.json',
@@ -872,6 +928,9 @@ put(f'data/{NS}/damage_type/radiation.json',
     {'exhaustion': 0.0, 'message_id': 'mekanism.radiation', 'scaling': 'when_caused_by_living_non_player'})
 for tag in ('bypasses_armor', 'bypasses_effects', 'bypasses_enchantments', 'always_hurts_ender_dragons'):
     put(f'data/minecraft/tags/damage_type/{tag}.json', {'values': [f'{NS}:radiation']})
+# The laser damage type (`MekanismDamageTypes.LASER`, M10 lasers); import_upstream.py merges its vanilla tags.
+put(f'data/{NS}/damage_type/laser.json',
+    {'exhaustion': 0.1, 'message_id': 'mekanism.laser', 'scaling': 'when_caused_by_living_non_player'})
 # Pushes nuclear waste into neighbouring tanks (native `radiation::DEBUG_SOURCE`), for testing radiation until a
 # machine here makes a radioactive chemical (not in Mekanism).
 block('debug_radioactive_source', 'minecraft:iron_block', 1.0, 1.0, requires_tool=False)
@@ -881,6 +940,29 @@ put(f'assets/{NS}/blockstates/debug_radioactive_source.json',
     {'variants': {'': {'model': f'{NS}:block/debug_radioactive_source'}}})
 put(f'assets/{NS}/items/debug_radioactive_source.json',
     {'model': {'type': 'minecraft:model', 'model': f'{NS}:block/debug_radioactive_source'}})
+
+# --- W5 nuclear chain (M10, session w5-nuclear-chain) ---
+# Pellets and the Reprocessed Fissile Fragment (`MekanismItems`: the pellets are plain items with a coloured name,
+# the fragment `Rarity.RARE`). Their recipes (Pressurized Reaction Chamber, Chemical Injection Chamber, Chemical
+# Oxidizer, Chemical Crystallizer) and the `c:pellets/*` tags are upstream's, brought by import_upstream.py.
+for pellet in ('pellet_antimatter', 'pellet_plutonium', 'pellet_polonium'):
+    item(pellet)
+item('reprocessed_fissile_fragment', rarity='rare')
+# Supercritical Phase Shifter (native/.../sps.rs, spss.rs): casing and port are shell blocks with a menu
+# (BlockBasicMultiblock 5 / 9; data = sps.rs DATA_LEN 12); the port's `active` is its mode (false input, true output),
+# as upstream's blockstate. The Supercharged Coil (BlockTile 3.5 / 16, not a full cube) sits inside behind a port and
+# has no block entity; its `facing` (upstream: the clicked face) is turned toward its port when the SPS forms.
+SPS_DATA_SLOTS = 12
+block('sps_casing', 'minecraft:barrel', 5.0, 9.0, extra=MULTIBLOCK_STATE)
+block('sps_port', 'minecraft:barrel', 5.0, 9.0, extra={
+    'state_properties': {'formed': {'type': 'boolean'}, 'active': {'type': 'boolean'}},
+    'default_state': {'facing': 'north', 'formed': 'false', 'active': 'false'}})
+for mid in ('sps_casing', 'sps_port'):
+    put(f'data/{NS}/horizon/menu/{mid}.json', {'slots': 1, 'data_slots': SPS_DATA_SLOTS, 'results': [0]})
+block('supercharged_coil', 'minecraft:iron_block', 3.5, 16.0, sounds=STONE, occludes=False, extra={
+    'state_properties': {'facing': {'type': 'enum', 'values': ['down', 'up', 'north', 'south', 'west', 'east']}},
+    'default_state': {'facing': 'up'}})
+# --- end W5 nuclear chain ---
 
 # Hand-written content stays declared too, so the importer covers it.
 for ns, reg in registry.items():

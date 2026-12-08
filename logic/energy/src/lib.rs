@@ -21,6 +21,16 @@ pub mod upgrade;
 #[path = "../../../native/mekanism_native/src/factory.rs"]
 pub mod factory;
 
+/// The Chargepad's values and box (Wave 5).
+#[path = "../../../native/mekanism_native/src/chargepad.rs"]
+pub mod chargepad;
+
+#[path = "../../../native/mekanism_native/src/sorter.rs"]
+pub mod sorter;
+
+#[path = "../../../native/mekanism_native/src/card.rs"]
+pub mod card;
+
 /// What takes energy from a neighbouring Mekanism block, and how much.
 #[path = "../../../native/mekanism_native/src/energy.rs"]
 pub mod energy;
@@ -41,6 +51,10 @@ pub mod pump;
 /// Mechanical Pipes, Pressurized Tubes and Thermodynamic Conductors (M06).
 #[path = "../../../native/mekanism_native/src/transmitter.rs"]
 pub mod transmitter;
+
+/// Transmitter networks of cables, pipes and tubes (Wave 5).
+#[path = "../../../native/mekanism_native/src/network.rs"]
+pub mod network;
 
 /// Logistical, Restrictive and Diversion Transporters (M08).
 #[path = "../../../native/mekanism_native/src/transporter.rs"]
@@ -98,6 +112,14 @@ pub mod turbine;
 /// Fission Reactor simulation logic (M10), not wired to Horizon yet.
 #[path = "../../../native/mekanism_native/src/fission.rs"]
 pub mod fission;
+// Fusion Reactor and lasers (Wave 5): structure check, plasma model, laser rules.
+#[path = "../../../native/mekanism_native/src/fusion.rs"]
+pub mod fusion;
+#[path = "../../../native/mekanism_native/src/laser.rs"]
+pub mod laser;
+/// Supercritical Phase Shifter shape and polonium to antimatter process (M10, Wave 5).
+#[path = "../../../native/mekanism_native/src/sps.rs"]
+pub mod sps;
 /// Frequency registry and shared buffers (M08).
 #[path = "../../../native/mekanism_native/src/frequency.rs"]
 pub mod frequency;
@@ -249,3 +271,7 @@ pub mod qio;
 /// Side configuration and Configurator modes (Wave 4, sided I/O).
 #[path = "../../../native/mekanism_native/src/sideconfig.rs"]
 pub mod sideconfig;
+
+/// Mekanism Tools' spawn equipment rolls (M12, `MobEquipmentHelper`).
+#[path = "../../../native/mekanism_native/src/mob_gear.rs"]
+pub mod mob_gear;

@@ -1,4 +1,5 @@
-"""Generate `content/mekanismadditions` (M12, Mekanism: Additions): plastic blocks, glow panels, Obsidian TNT.
+"""Generate `content/mekanismadditions` (M12, Mekanism: Additions): plastic blocks, glow panels, Obsidian TNT,
+Walkie-Talkie.
 
 Horizon block declarations (`data/mekanismadditions/horizon/block/`) are built here from Mekanism 26.3's
 `AdditionsBlocks`; each block is a vanilla template (stairs, slab, fence, fence gate, glass, TNT, ...) plus
@@ -124,7 +125,12 @@ def main(up):
             block(c + suffix, template, props, extra)
     # BlockObsidianTNT: vanilla TNT behaviour (see docs/ADDITIONS.md for the missing blast radius).
     block('obsidian_tnt', 'minecraft:tnt', {'hardness': 0.0, 'explosion_resistance': 0.0, 'map_color': 29})
-    ids_set = {f'{NS}:{i}' for i in ids}
+    # ItemWalkieTalkie: a plain item that stacks to 1; on/off and the channel are the `mekanism` package's
+    # (native/mekanism_native/src/walkie.rs), kept in `custom_data` (docs/ADDITIONS.md).
+    items = ['walkie_talkie']
+    dump(OUT / f'data/{NS}/horizon/item/walkie_talkie.json',
+         {'template': 'minecraft:iron_ingot', 'rarity': 'common', 'max_stack_size': 1})
+    ids_set = {f'{NS}:{i}' for i in ids + items}
 
     # --- loot tables (copied verbatim) ---
     for id_ in ids:
@@ -214,6 +220,22 @@ def main(up):
             data = load(src) if src.is_file() else load(res / f'{kind}/{id_}.json')
             dump(OUT / f'assets/{NS}/{kind}/{id_}.json', redirect(c, data) if c else data)
 
+    # --- Walkie-Talkie: models and textures as upstream; the item definition selects the channel model by
+    # `custom_model_data` string `ch<N>` (set by the native code while running) instead of upstream's
+    # `mekanismadditions:walkie_data` component, which Horizon content cannot declare.
+    for f in (gen / 'assets/mekanismadditions/models/item').glob('walkie_talkie*.json'):
+        dump(OUT / f'assets/{NS}/models/item/{f.name}', load(f))
+    for f in (res / 'textures/item').glob('walkie_talkie*.png'):
+        dst = OUT / f'assets/{NS}/textures/item/{f.name}'
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(f, dst)
+    walkie = load(gen / 'assets/mekanismadditions/items/walkie_talkie.json')['model']
+    assert walkie['component'] == 'mekanismadditions:walkie_data', walkie
+    cases = [{'when': f"ch{c['when']['channel']}", 'model': c['model']} for c in walkie['cases'] if c['when']['running']]
+    dump(OUT / f'assets/{NS}/items/walkie_talkie.json',
+         {'model': {'type': 'minecraft:select', 'property': 'minecraft:custom_model_data', 'index': 0,
+                    'cases': cases, 'fallback': walkie['fallback']}})
+
     # --- recipes: every recipe whose Mekanism item ids are registered (balloons, walkie-talkie are not) ---
     # Recolour recipes use NeoForge's `difference` ingredient (resolved by Horizon's crafting loader);
     # painting / pigment_extracting recipes belong to Mekanism's native machines. Chemical ids (pigments) are not items.
@@ -264,9 +286,9 @@ def main(up):
     shutil.copyfile(up / 'LICENSE', OUT / 'LICENSE-MEKANISM')
     (OUT / 'horizon-mod.toml').write_text(
         'id = "mekanismadditions"\nname = "Mekanism Additions Horizon (Prototype)"\nversion = "0.1.0"\n'
-        'description = "Unofficial experimental port of Mekanism: Additions (plastic blocks, glow panels, Obsidian TNT)."\n'
+        'description = "Unofficial experimental port of Mekanism: Additions (plastic blocks, glow panels, Obsidian TNT, Walkie-Talkie)."\n'
         'authors = ["VitaminStack"]\napi = "0.2"\nside = "both"\ncapabilities = ["registries"]\n', encoding='utf-8')
-    print(f'blocks {len(ids)}, recipes {n}, tags {tags}, models {len(made)}')
+    print(f'blocks {len(ids)}, items {len(items)}, recipes {n}, tags {tags}, models {len(made)}')
     for rel, missing in skipped[:0]:
         print('  skipped', rel, missing)
     print(f'  skipped recipes: {len(skipped)}')

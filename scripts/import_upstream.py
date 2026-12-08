@@ -64,7 +64,8 @@ MACHINE_RECIPES = {'mekanism:metallurgic_infusing', 'mekanism:chemical_conversio
                    'mekanism:purifying', 'mekanism:injecting', 'mekanism:oxidizing', 'mekanism:chemical_infusing',
                    'mekanism:separating', 'mekanism:rotary', 'mekanism:dissolution', 'mekanism:washing',
                    'mekanism:crystallizing', 'mekanism:pigment_extracting', 'mekanism:pigment_mixing',
-                   'mekanism:painting', 'mekanism:reaction', 'mekanism:centrifuging', 'mekanism:activating'}
+                   'mekanism:painting', 'mekanism:reaction', 'mekanism:centrifuging', 'mekanism:activating',
+                   'mekanism:nucleosynthesizing'}
 # Recipes whose `input` and `output` are both chemicals.
 CHEMICAL_TO_CHEMICAL = {'mekanism:centrifuging', 'mekanism:activating'}
 # Chemicals with Mekanism's infuse-type attribute: what the Metallurgic Infuser takes.
@@ -86,7 +87,8 @@ SOUNDS = {
          'tile.machine.chemical_dissolution_chamber', 'tile.machine.chemical_washer',
          'tile.machine.chemical_crystallizer', 'tile.machine.nutritional_liquifier',
          'tile.machine.pigment_extractor', 'tile.machine.pigment_mixer', 'tile.machine.painting_machine',
-         'tile.machine.pressurized_reaction_chamber', 'tile.machine.isotopic_centrifuge'],
+         'tile.machine.pressurized_reaction_chamber', 'tile.machine.isotopic_centrifuge',
+         'tile.machine.antiprotonic_nucleosynthesizer'],
     'mekanismgenerators': ['tile.generator.heat', 'tile.generator.solar', 'tile.generator.bio',
                            'tile.generator.wind', 'tile.generator.gas'],
 }
@@ -532,6 +534,15 @@ def main(up):
             'cases': [{'when': 'invalid', 'model': look('crafting_formula_invalid')},
                       {'when': 'encoded', 'model': look('crafting_formula_encoded')}],
             'fallback': look('crafting_formula')}}, indent=2) + '\n', encoding='utf-8')
+    # Wave 5: the Configuration Card's model is a condition on `mekanism:config_card` (holds data), unknown to
+    # Horizon. The native mod (cards.rs) writes `encoded` as a `minecraft:custom_model_data` string instead.
+    card = content('mekanism') / 'assets/mekanism/items/configuration_card.json'
+    if card.exists():
+        look = lambda m: {'type': 'minecraft:model', 'model': f'mekanism:item/{m}'}
+        card.write_text(json.dumps({'model': {
+            'type': 'minecraft:select', 'property': 'minecraft:custom_model_data', 'index': 0,
+            'cases': [{'when': 'encoded', 'model': look('configuration_card_encoded')}],
+            'fallback': look('configuration_card')}}, indent=2) + '\n', encoding='utf-8')
     # `mekanism:holiday_selector` is a Mekanism blockstate type Horizon does not know; keep the plain model.
     for f in (content('mekanism') / 'assets/mekanism/blockstates').glob('*.json'):
         text = f.read_text(encoding='utf-8')

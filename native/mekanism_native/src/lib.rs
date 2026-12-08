@@ -50,6 +50,10 @@ mod bin;
 mod boiler;
 mod boilers;
 mod bins;
+mod card;
+mod cards;
+mod chargepad;
+mod chargepads;
 mod chemicals;
 mod compat;
 mod content_ids;
@@ -82,6 +86,9 @@ mod pump;
 mod pumps;
 mod radiation;
 mod radiations;
+mod readers;
+mod sorter;
+mod sorters;
 mod miner;
 mod miners;
 mod oredict;
@@ -95,12 +102,15 @@ mod sideconfigs;
 mod seismic;
 mod seismics;
 mod special;
+mod sps;
+mod spss;
 mod storage;
 mod storages;
 mod tank;
 mod tanks;
 mod teleporter;
 mod teleporters;
+mod network;
 mod transmitter;
 mod transmitters;
 mod upgrade;
@@ -110,8 +120,15 @@ mod turbine;
 mod turbines;
 mod fission;
 mod fissions;
+mod fusion;
+mod fusions;
+mod laser;
+mod lasers;
 mod worn;
 mod obsidian_tnt;
+mod mektools;
+mod walkie;
+mod mob_gear;
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{LazyLock, Mutex};
@@ -501,11 +518,14 @@ fn configure(host: &mut dyn ServerHost, pos: [i32; 3], face: [i32; 3]) -> bool {
 }
 
 /// What the block entity `id` with saved data `nbt` takes from a neighbour: `energy::acceptor`
-/// with its installed upgrades, and an Induction Port in input mode (its Horizon buffer).
+/// with its installed upgrades, an Induction Port in input mode (its Horizon buffer) and an SPS Port.
 fn acceptor(id: &str, nbt: &Compound) -> Option<energy::Acceptor> {
     if id == induction::PORT {
         let buffer = induction::PORT_BUFFER;
         return (!inductions::output(nbt)).then_some(energy::Acceptor { capacity: buffer, rate: buffer, sided: false });
+    }
+    if id == sps::PORT {
+        return Some(energy::Acceptor { capacity: sps::PORT_ENERGY, rate: sps::PORT_ENERGY, sided: false });
     }
     energy::acceptor(id, &process::installed(nbt))
 }
@@ -529,6 +549,10 @@ fn give(host: &mut dyn ServerHost, pos: [i32; 3], dir: usize, budget: i32, store
                 return;
             }
         } else if !sideconfigs::takes_energy(&m.id, &m.nbt, cube::relative(cube::opposite(dir), their_facing)) {
+            return;
+        }
+        // A cable takes nothing through a Push or None side (`transmitters::accepts_from`).
+        if transmitter::tier_of(&m.id).is_some() && !transmitters::accepts_from(&m.nbt, cube::opposite(dir)) {
             return;
         }
         let theirs = read_energy(&m.nbt, ENERGY);
@@ -611,7 +635,7 @@ fn container(kind: Kind, block: &str) -> Option<ModContainer> {
         Kind::Multiblock(_) => Some(multiblocks::container(block)),
         Kind::Teleporter => Some(teleporters::container()),
         Kind::Entangloporter => Some(entangloporter::container()),
-        Kind::Special(b) => Some(special::container(b)),
+        Kind::Special(b) => special::container(b),
         // One hidden placeholder slot; all interactions are buttons.
         Kind::Cube { .. } => Some(ModContainer {
             slots: 1,
@@ -749,6 +773,9 @@ impl BlockPart for MekBlock {
             Kind::Cube { .. } => event.context.pitch,
             // QIO parts but the Drive Array face any of the six ways (`FacePlacementType.SELECTED_FACE`).
             Kind::Special(special::Block::Qio(p)) if p != qios::Part::DriveArray => event.context.pitch,
+            // Lasers face any of the six ways (`AttributeStateFacing` with `BlockStateProperties.FACING`).
+            Kind::Special(special::Block::Laser(_)) => event.context.pitch,
+            Kind::Special(special::Block::Sorter) => event.context.pitch,
             Kind::Machine(_) | Kind::Factory(_) | Kind::Generator(_) | Kind::Pump { .. } | Kind::Special(_) => 0.0,
             Kind::Tank(t) if t.family == tank::Family::Chemical => 0.0,
             Kind::Bin(_) => 0.0,
@@ -765,8 +792,17 @@ impl BlockPart for MekBlock {
     /// An emitting QIO Redstone Adapter gives a weak signal of 15 on every side (API 38).
     fn block_signal(&self, level: &dyn LevelHost, event: &mut BlockSignalEvent) {
         let pos = [event.pos.x, event.pos.y, event.pos.z];
-        if !event.direct && (qios::emitting(level, pos, event.state) || fissions::emitting(level, pos, event.state)) {
+        let dimension = event.dimension.key().id();
+        if !event.direct && (qios::emitting(level, pos, event.state)
+            || fissions::emitting(level, pos, event.state)
+            || fusions::emitting(level, dimension, pos, event.state)) {
             event.signal = 15;
+        }
+        // A Laser Amplifier's signal follows its output mode.
+        if !event.direct {
+            if let Some(s) = lasers::signal(level, dimension, pos, event.state) {
+                event.signal = event.signal.max(s);
+            }
         }
     }
 }
@@ -810,7 +846,7 @@ impl BlockEntityPart for MekBlock {
 
     /// A Horizon mod screen replaces the default inventory artwork when the
     /// content menu for this block opens.
-    fn screen(&self, _host: &dyn Host, _event: &mut ScreenEvent<'_>) -> Option<NativeScreen> {
+    fn screen(&self, _host: &dyn Host, event: &mut ScreenEvent<'_>) -> Option<NativeScreen> {
         match self.kind {
             Kind::Machine(m) => Some(process::screen(m)),
             Kind::Factory(f) => Some(factories::screen(&f)),
@@ -819,7 +855,7 @@ impl BlockEntityPart for MekBlock {
             Kind::Bounding => Some(generators::screen(generator::WIND)),
             Kind::Tank(_) => Some(tanks::screen()),
             Kind::Pump { .. } => Some(pumps::screen()),
-            Kind::Multiblock(d) => Some(multiblocks::screen(d)),
+            Kind::Multiblock(d) => Some(multiblocks::screen(d, event.block)),
             Kind::Teleporter => Some(teleporters::screen()),
             Kind::Entangloporter => Some(entangloporter::screen()),
             Kind::Special(b) => Some(special::screen(b)),
@@ -948,6 +984,8 @@ impl BlockEntityPart for MekBlock {
         match self.kind {
             Kind::Bin(t) if !bins::accepts(t, &entity, old.slot, old.stack) => Some(false),
             Kind::Special(b) => matches!(special::accepts(&old, b), Flow::Cancel).then_some(false),
+            // The Fusion Reactor Controller's slot holds only a Hohlraum.
+            Kind::Multiblock(_) if !fusions::accepts_item(&entity.id, old.stack) => Some(false),
             _ => None,
         }
     }
@@ -1115,6 +1153,12 @@ impl MekanismNative {
             if item == CONFIGURATOR && sideconfigs::use_on(host, pos, face) {
                 return Flow::Cancel;
             }
+            if item == readers::ITEM && matches!(readers::use_on(host, pos), Flow::Cancel) {
+                return Flow::Cancel;
+            }
+            if item == card::ITEM && matches!(cards::use_on(host, &self.gear, pos), Flow::Cancel) {
+                return Flow::Cancel;
+            }
         }
         match kind(&host.block(pos)) {
             // Bins have no screen: every click on one is the bin's.
@@ -1124,6 +1168,8 @@ impl MekanismNative {
             }
             Some(Kind::Storage(_)) if !storages::allowed(host, pos) => Flow::Cancel,
             Some(Kind::Special(b)) if !special::may_open(host, pos, b) => Flow::Cancel,
+            // A creative player's click on a Laser Focus Matrix ignites the plasma.
+            Some(Kind::Multiblock(_)) if fusions::right_click(host, pos) => Flow::Cancel,
             // An empty hand sets a transporter's sides (diversion control, connection).
             Some(Kind::Transporter(t)) => {
                 if transporters::right_click(host, pos, face, t) { Flow::Cancel } else { Flow::Continue }
@@ -1317,6 +1363,10 @@ impl MekanismNative {
             event.lines.push(sideconfigs::tooltip(event.stack));
             return;
         }
+        if item == card::ITEM {
+            event.lines.extend(cards::tooltip(event.stack).map(|t| (t, 0xFF_AAAAAA)));
+            return;
+        }
         if let Some(t) = tank::tier_of(&item) {
             event.lines.push(tanks::tooltip(event.stack, t));
             return;
@@ -1349,6 +1399,9 @@ impl MekanismNative {
         }
         if item == CONFIGURATOR {
             return sideconfigs::use_item(host, &self.gear, event.stack);
+        }
+        if item == card::ITEM {
+            return cards::use_item(host, &self.gear);
         }
         if matches!(self.gear.use_item(host, event.stack), Flow::Cancel) {
             return Flow::Cancel;
@@ -1470,6 +1523,7 @@ impl Hooks for MekanismMod {
 
     fn level_unload(&self, _host: &mut dyn ServerHost, event: &mut mod_api::LevelUnloadEvent<'_>) {
         sideconfigs::level_unloaded(event.dimension);
+        transmitters::level_unloaded();
     }
 
     /// The server built its data tables (world open, `/reload`): recipe tables read them again.
@@ -1479,9 +1533,23 @@ impl Hooks for MekanismMod {
         }
     }
 
-    /// Quantum Entangloporters in the chunk give their window back before it is saved.
+    /// Runs after the chunk's last save (Horizon `native_chunks_unloaded`: "after their last save"),
+    /// so block entity writes made here are not saved. Quantum Entangloporters and transmitter networks
+    /// only drop the chunk's members from memory and write nothing (the saved windows and shares come
+    /// back with the chunk; see `entangloporter::unloaded`).
     fn chunk_unload(&self, host: &mut dyn ServerHost, event: &mut ChunkUnloadEvent<'_>) {
         entangloporter::unloaded(host, event.dimension, event.chunk);
+        transmitters::chunk_unloaded(event.chunk);
+    }
+
+    /// Transmitter networks are dropped with the world (`transmitters.rs`).
+    fn server_stopping(&self, _host: &mut dyn ServerHost, _event: &mut mod_api::ServerStoppingEvent) {
+        transmitters::server_stopping();
+    }
+
+    /// Transmitter networks next to a loaded chunk look for their acceptors again (`transmitters.rs`).
+    fn chunk_load(&self, _host: &mut dyn ServerHost, event: &mut mod_api::ChunkLoadEvent<'_>) {
+        transmitters::chunk_loaded(event.chunk);
     }
 
     /// Frequencies are saved with the chunks, never between saves (see `teleporters`).
@@ -1504,6 +1572,7 @@ impl Hooks for MekanismMod {
     fn server_tick(&self, host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
         if matches!(event.phase, mod_api::ServerTickPhase::ServerTickStart { world_running: true }) {
             radiations::server_tick(host);
+            transmitters::server_tick();
             NATIVE.gear.server_tick(host);
             obsidian_tnt::server_tick();
         }
@@ -1514,6 +1583,14 @@ impl Hooks for MekanismMod {
     /// A machine's in-memory side config state goes with its block (any block, checked first).
     fn block_changed(&self, level: &dyn LevelHost, event: &mut mod_api::BlockChangedEvent) {
         sideconfigs::block_changed([event.pos.x, event.pos.y, event.pos.z], event.old.block() != event.new.block());
+        transmitters::block_changed([event.pos.x, event.pos.y, event.pos.z], event.old.block() != event.new.block());
+        // A changed block (broken, blown up, replaced) is no amplifier or fusion logic adapter that emits.
+        if event.old.block() != event.new.block() {
+            let pos = [event.pos.x, event.pos.y, event.pos.z];
+            let dimension = event.dimension.key().id();
+            lasers::forget(dimension, pos);
+            fusions::forget(dimension, pos);
+        }
         let Some(old) = level.state_block(event.old).filter(|b| b.starts_with("mekanism")) else { return };
         if level.state_block(event.new) == Some(old) {
             return;
@@ -1532,6 +1609,28 @@ impl Hooks for MekanismMod {
     fn entity_join_level(&self, host: &mut dyn ServerHost, event: &mut mod_api::EntityJoinLevelEvent<'_>) -> Flow {
         obsidian_tnt::entity_join_level(host, event);
         Flow::Continue
+    }
+
+    /// Mekanism Tools' paxel as a shovel (`mektools.rs`).
+    fn use_item_on_block(&self, host: HostSide, event: &mut mod_api::UseItemOnBlockEvent<'_>) -> Flow {
+        if mektools::use_item_on_block(host, event) { Flow::Cancel } else { Flow::Continue }
+    }
+
+    /// Mekanism Tools' spawn equipment for zombies, skeletons and piglins (`mektools.rs`, `mob_gear.rs`).
+    fn finalize_spawn(&self, host: &dyn Host, event: &mut mod_api::FinalizeSpawnEvent<'_>) -> Flow {
+        mektools::finalize_spawn(host, event);
+        Flow::Continue
+    }
+
+    /// Mekanism Additions' Walkie-Talkie: on/off and channel (`walkie.rs`).
+    fn right_click_item(&self, host: HostSide, event: &mut mod_api::RightClickItemEvent<'_>) -> Flow {
+        if walkie::right_click_item(host, event) { Flow::Cancel } else { Flow::Continue }
+    }
+
+    /// Mekanism Tools' "HP" durability line (`mektools.rs`) and the Walkie-Talkie's state (`walkie.rs`).
+    fn item_tooltip(&self, host: &dyn ClientHost, event: &mut mod_api::ItemTooltipEvent<'_>) {
+        mektools::item_tooltip(host, event);
+        walkie::item_tooltip(host, event);
     }
 
     fn player_died(&self, host: &mut dyn ServerHost, event: &mut PlayerDiedEvent<'_>) {

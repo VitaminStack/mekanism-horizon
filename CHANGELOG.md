@@ -6,10 +6,60 @@ Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon `8a268c6` (2026-12-07; unti
 
 ## [Unreleased] (as of 2026-12-08)
 
+### Wave 5: Fusion Reactor and lasers (M10, M12)
+Built, compiles (local check at `8a268c6`), not tested in game; values, structure, gaps and in-game checklist in `docs/sessions/w5-fusion-lasers.md`.
+- Fusion Reactor (`fusion.rs`, `fusions.rs`): fixed 5x5x5 structure (frame grid, controller top middle, glass/ports/logic adapter/Laser Focus Matrix on casing places) formed through the multiblock framework; plasma and casing temperature model, D-T fuel injection from deuterium and tritium, Hohlraum ignition from the controller's slot, laser heating, passive energy and water-cooled steam; ports (input/output by screen button), logic adapter modes with redstone out, screens with injection rate buttons; state kept in the controller's NBT.
+- Laser, Laser Amplifier, Laser Tractor Beam (`laser.rs`, `lasers.rs`): new blocks with upstream recipes; beam along the facing hurts and ignites entities (damage type `mekanism:laser`), digs blocks by hardness, feeds receptors (amplifier, tractor beam, Laser Focus Matrix); amplifier thresholds, delay, redstone control and output modes; tractor beam keeps drops and hit items in 27 slots.
+- A Hohlraum fills with D-T fuel by right click on a tank holding it.
+
+### Wave 5: Paxel shovel, Tools tooltip and mob gear, Walkie-Talkie (M12)
+Built, compiles (`cargo check` against `8a268c6`), not tested in game; details, blockers and in-game checklist in `docs/sessions/w5-entities-paxel.md`. Native code in the `mekanism` package on global hooks only (no `mekanismtools`/`mekanismadditions` namespace).
+- Mekanism Tools: the Paxel turns path blocks into dirt paths (vanilla 26.3 shovel transform: not from below, air above, 1 damage, flatten sound); the axe action is unchanged.
+- Mekanism Tools: "HP: N" durability line on every damageable tool, armour piece, shield and paxel (`DISPLAY_HP`).
+- Mekanism Tools: zombies, skeletons and piglins spawn with Mekanism armour and zombies with Mekanism weapons at upstream's default chances (`MobEquipmentHelper`); no enchanting.
+- Mekanism Additions: Walkie-Talkie item (recipe, models): sneak + use turns it on/off, use while on changes the channel 1..8, tooltip on/off, channel, "Voice server disabled.". No radio (upstream's voice server is off by default; Horizon has no microphone or audio streaming).
+- Not built, blockers documented: baby mobs and their spawn eggs (no creeper/skeleton/enderman template for content entity types), balloons (own entity type only possible as `mekanism:balloon`), shield texture (special model renderers draw only JSON models).
+
+### Wave 5: logistics (M07, M08)
+Built, compiles at `11cd4438`, not tested in game; details, gaps and in-game checklist in `docs/sessions/w5-logistics.md`.
+- Logistical Sorter: pulls from the inventory behind every 10 ticks through the item capability; item, tag and mod id filters (text from the item on the cursor), allow default, size mode, single item, auto-eject, round robin, redstone control and a GUI. Sends into Logistical Transporters with the existing routing (round robin aims a stack at the next destination, `Transit::target`) or inserts into any other inventory. Colours are stored without effect; 26.3 has no material filter.
+- Configuration Card: sneak + use copies side config, eject, redstone mode and filters (machines, factories, Energy Cube, Sorter, Oredictionificator, Digital Miner); use pastes onto the same block or a machine/factory of the same type; sneak + use in the air clears; encoded model and tooltip.
+- Network Reader: right click on a transmitter prints upstream's network lines (transmitters, acceptors, stored, capacity, temperature) for the connected run of that transmitter kind; on other blocks the connected networks and sides.
+- Chargepad: 4,096 FE buffer, charges the items of players standing on it through Horizon's item energy capability (up to 1,024 FE per player per tick), pressure plate clicks. The old Horizon blocker is gone.
+- The Security Desk recipe imports now (it needs the Network Reader).
+
+### Wave 5: nuclear chain, SPS and Antiprotonic Nucleosynthesizer (M10)
+Built, type-checked at `8a268c6`, not tested in game; details, gaps and in-game checklist in `docs/sessions/w5-nuclear-chain.md`.
+- New items Plutonium, Polonium and Antimatter Pellets and Reprocessed Fissile Fragment with upstream's recipes (Pressurized Reaction Chamber, Chemical Injection Chamber, Chemical Oxidizer, Chemical Crystallizer) and the `c:pellets/*` tags. This makes the Fusion Reactor Frame and the Hyper-Dense, Time-Dilating and Supermassive QIO drives craftable.
+- Supercritical Phase Shifter (`sps.rs`, `spss.rs`): SPS Casing, SPS Port and Supercharged Coil; 7x7x7 multiblock with upstream's cut corners, coils behind ports, polonium to antimatter (1,000 mB polonium and 1,000,000,000 FE per mB antimatter), ports in input/output mode, screens.
+- Antiprotonic Nucleosynthesizer on the machine framework: 23 `mekanism:nucleosynthesizing` recipes, 15 FE/t, duration per recipe, antimatter tank of 10 buckets, muffling upgrade only.
+- The Supercharged Coil recipe imports since the merge with the lasers (it needs `mekanism:laser`). Not yet: the SPS kill zone, beams and sound, the Portable QIO Dashboard.
+
+### Wave 5: transmitter networks (M03, M06, M08)
+Built, compiles, not tested in game; design, NBT, gaps and in-game checklist (with a 150-cable load test) in `docs/sessions/w5-networks.md`.
+- Universal Cables, Mechanical Pipes and Pressurized Tubes form networks as in Mekanism 26.3 (`network.rs`, host-free, tests in `logic/energy`):
+  - The shared buffer is the sum of the tiers' capacities.
+  - The whole buffer goes to all acceptors every tick, with the even split of `EmitUtils`.
+  - Networks merge and split by a search after a place, a break, a chunk load or unload, or a mode change.
+  - Pipes and tubes holding different resources never join.
+- Saves cannot duplicate or lose content:
+  - Each transmitter keeps its share in its own NBT (`energy`, `fluids`), so old per-block buffers are valid shares and need no migration.
+  - The in-memory registry holds only the topology.
+- Connection modes Normal, Push, Pull and None per side (`mekanism_modes`, as the transporters use it):
+  - In Configurate mode the Configurator shows the clicked side's mode; sneaking cycles it.
+  - A Pull side takes the tier's pull amount per tick.
+  - None also stops heat between conductors.
+- Cables reach other mods' blocks through Horizon's `ENERGY` capability, and pipes and tubes reach other mods' tanks through `FLUIDS`, both ways.
+- Removed: the per-block evening-out (`transmitter::distribute`, `push_plan`). Network members redraw their arms only after a change next to them instead of every tick.
+
+### Wave 5 review fixes (2026-12-08)
+- Quantum Entangloporter: a member whose chunk unloads no longer hands its window to the pool. Horizon saves the chunk before `chunk_unload`, so the window was on disk and in the pool at once and existed twice after the reload (`entangloporter::unloaded`). The window now comes back with the chunk; while it is unloaded, the other members do not reach it. Not tested in game.
+
 ### Horizon pin moved to the installable Nightly (2026-12-08)
 - `content/mekanism/horizon-mod.toml` pins `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` (`nightly-2026-12-06-11cd443`) instead of GitLab `8a268c6`: the launcher (0.2.109-mirror.5) installs only that Nightly, built off the old GitHub history, and GitLab `8a268c6` has no installable build. The ported code compiles unchanged against its SDK.
 - Built for instance `horizon` with `horizon-launcher native-build <package> --instance horizon --version nightly-2026-12-06-11cd443` (`native-11cd443-5a5dfd29e7c6`, 146 s). `--server-output` does not work on Windows for this SDK (server engine only for Linux). Not tested in game.
 - `scripts/Install-Horizon-Tool.ps1` still installs `cargo-horizon-mod` from GitLab `8a268c6` (11cd4438 is not on GitLab).
+- Wave 5 integration (`test/wave5-acceptance`) builds for the same instance (`native-11cd443-962d5485604a`, 110 s). Porting progress refreshed: parity 12,124 of 13,069 entries done (93 %), `TODO.md` header and pin note, "Not yet ported" in `docs/KNOWN_ISSUES.md`. Not tested in game.
 
 ### Wave 4: vanilla recipes (M05, M11)
 Built, compiles at `8a268c6`, not tested in game; details and in-game checklist in `docs/sessions/w4-vanilla-recipes.md`.

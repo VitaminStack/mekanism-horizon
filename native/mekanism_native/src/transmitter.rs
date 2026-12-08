@@ -9,33 +9,21 @@
 //! 128,000 / 1,024,000 / 8,192,000), `ITileHeatHandler` (`simulateAdjacent`,
 //! `simulateEnvironment`) and `HeatAPI`.
 //!
-//! Horizon has no transmitter networks, so each pipe, tube and conductor is a
-//! block entity of its own and moves what it holds to its neighbours:
-//! - Pipes keep fluids and tubes chemicals (the tank family of `tank.rs`) in
-//!   one Horizon block-entity tank of the tier's capacity, and push up to the
-//!   tier's rate per tick into neighbours whose tank is emptier, which levels a
-//!   line out. Mekanism's network shares one buffer of all its pipes and sends
-//!   one rate for the whole network; here the rate is per block.
-//! - Conductors keep heat in their own NBT and trade it with neighbouring
-//!   conductors and Heat Generators the way Mekanism's heat network does, one
-//!   block at a time instead of a network pass.
+//! Cables, pipes and tubes form networks (`network.rs`, host side in `transmitters.rs`): the
+//! network's buffer is the sum of the shares saved in each transmitter (a cable's Horizon energy
+//! buffer, a pipe's or tube's Horizon tank), its capacity the sum of the tiers' capacities. `rate`
+//! is upstream's pull amount per tick (`PipeTier`/`TubeTier.getPipePullAmount`/`getTubePullAmount`).
 //!
-//! - Cables hold energy in Horizon's block-entity energy buffer of the tier's
-//!   capacity and push it on every tick: first to the end points (cubes through
-//!   their input sides, machines, pumps), then to neighbouring cables, by the
-//!   share that levels the two fill ratios (`distribute`). What a neighbour
-//!   gains the cable loses, so the sum over a line never changes. Mekanism's
-//!   cable network has one shared buffer; here each cable has its own.
-//!   Foreign (other mods') blocks cannot be reached: see
-//!   docs/upstream/horizon-energy-host.md.
+//! Conductors keep heat in their own NBT and trade it with neighbouring conductors and Heat
+//! Generators the way Mekanism's heat network does: `HeatNetwork` has no shared buffer either, it
+//! only runs each conductor's `simulate`.
 //!
-//! Not ported: pull/push/off side modes and the Configurator, the network and
-//! its redstone mode, upgrading a placed transmitter, fluid leaks.
+//! Not ported: the network's redstone mode, upgrading a placed transmitter, fluid leaks.
 
 use crate::generator;
 use crate::tank::Family;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
     Pipe,
     Tube,
@@ -49,7 +37,8 @@ pub struct Tier {
     pub kind: Kind,
     /// mB a pipe or tube holds, or the energy a cable holds (0 for a conductor).
     pub capacity: i32,
-    /// mB a pipe or tube moves per tick; a cable moves up to its whole buffer (0 for a conductor).
+    /// mB a pipe or tube pulls per tick through a Pull side (upstream's pull amount); a cable's is
+    /// its capacity, though it pulls whatever fits (0 for a conductor).
     pub rate: i32,
     /// A conductor's `getInverseConductionInsulation`.
     pub insulation: f64,
@@ -105,103 +94,6 @@ impl Tier {
     pub fn joins(&self, other: &str) -> bool {
         tier_of(other).is_some_and(|o| o.kind == self.kind)
     }
-}
-
-/// A neighbour's tank, as far as it takes the pipe's fluid.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Neighbour {
-    pub dir: usize,
-    pub amount: i32,
-    pub capacity: i32,
-    /// An end point (a tank or machine that is no transmitter and not above the pipe, where
-    /// active tanks push from): it takes fluid at the full rate whatever its fill ratio, as
-    /// Mekanism's network fills its acceptors. Others only get fluid while emptier.
-    pub sink: bool,
-}
-
-/// The fluid to offer each neighbour this tick. Only neighbours with room and, unless they are
-/// a `sink`, a lower fill ratio than the buffer get any, so a line levels out and nothing
-/// flows back into a fuller tank; the tier's rate is split between them.
-pub fn push_plan(amount: i32, capacity: i32, rate: i32, neighbours: &[Neighbour]) -> Vec<(usize, i32)> {
-    if amount <= 0 || capacity <= 0 {
-        return Vec::new();
-    }
-    let lower: Vec<&Neighbour> = neighbours
-        .iter()
-        .filter(|n| {
-            n.capacity > n.amount
-                && (n.sink || (n.amount as i64) * (capacity as i64) < (amount as i64) * (n.capacity as i64))
-        })
-        .collect();
-    if lower.is_empty() {
-        return Vec::new();
-    }
-    let budget = rate.min(amount).max(0);
-    let k = lower.len() as i32;
-    lower
-        .iter()
-        .enumerate()
-        .map(|(i, n)| {
-            let share = budget / k + i32::from((i as i32) < budget % k);
-            (n.dir, share.min(n.capacity - n.amount))
-        })
-        .filter(|&(_, share)| share > 0)
-        .collect()
-}
-
-/// What a cable's neighbour is, for `distribute`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Link {
-    /// A cube, machine or pump: takes what its side config and rate allow.
-    Sink,
-    /// Another cable: gets the share that levels the fill ratios.
-    Cable,
-}
-
-/// One neighbour of a cable: `amount` of `capacity` held (a snapshot).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Port {
-    pub dir: usize,
-    pub link: Link,
-    pub amount: i32,
-    pub capacity: i32,
-}
-
-/// Pushes up to `rate` of a cable's `stored` energy out, and returns what left.
-/// `give(dir, budget)` hands `budget` to the neighbour at `dir` and answers how
-/// much it took (never more than `budget`); that is all this subtracts, so
-/// nothing is lost or made. End points come first, in the order given, each
-/// offered what is left of the budget. Then each cable that holds a lower
-/// fill ratio gets the share that would level the two,
-/// `(stored * theirs_capacity - theirs * capacity) / (capacity + theirs_capacity)`,
-/// so a push never overshoots into the opposite imbalance.
-pub fn distribute(stored: i32, capacity: i32, rate: i32, ports: &[Port], give: &mut dyn FnMut(usize, i32) -> i32) -> i32 {
-    let mut left = stored.max(0);
-    let mut budget = rate.min(left).max(0);
-    let mut moved_total = 0;
-    let mut offer = |dir: usize, want: i32, left: &mut i32, budget: &mut i32, moved_total: &mut i32| {
-        let want = want.min(*left).min(*budget);
-        if want <= 0 {
-            return;
-        }
-        let moved = give(dir, want).clamp(0, want);
-        *left -= moved;
-        *budget -= moved;
-        *moved_total += moved;
-    };
-    for p in ports.iter().filter(|p| p.link == Link::Sink) {
-        offer(p.dir, p.capacity.saturating_sub(p.amount), &mut left, &mut budget, &mut moved_total);
-    }
-    if capacity > 0 {
-        for p in ports.iter().filter(|p| p.link == Link::Cable && p.capacity > 0) {
-            let (a, ca, b, cb) = (left as i64, capacity as i64, p.amount as i64, p.capacity as i64);
-            let share = (a * cb - b * ca) / (ca + cb);
-            if share > 0 {
-                offer(p.dir, share as i32, &mut left, &mut budget, &mut moved_total);
-            }
-        }
-    }
-    moved_total
 }
 
 /// One heat store: a conductor, or a Heat Generator seen from its neighbour.
@@ -282,10 +174,6 @@ impl Cell {
 mod tests {
     use super::*;
 
-    fn n(dir: usize, amount: i32, capacity: i32) -> Neighbour {
-        Neighbour { dir, amount, capacity, sink: false }
-    }
-
     #[test]
     fn tier_values_match_mekanism() {
         let pipe = |b: &str| tier_of(b).map(|t| (t.capacity, t.rate)).unwrap();
@@ -315,9 +203,6 @@ mod tests {
         );
     }
 
-    fn port(dir: usize, link: Link, amount: i32, capacity: i32) -> Port {
-        Port { dir, link, amount, capacity }
-    }
 
     #[test]
     fn cables_join_only_cables_and_hold_no_fluid() {
@@ -328,122 +213,11 @@ mod tests {
         assert!(!cable.joins("mekanism:basic_energy_cube"));
     }
 
-    #[test]
-    fn distribute_feeds_end_points_first_and_counts_what_they_took() {
-        // Cable 5,000 / 8,000. The first sink takes only 1,000 of the 3,000 offered, the second the rest.
-        let ports = [port(0, Link::Sink, 0, 10_000), port(1, Link::Sink, 0, 10_000), port(2, Link::Cable, 0, 8_000)];
-        let mut asked = Vec::new();
-        let moved = distribute(5_000, 8_000, 3_000, &ports, &mut |dir, budget| {
-            asked.push((dir, budget));
-            if dir == 0 { budget.min(1_000) } else { budget }
-        });
-        // Rate 3,000: sink 0 gets offered 3,000 and takes 1,000, sink 1 the remaining 2,000; none is left for the cable.
-        assert_eq!(asked, [(0, 3_000), (1, 2_000)]);
-        assert_eq!(moved, 3_000);
-    }
 
-    #[test]
-    fn distribute_levels_cables_without_overshoot() {
-        // 8,000 / 8,000 next to an empty 8,000: half moves, both end at 50 %.
-        let mut got = 0;
-        let moved = distribute(8_000, 8_000, 8_000, &[port(3, Link::Cable, 0, 8_000)], &mut |_, b| {
-            got += b;
-            b
-        });
-        assert_eq!((moved, got), (4_000, 4_000));
-        // A fuller neighbour gets nothing; an equal one neither.
-        assert_eq!(distribute(2_000, 8_000, 8_000, &[port(3, Link::Cable, 6_000, 8_000)], &mut |_, _| panic!("no push")), 0);
-        assert_eq!(distribute(2_000, 8_000, 8_000, &[port(3, Link::Cable, 2_000, 8_000)], &mut |_, _| panic!("no push")), 0);
-        // A big neighbour of another tier: 4,000 of 8,000 beside an empty 128,000 gives 3,764 (levels at 3.1 %).
-        let moved = distribute(4_000, 8_000, 8_000, &[port(0, Link::Cable, 0, 128_000)], &mut |_, b| b);
-        assert_eq!(moved, 4_000 * 128_000 / 136_000);
-    }
 
-    #[test]
-    fn distribute_respects_rate_empty_and_refusals() {
-        assert_eq!(distribute(0, 8_000, 8_000, &[port(0, Link::Sink, 0, 100)], &mut |_, _| panic!("nothing to give")), 0);
-        let mut offered = 0;
-        distribute(8_000, 8_000, 500, &[port(0, Link::Sink, 0, 100_000)], &mut |_, b| {
-            offered += b;
-            b
-        });
-        assert_eq!(offered, 500);
-        // A full sink is not even asked; a refusal keeps the energy in the cable.
-        assert_eq!(distribute(8_000, 8_000, 8_000, &[port(0, Link::Sink, 100, 100)], &mut |_, _| panic!("full")), 0);
-        assert_eq!(distribute(8_000, 8_000, 8_000, &[port(0, Link::Sink, 0, 100)], &mut |_, _| 0), 0);
-        // A buggy taker that claims more than offered is clamped.
-        assert_eq!(distribute(1_000, 8_000, 8_000, &[port(0, Link::Sink, 0, 100_000)], &mut |_, b| b + 5), 1_000);
-    }
 
-    /// A line `cube -> cables... -> sink`: every node has (stored, capacity); the cube pushes
-    /// into the first cable at its rate, the sink takes at most `drain` a tick (a machine
-    /// using energy), and the energy in the line plus what the sink used never changes.
-    fn simulate_line(cables: &[&str], source: i32, drain: i32, sink_capacity: i32, ticks: usize) {
-        let tiers: Vec<&Tier> = cables.iter().map(|c| tier_of(c).unwrap()).collect();
-        let n = tiers.len();
-        let mut cell: Vec<i32> = vec![0; n];
-        let (mut cube, cube_rate) = (source, 4_000);
-        let (mut sink, mut used) = (0i32, 0i64);
-        let total = source as i64;
-        for tick in 0..ticks {
-            // The cube ejects into the first cable.
-            let moved = crate::cube::transfer(cube_rate, cube, cell[0], tiers[0].capacity, tiers[0].rate);
-            cube -= moved;
-            cell[0] += moved;
-            for i in 0..n {
-                let mut ports = Vec::new();
-                if i > 0 {
-                    ports.push(port(0, Link::Cable, cell[i - 1], tiers[i - 1].capacity));
-                }
-                if i + 1 < n {
-                    ports.push(port(1, Link::Cable, cell[i + 1], tiers[i + 1].capacity));
-                } else {
-                    ports.push(port(1, Link::Sink, sink, sink_capacity));
-                }
-                let stored = cell[i];
-                let sent = distribute(stored, tiers[i].capacity, tiers[i].rate, &ports, &mut |dir, budget| {
-                    // What the neighbour takes is what it gains.
-                    let taken = if dir == 0 {
-                        crate::cube::transfer(budget, stored, cell[i - 1], tiers[i - 1].capacity, tiers[i - 1].rate)
-                    } else if i + 1 < n {
-                        crate::cube::transfer(budget, stored, cell[i + 1], tiers[i + 1].capacity, tiers[i + 1].rate)
-                    } else {
-                        crate::cube::transfer(budget, stored, sink, sink_capacity, i32::MAX)
-                    };
-                    if dir == 0 {
-                        cell[i - 1] += taken;
-                    } else if i + 1 < n {
-                        cell[i + 1] += taken;
-                    } else {
-                        sink += taken;
-                    }
-                    taken
-                });
-                cell[i] -= sent;
-            }
-            let usage = drain.min(sink);
-            sink -= usage;
-            used += usage as i64;
-            let sum = cube as i64 + cell.iter().map(|&c| c as i64).sum::<i64>() + sink as i64 + used;
-            assert_eq!(sum, total, "tick {tick}");
-            for (c, t) in cell.iter().zip(&tiers) {
-                assert!(*c >= 0 && *c <= t.capacity, "tick {tick}: {c} of {}", t.capacity);
-            }
-            assert!(sink >= 0 && sink <= sink_capacity);
-        }
-    }
 
-    #[test]
-    fn a_line_of_mixed_cables_conserves_energy_every_tick() {
-        let line = ["mekanism:basic_universal_cable", "mekanism:ultimate_universal_cable", "mekanism:advanced_universal_cable", "mekanism:basic_universal_cable"];
-        simulate_line(&line, 2_000_000, 1_000, 1_000_000, 2_000);
-    }
 
-    #[test]
-    fn a_full_sink_backs_the_line_up_without_loss() {
-        let line = ["mekanism:basic_universal_cable", "mekanism:basic_universal_cable", "mekanism:elite_universal_cable"];
-        simulate_line(&line, 500_000, 0, 20_000, 3_000);
-    }
 
     #[test]
     fn families_and_joining() {
@@ -457,50 +231,9 @@ mod tests {
         assert!(!pipe.joins("mekanism:basic_fluid_tank"));
     }
 
-    #[test]
-    fn push_goes_only_to_emptier_neighbours_and_respects_rate() {
-        // Pipe 1,000 / 2,000; the emptier tank and the empty one get the 250 mB/t, the fuller one nothing.
-        let plan = push_plan(1_000, 2_000, 250, &[n(0, 100, 10_000), n(1, 9_000, 10_000), n(2, 0, 10_000)]);
-        assert_eq!(plan, [(0, 125), (2, 125)]);
-        assert_eq!(plan.iter().map(|p| p.1).sum::<i32>(), 250);
-        // The same ratio is level: nothing moves either way.
-        assert!(push_plan(1_000, 2_000, 250, &[n(3, 5_000, 10_000)]).is_empty());
-        // A full neighbour or an empty pipe moves nothing.
-        assert!(push_plan(1_000, 2_000, 250, &[n(3, 10_000, 10_000)]).is_empty());
-        assert!(push_plan(0, 2_000, 250, &[n(3, 0, 10_000)]).is_empty());
-    }
 
-    #[test]
-    fn a_sink_takes_the_full_rate_even_when_fuller() {
-        let sink = Neighbour { sink: true, ..n(0, 5_000, 10_000) };
-        assert_eq!(push_plan(1_000, 2_000, 250, &[sink]), [(0, 250)]);
-        assert!(push_plan(1_000, 2_000, 250, &[n(0, 5_000, 10_000)]).is_empty());
-    }
 
-    #[test]
-    fn push_shares_the_remainder_and_is_capped_by_room() {
-        let plan = push_plan(2_000, 2_000, 250, &[n(0, 0, 100), n(1, 0, 100), n(4, 0, 100)]);
-        // 250 split three ways, 84 + 83 + 83, each at most the room (100).
-        assert_eq!(plan, [(0, 84), (1, 83), (4, 83)]);
-        let capped = push_plan(2_000, 2_000, 250, &[n(0, 90, 100)]);
-        assert_eq!(capped, [(0, 10)]);
-        // Never more than the pipe holds.
-        assert_eq!(push_plan(100, 2_000, 250, &[n(0, 0, 10_000)]), [(0, 100)]);
-    }
 
-    #[test]
-    fn a_line_levels_out() {
-        // Two pipes in a row: all fluid in the first, the plan moves it on until both are level.
-        let (mut a, mut b) = (2_000, 0);
-        for _ in 0..100 {
-            if let Some(&(_, x)) = push_plan(a, 2_000, 250, &[n(0, b, 2_000)]).first() {
-                a -= x;
-                b += x;
-            }
-        }
-        assert_eq!(a + b, 2_000);
-        assert!((a - b).abs() <= 1);
-    }
 
     #[test]
     fn conductor_starts_at_ambient_and_stays_there() {

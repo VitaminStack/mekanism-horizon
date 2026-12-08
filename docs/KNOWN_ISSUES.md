@@ -1,6 +1,6 @@
 # Known Issues
 
-As of 30.11.2026 (after the wave 1 acceptance of 18.11.2026), version 0.2.0 (content mods `mekanismtools` and `mekanismadditions` 0.1.0). Collected from the blocker notes in [TODO.md](../TODO.md), [TOOLS.md](TOOLS.md), [ADDITIONS.md](ADDITIONS.md), [TESTLOG.md](TESTLOG.md) and the wave 1 session notes in [sessions/](sessions/). Content coverage against upstream: [PARITY.md](PARITY.md). Details and reasons are listed there. "Horizon limit" means: Horizon's content path or native hook API (`fdc87ae`, API 411) does not offer it.
+As of 08.12.2026 (after Wave 5; last in-game acceptance: wave 1, 18.11.2026), version 0.2.0 (content mods `mekanismtools` and `mekanismadditions` 0.1.0). Collected from the blocker notes in [TODO.md](../TODO.md), [TOOLS.md](TOOLS.md), [ADDITIONS.md](ADDITIONS.md), [TESTLOG.md](TESTLOG.md) and the wave 1 session notes in [sessions/](sessions/). Content coverage against upstream: [PARITY.md](PARITY.md). Details and reasons are listed there. "Horizon limit" means: Horizon's content path or native hook API (`fdc87ae`, API 411) does not offer it.
 
 ## General
 
@@ -10,8 +10,11 @@ As of 30.11.2026 (after the wave 1 acceptance of 18.11.2026), version 0.2.0 (con
 - **One native package.** Since 0.3.0 `mekanism` (with the generators) is one native package in `horizon-native-mods/`; the old content packages `mekanism.hmod` and `mekanismgenerators.hmod` must leave `horizon-mods/` (`Build-Content.ps1` removes them).
 - **No configuration.** Values (tiers, energy use, material values, TNT radius) are fixed Mekanism defaults. Horizon content has no config.
 - **Multiplayer, mod interop (AE2 and others), performance** with many machines, and shader compatibility are not systematically tested.
-- **Transport without networks.** Universal Cables, pipes, tubes, conductors and Logistical Transporters exist, but each block has its own buffer and evens out with its neighbors per tick; there is no shared network (details below). The Logistical Sorter is missing.
+- **Transport networks only for cables, pipes and tubes.** Thermodynamic Conductors and Logistical Transporters still have their own buffer per block and even out with their neighbors per tick (details below). The Logistical Sorter exists since Wave 5 (gaps under "Bins, Personal Chest, Personal Barrel and Wave 5 logistics").
 - **Mekanism energy only.** Cables and machines reach only Mekanism blocks: Horizon gives mods no energy access to foreign blocks.
+
+- **Transmitter networks (Wave 5, built, not tested in game).** Universal Cables, pipes and tubes form networks with a shared buffer ([sessions/w5-networks.md](sessions/w5-networks.md)); each transmitter keeps its share in its own NBT. Gaps: Push/None sides still take what other mods or Horizon's fluid path push in (Horizon's buffers have per-type faces), one push enters at most the touched transmitter's free room, an acceptor's per-insert limit can be met once per member and tick, an empty pipe takes another fluid and splits off, no network redstone mode (the Network Reader exists since Wave 5). Conductors and Logistical Transporters keep their per-block logic.
+- **Energy to other mods** goes through cables only (Horizon's `ENERGY` capability, Wave 5, not tested in game); cubes and generators still push only into Mekanism blocks.
 - **Mod fluids (built, not tested in game).** The 22 Mekanism and Generators fluids are world fluids with block and bucket since Wave 4 (`docs/sessions/w4-mod-fluids.md`). Missing: light level, density, temperature and viscosity (Horizon's world fluid has no such fields), a drinkable Nutritional Paste Bucket, fluid item slots (machines take buckets by right click instead; the Dynamic Tank only on its valves). Tank contents of mod fluids are drawn as water in the fluid's colour.
 - **Native tests do not run with `cargo test`.** The crate `native/mekanism_native` depends on Horizon's mod API SDK and is built only by the launcher (a local type check needs the SDK source, see the session doc). CI only checks content validation and `logic/energy`.
 - **Line-ending warnings** (`LF will be replaced by CRLF`) on `git add` under Windows are harmless.
@@ -56,7 +59,7 @@ These apply to all of the following: Metallurgic Infuser, Enrichment Chamber, Cr
 - **Gas-Burning Generator:** tank reachable from all sides, no item slots, see [GENERATORS.md](GENERATORS.md).
 - Full tanks, throughput limits and world-restart tests are not complete.
 
-## Bins, Personal Chest and Personal Barrel
+## Bins, Personal Chest, Personal Barrel and Wave 5 logistics
 
 - **Bins hold only plain items.** The Bin rejects items with components (enchantments, names, damage). Mekanism stores the whole stack.
 - **Creative Bin:** capacity `i32::MAX` instead of `Long.MAX_VALUE` (Horizon's item counters are 32 bit).
@@ -64,17 +67,21 @@ These apply to all of the following: Metallurgic Infuser, Enrichment Chamber, Cr
 - **Hopper on the Bin:** a hopper sees two slots (input and a window of up to one stack). Whether a hopper below empties it fast enough is not measured.
 - **Personal Chest/Barrel security.** The owner is the placer's UUID in the block entity NBT. It is checked on right-click and on break; private unless the owner's Security Desk sets another mode (see the Seismic Vibrator and Security Desk section). Explosions, pistons and mods that read block entities directly bypass it. Operators are always allowed.
 - **No custom look in the menu:** it uses `minecraft:generic_9x6`, without a Mekanism texture.
-- **Chargepad not ported** (Horizon limit): the block must charge the items of all players on it every tick. `player_tick` and `set_inventory_slot` exist, but there is no helper that writes energy into other players' items. Item energy is stored as `horizon_energy` in the data. Doable as follow-up work.
+- **Chargepad** (Wave 5, not tested in game): charges through Horizon's item energy capability at the player's slots (the old blocker is gone). It takes energy on every side (upstream: back and bottom only; Horizon's energy faces are per block type), charges no Robits and no Curios slots, and has no active light or particles.
+- **Logistical Sorter** (Wave 5, not tested in game, [sessions/w5-logistics.md](sessions/w5-logistics.md)): filter text comes from the item on the cursor (no text entry in Horizon's mod screens), so there are no wildcards; item filters compare ids only (fuzzy and exact match alike); min/max change by one per click; colours are stored but do nothing (transporters carry no colour); 26.3 has no material filter; items a transporter cannot deliver do not return to the sorter; no sound; a transporter shows no arm toward the sorter; settings are not kept on the item when the sorter is broken; at most 16 filters.
+- **Configuration Card** (Wave 5, not tested in game): copies side config, eject, redstone mode and the filters/settings of the Sorter, Oredictionificator and Digital Miner. Not copied: frequencies, QIO filters, upgrades. A paste onto a running Digital Miner does not restart its scan. Machine-to-factory pastes are allowed, but factories read no side config or redstone mode yet.
+- **Network Reader** (Wave 5, not tested in game): a network is the connected run of transmitters of one kind (arms of the block states), summed per block, since the port has no shared networks yet; no throughput and no needed amount, at most 4,096 blocks.
 - For the in-game test, see [TESTLOG.md](TESTLOG.md), section M08.
 
 ## Tools (`mekanismtools`)
 
 See the table in [TOOLS.md](TOOLS.md). In short:
 
-- **Paxel** is only an axe, not a shovel (no grass path). It needs a native `item_use_on` hook.
+- **Paxel** makes dirt paths since Wave 5 (not tested in game, [sessions/w5-entities-paxel.md](sessions/w5-entities-paxel.md)); the shovel rule is coded from vanilla's `shovel.json`, a data pack that changes it is not followed.
 - **Paxel recipe** starts undamaged. It does not average the durability of the ingredients.
-- **Shield** shows the vanilla model instead of the Mekanism texture.
-- **Armor trims** have no Mekanism palettes, **no** durability tooltip (`DISPLAY_HP`), no mob spawn equipment, no advancements.
+- **Shield** shows the vanilla model instead of the Mekanism texture (Horizon's special model renderers draw only JSON models).
+- **Durability tooltip** ("HP", Wave 5) is appended at the end of the tooltip. **Mob spawn equipment** (Wave 5) is never enchanted, and its rolls are not drawn from the level's random (seeded by a copy of its state and the spawn position).
+- **Armor trims** have no Mekanism palettes; no advancements.
 - Pending tests: shield blocking, spear, horse/nautilus armor, anvil repair, enchanting, restart, multiplayer.
 
 ## Additions (`mekanismadditions`)
@@ -84,22 +91,23 @@ See [ADDITIONS.md](ADDITIONS.md). In short:
 - **Obsidian TNT** (Wave 4, not tested in game, [sessions/w4-bow-tnt-hooks.md](sessions/w4-bow-tnt-hooks.md)): radius 12 and fuse 100 ticks come from the native code in the `mekanism` package; without it (Additions alone) it explodes like vanilla TNT. Set off by another blast it keeps vanilla's short fuse (10 to 29 ticks instead of 12 to 36). No lava particles, no own entity type (it is a primed `minecraft:tnt`).
 - **Plastic Road** has no speed boost. **Glow/Transparent** have no emissive/CTM and no face culling.
 - **No lava fluid logging** for fences, slabs and Obsidian TNT.
-- **Not built:** baby mobs, balloons, walkie-talkies, spawn eggs (entities and networking are missing in Horizon content).
+- **Walkie-Talkie** (Wave 5, not tested in game): on/off and channel only; no radio (upstream's voice server, off by default there, needs microphone input and audio streaming Horizon does not have). The channel changes by a plain right click while on (no mode key).
+- **Not built:** baby mobs and spawn eggs (no creeper/skeleton/enderman template for content entity types), balloons (an own entity type only fits as `mekanism:balloon`); see [sessions/w5-entities-paxel.md](sessions/w5-entities-paxel.md).
 - Open in-game: crafting in the grid, Slick recipe in the Enrichment Chamber, Slick friction, inventory items, restart/chunk unload.
 
 ## Advanced chemistry machines (M06)
 
-Pressurized Reaction Chamber, Isotopic Centrifuge and Solar Neutron Activator are accepted in game since 13.11.2026 ([TESTLOG.md](TESTLOG.md), "M06 acceptance"). Not tested: Reaction Chamber without energy, Activator in other biomes, the 2-block height. In Mekanism, the Centrifuge and the Activator are two blocks high. The second bounding part is missing here (see [CHEMISTRY.md](CHEMISTRY.md)). Reaction recipes with plutonium/polonium pellets are missing until the radiation system exists.
+Pressurized Reaction Chamber, Isotopic Centrifuge and Solar Neutron Activator are accepted in game since 13.11.2026 ([TESTLOG.md](TESTLOG.md), "M06 acceptance"). Not tested: Reaction Chamber without energy, Activator in other biomes, the 2-block height. In Mekanism, the Centrifuge and the Activator are two blocks high. The second bounding part is missing here (see [CHEMISTRY.md](CHEMISTRY.md)). Reaction recipes with plutonium/polonium pellets are in since Wave 5 (`docs/sessions/w5-nuclear-chain.md`, not tested in game).
 
 ## Not yet ported
 
-Missing blocks and items per mod: [PARITY.md](PARITY.md). In short (Mekanism Core unless noted):
+Missing blocks and items per mod: [PARITY.md](PARITY.md). In short (Mekanism Core unless noted, as of 08.12.2026 after Wave 5):
 
-- **Systems:** radiation (Hazmat, Geiger Counter, Dosimeter, Radioactive Waste Barrel), modules (MekaSuit, Meka-Tool, Modification Station), QIO (Drive Array, Drives, Dashboard, Importer, Exporter, Redstone Adapter, Portable Dashboard).
-- **Multiblocks:** Thermal Evaporation Plant (only validator rules), Thermoelectric Boiler (casing, valve, Superheating Element, Pressure Disperser), SPS (casing, port, Supercharged Coil). Industrial Turbine and Fission/Fusion Reactor (Generators) are registered, but have no forming and no logic.
-- **Machines:** Antiprotonic Nucleosynthesizer, Laser, Laser Amplifier, Laser Tractor Beam, Logistical Sorter, Industrial Alarm, Resistive Heater, Fuelwood Heater, Dimensional Stabilizer, Cardboard Box, Robit.
-- **Items:** Configuration Card, Network Reader, Polonium/Plutonium/Antimatter pellets, Yellow Cake Uranium, Reprocessed Fissile Fragment, Dirty Netherite Scrap.
-- **Horizon limit:** Chargepad. Entities (Additions balloons, baby mobs, walkie-talkie; Robit) are mostly not a Horizon limit since the check of 07.12.2026, only not built ([HORIZON_REQUESTS.md](HORIZON_REQUESTS.md), request 5).
+- **Machines and blocks:** Industrial Alarm, Resistive Heater, Fuelwood Heater, Dimensional Stabilizer, Cardboard Box, Modification Station.
+- **Gear and items:** MekaSuit, Meka-Tool, modules and module base, Upgrade item (`mekanism:upgrade`), Robit, Dirty Netherite Scrap. The Portable QIO Dashboard window on an item is missing.
+- **Additions:** balloons and baby mob spawn eggs (entities not built, see [sessions/w5-entities-paxel.md](sessions/w5-entities-paxel.md)).
+- **Built, but not tested in game:** Thermal Evaporation Plant, Thermoelectric Boiler (heated coolant not ported), Industrial Turbine and Fission Reactor (Wave 4), Fusion Reactor, Lasers, SPS, pellets and antimatter, Logistical Sorter, Chargepad, Configuration Card, Network Reader (Wave 5). Notes: [TODO.md](../TODO.md) and `sessions/w4-*.md`, `sessions/w5-*.md`.
+- **Horizon limit:** entities (balloons, baby mobs, Robit) are mostly not a Horizon limit since the check of 07.12.2026, only not built ([HORIZON_REQUESTS.md](HORIZON_REQUESTS.md), request 5).
 
 Current status: [TODO.md](../TODO.md).
 
@@ -111,7 +119,7 @@ Open a GitHub issue with the Horizon build (commit/nightly), native build name, 
 
 Details and feasibility per item: [ITEM_HOOKS.md](ITEM_HOOKS.md).
 
-- **Not registered**: Hazmat, MekaSuit, Meka-Tool, Geiger Counter, Dosimeter, Network Reader, Portable QIO Dashboard. A craftable item without a function would be fake. Reasons: missing systems (radiation, modules, QIO). The HDPE-Reinforced Elytra is registered since Wave 3 (plain elytra, [sessions/w3-hdpe-plastic.md](sessions/w3-hdpe-plastic.md)). The Crafting Formula works since Wave 4 (encode, invalid mark, sneak-use clear; not tested in game).
+- **Not registered**: Hazmat, MekaSuit, Meka-Tool, Geiger Counter, Dosimeter, Portable QIO Dashboard. A craftable item without a function would be fake. Reasons: missing systems (radiation, modules, QIO). The HDPE-Reinforced Elytra is registered since Wave 3 (plain elytra, [sessions/w3-hdpe-plastic.md](sessions/w3-hdpe-plastic.md)). The Crafting Formula works since Wave 4 (encode, invalid mark, sneak-use clear; not tested in game).
 - **Wave 1 gear** ([sessions/m11-gear.md](sessions/m11-gear.md)): Flamethrower, Free Runners and Scuba are accepted in game. The Flamethrower is a hitscan cone instead of a flame entity, Heat mode acts like Combat. Jetpack, Armored Jetpack and Armored Free Runners are built but not accepted in game. No armor model on the body, no key binding for modes (sneak + right-click instead), the Scuba Tank is on by default.
 - **Electric Bow** (Wave 4, not tested in game, [sessions/w4-bow-tnt-hooks.md](sessions/w4-bow-tnt-hooks.md)): shoots plain `minecraft:arrow` only (no spectral or tipped arrows), no bow enchantments (Power, Punch, Infinity, Multishot, Piercing), no random spread, the shooter's own motion is not added. A sneak + right-click (fire mode) may still show a short draw on the client. The energy of a shot is paid at the next tick of the held slot.
 - **Atomic Disassembler**: only the modes Normal and Vein Mining (sneak plus right-click). Slow, Fast and Off are missing. The mining speed is a fixed component. Energy only charges through Horizon's cubes and tablet logic, with no charging slot in the item. Without energy it mines nothing.
@@ -127,17 +135,17 @@ Details and feasibility per item: [ITEM_HOOKS.md](ITEM_HOOKS.md).
 
 Basic tiers accepted in game on 13.11.2026. Not tested: Advanced to Ultimate tiers, 200+ pipes, chunk unload, sounds, tooltips, crafting recipes.
 
-- **No network**: capacity and rate of a tier apply per block, not per network. Long lines buffer more than Mekanism would. Throughput is the tier rate per block and tick.
-- **No side modes**: Pull/Push/Off and the Configurator are missing. Pipes only take what neighbors push into them (tank auto-eject downward, machine outputs, pump upward). They do not pull from tanks.
+- **Networks (Wave 5, not tested in game)**: pipes and tubes share one tank per network (sum of capacities) and send it whole per tick; see [sessions/w5-networks.md](sessions/w5-networks.md). The 13.11.2026 acceptance was of the old per-block logic.
+- **Side modes (Wave 5)**: Normal/Push/Pull/None by Configurator (Configurate mode, sneak cycles the clicked face). Push/None do not stop Horizon's own fluid path from filling the pipe.
 - **Model**: Mekanism's OBJ models (custom loader) are missing in Horizon. The parts are cuboids. Since wave 1 the selection box follows the arms (`0cd5d54`).
-- **Connections** are set by the tick (`down`..`east`) with up to one tick of delay and one check per neighbor per tick. Many pipes can make this noticeable.
+- **Connections** (`down`..`east`) of network members are redrawn only after a change next to them, a formation or a chunk load (Wave 5); conductors still check every tick.
 - **Heat**: only conductor to conductor and to the Heat Generator. Each conductor calculates on its own in tick order instead of in one network round.
 
 ## Wave 1: cables, transport, multiblocks, teleport, special machines (accepted in part on 18.11.2026)
 
 Results: [TESTLOG.md](TESTLOG.md), "Wave 1 acceptance". Session notes: [sessions/](sessions/).
 
-- **Universal Cables** (4 tiers): each cable has its own buffer and evens out with its neighbors every tick, no shared network. Generators output only to the front and the bottom, and the cable shows no arm to generators. The Basic Solar Generator outputs only downward. Load test (100+ cables), chunk borders and redstone are open.
+- **Universal Cables** (4 tiers): shared network since Wave 5 (built, not tested in game, [sessions/w5-networks.md](sessions/w5-networks.md)). Generators output only to the front and the bottom, and the cable shows no arm to generators. The Basic Solar Generator outputs only downward. Load test (100+ cables), chunk borders and redstone are open.
 - **Logistical Transporters**: accepted in game (Pull by sneak + right-click on an arm, items flow chest to chest). Not tested in game: tier speeds, Restrictive, Diversion with redstone. Dijkstra over at most 512 blocks, no colors, no stack merging, no path prediction. Two full transporters that want to swap stacks can block each other (nothing is lost).
 - **Factories** (36 with the 4 Smelting Factories) and **Tier Installers**: built, not accepted in game. The capacity formula differs from the original.
 - **Dynamic Tank** and **Induction Matrix**: accepted in game. Higher cell/provider tiers are untested. Contents live in the master block: if it is destroyed without a neighboring member, they are gone. Forming and dissolving are polled and can take up to about 10 s. No energy/item slots, no redstone output.
@@ -153,5 +161,5 @@ Details: `docs/sessions/m08-seismic-security.md`.
 
 - **Seismic Vibrator:** takes energy on every side (upstream: back only; Horizon's energy faces are per block type). No energy slot, no piston animation, no vibration game event (sculk sensors), no computer methods. Clicking the top half opens nothing (Horizon has no call to open another block's menu).
 - **Seismic Reader:** the column is printed in chat (runs of equal blocks from the feet down, then the counts), not in a screen: Horizon has no item screens. At most 48 runs are listed.
-- **Security Desk:** one mode per owner, set at the desk, for all blocks that owner placed; without a desk the block's own default applies (Personal Chest/Barrel private, everything else public). No per-block security tab, no override toggle, no item security (lock/unlock slots), players who lose access keep an open menu until they close it. Trusted players are added with `/mekanism_security trust <player>` (online players only; Horizon's mod screens have no text entry). Operators (level 2+) always have access (upstream's `opsBypassRestrictions` defaults to false). No crafting recipe: it needs the Network Reader, which is not ported; get it with `/give`.
+- **Security Desk:** one mode per owner, set at the desk, for all blocks that owner placed; without a desk the block's own default applies (Personal Chest/Barrel private, everything else public). No per-block security tab, no override toggle, no item security (lock/unlock slots), players who lose access keep an open menu until they close it. Trusted players are added with `/mekanism_security trust <player>` (online players only; Horizon's mod screens have no text entry). Operators (level 2+) always have access (upstream's `opsBypassRestrictions` defaults to false). Its crafting recipe (with the Network Reader) is imported since Wave 5.
 - **Owners:** only blocks placed after this change have an owner (machines, factories, generators, pumps, energy cubes, fluid and chemical tanks, Teleporter, Quantum Entangloporter, M08 special blocks, personal storage). Bins have no security, as upstream (`createBin` removes it). Transmitters and multiblock shells: no security here (not checked against upstream). A cube or tank item placed again gets the placer as new owner (the owner is not kept on the item).

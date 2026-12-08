@@ -26,13 +26,15 @@ use super::multiblock::{self, Cell, Def, Outcome, Pos, Structure, Type};
 use super::induction::{self, Totals};
 use super::{dynamic_tank, dynamic_tanks, evaporation, evaporations, inductions, key, offset};
 use super::{boiler, boilers};
-use super::{fission, fissions, turbine, turbines};
+use super::{fission, fissions, fusion, fusions, turbine, turbines};
+use super::{sps, spss};
 
 const MASTER: &str = "mekanism_mb_master";
 pub(super) const MIN: &str = "mekanism_mb_min";
 pub(super) const MAX: &str = "mekanism_mb_max";
 
-const DEFS: &[&Def] = &[&dynamic_tank::DEF, &induction::DEF, &evaporation::DEF, &boiler::DEF, &turbine::DEF, &fission::DEF];
+const DEFS: &[&Def] =
+    &[&dynamic_tank::DEF, &induction::DEF, &evaporation::DEF, &boiler::DEF, &turbine::DEF, &fission::DEF, &fusion::DEF, &sps::DEF];
 
 /// The structure type `block` is a member (with a block entity) of.
 pub(super) fn find(block: &str) -> Option<&'static Def> {
@@ -73,12 +75,15 @@ fn set_formed(host: &mut dyn ServerHost, pos: Pos, on: bool) {
         host.set_block_property_at(pos, "formed", want);
     }
     // The evaporation controller shows `active` while formed (`setActive(isFormed())`).
-    if host.block(pos) == evaporation::CONTROLLER && host.block_property(pos, "active").as_deref() != Some(want) {
+    // So does the Fusion Reactor Controller.
+    let block = host.block(pos);
+    if (block == evaporation::CONTROLLER || block == fusion::CONTROLLER) && host.block_property(pos, "active").as_deref() != Some(want) {
         host.set_block_property_at(pos, "active", want);
     }
     // A logic adapter outside a formed reactor gives no signal.
     if !on {
         fissions::set_emitting(host, pos, false);
+        fusions::set_emitting(host, pos, false);
     }
 }
 
@@ -97,9 +102,14 @@ fn validate(host: &mut dyn ServerHost, def: &Def, seed: Pos) -> Outcome {
     let dimension = host.dimension().to_owned();
     let Some(level) = host.level(&dimension) else { return Outcome::Unloaded };
     let host: &dyn Host = &*host;
-    let outcome = multiblock::validate(seed, &def.rules, &mut |p| {
-        if !level.is_loaded(host, p) { Cell::Unloaded } else { classify(def, &host.block(p)) }
-    });
+    let mut cell = |p: Pos| if !level.is_loaded(host, p) { Cell::Unloaded } else { classify(def, &host.block(p)) };
+    // The fusion reactor (`FusionReactorValidator`: no frame edges) and the SPS (`SPSValidator`: cut corners, coils
+    // behind ports) have their own shapes.
+    let outcome = match def.ty {
+        Type::Fusion => fusion::validate(seed, &mut cell),
+        Type::Sps => sps::validate(seed, &mut cell),
+        _ => multiblock::validate(seed, &def.rules, &mut cell),
+    };
     // `MatrixValidator.postcheck`: a matrix needs a cell and a provider.
     match outcome {
         // `BoilerValidator.postcheck`: the disperser plane, the elements, the water space.
@@ -131,6 +141,7 @@ fn classify(def: &Def, block: &str) -> Cell {
     match def.ty {
         Type::Turbine => turbine::classify(block),
         Type::Fission => fission::classify(block),
+        Type::Fusion => fusion::classify(block),
         _ => def.classify(block),
     }
 }
@@ -150,6 +161,8 @@ fn validated(nbt: &mut Compound, def: &Def, s: &Structure, totals: &Totals) {
         Type::Evaporation => evaporations::validated(nbt, s),
         Type::Turbine => turbines::validated(nbt, s),
         Type::Fission => fissions::validated(nbt, s),
+        Type::Fusion => fusions::validated(nbt),
+        Type::Sps => spss::validated(nbt, s),
     }
 }
 
@@ -177,6 +190,8 @@ fn link(nbt: &mut Compound, def: &Def, s: &Structure, master: Pos, here: Pos, me
             Type::Matrix => inductions::clear(nbt),
             Type::Turbine => turbines::clear(nbt),
             Type::Fission => fissions::clear(nbt),
+            Type::Fusion => fusions::clear(nbt),
+            Type::Sps => spss::clear(nbt),
             Type::Evaporation => {}
         }
     }
@@ -200,6 +215,8 @@ fn form(host: &mut dyn ServerHost, def: &Def, s: &Structure, mut own: Option<(Po
         Type::Matrix => inductions::merge(&parts),
         Type::Turbine => turbines::merge_with_layout(&parts, &turbines::layout(&*host, s).unwrap_or_default()),
         Type::Fission => fissions::merge_with_layout(&parts, &fissions::layout(&*host, s).unwrap_or_default()),
+        Type::Fusion => fusions::merge(&parts),
+        Type::Sps => spss::merge(&parts),
         Type::Evaporation => Compound::new(),
     };
     let totals = if def.ty == Type::Matrix { matrix_totals(&*host, s) } else { Totals::default() };
@@ -211,6 +228,9 @@ fn form(host: &mut dyn ServerHost, def: &Def, s: &Structure, mut own: Option<(Po
             }
         }
         set_formed(host, p, true);
+    }
+    if def.ty == Type::Sps {
+        spss::formed(host, s);
     }
 }
 
@@ -246,6 +266,9 @@ pub(super) fn broken(host: &mut dyn ServerHost, pos: Pos, block: &str) {
     if block == fission::LOGIC_ADAPTER {
         fissions::forget(pos);
     }
+    if block == fusion::LOGIC_ADAPTER {
+        fusions::forget(host.dimension(), pos);
+    }
     let Some(def) = find(block) else { return };
     let Some(entity) = host.mod_block_entity(pos) else { return };
     let (stored, nbt) = match def.ty {
@@ -254,6 +277,8 @@ pub(super) fn broken(host: &mut dyn ServerHost, pos: Pos, block: &str) {
         Type::Matrix => (inductions::has_contents(&entity.nbt), entity.nbt.clone()),
         Type::Turbine => (turbines::has_contents(&entity.nbt), entity.nbt.clone()),
         Type::Fission => (fissions::has_contents(&entity.nbt), entity.nbt.clone()),
+        Type::Fusion => (fusions::has_contents(&entity.nbt), entity.nbt.clone()),
+        Type::Sps => (spss::has_contents(&entity.nbt), entity.nbt.clone()),
         Type::Evaporation => return,
     };
     if !stored {
@@ -272,6 +297,8 @@ pub(super) fn broken(host: &mut dyn ServerHost, pos: Pos, block: &str) {
                     Type::Matrix => inductions::inherit(&mut m.nbt, &nbt),
                     Type::Turbine => turbines::inherit(&mut m.nbt, &nbt),
                     Type::Fission => fissions::inherit(&mut m.nbt, &nbt),
+                    Type::Fusion => fusions::inherit(&mut m.nbt, &nbt),
+                    Type::Sps => spss::inherit(&mut m.nbt, &nbt),
                     Type::Evaporation => {}
                 }
             }
@@ -315,6 +342,8 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, 
                 Type::Evaporation => evaporations::member_tick(host, event, master),
                 Type::Turbine => turbines::member_tick(host, event, master),
                 Type::Fission => fissions::member_tick(host, event, master),
+                Type::Fusion => fusions::member_tick(host, event, master),
+                Type::Sps => spss::member_tick(host, event, master),
             }
         }
     }
@@ -345,6 +374,10 @@ fn member_check(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, def
                 Type::Fission => {
                     Some(fissions::member_menu(&*host, event.pos, &event.entity.id, &event.entity.nbt, &e.nbt).to_vec())
                 }
+                Type::Fusion => {
+                    Some(fusions::member_menu(&*host, event.pos, &event.entity.id, &event.entity.nbt, &e.nbt).to_vec())
+                }
+                Type::Sps => Some(spss::member_menu(&*host, event.pos, &event.entity.id, &event.entity.nbt, &e.nbt).to_vec()),
             };
             if let Some(data) = data.filter(|d| event.entity.data != *d) {
                 event.entity.data = data;
@@ -408,6 +441,8 @@ fn master_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, def:
         Type::Matrix => inductions::master_tick(&entity.nbt, &mut entity.data, is_port),
         Type::Turbine => turbines::master_tick(&mut entity.nbt, &mut entity.data),
         Type::Fission => fissions::master_tick(host, pos, &mut entity.nbt, &mut entity.data),
+        Type::Fusion => fusions::master_tick(host, pos, &mut entity.nbt, &mut entity.data, &mut entity.items),
+        Type::Sps => spss::master_tick(&mut entity.nbt, &mut entity.data),
         Type::Evaporation | Type::Boiler => {} // returned above
     }
 }
@@ -418,9 +453,11 @@ pub(super) fn container(block: &str) -> ModContainer {
     dynamic_tanks::container(block)
 }
 
-pub(super) fn screen(def: &Def) -> NativeScreen {
+pub(super) fn screen(def: &Def, block: &str) -> NativeScreen {
     match def.ty {
         Type::Fission => fissions::screen(),
+        Type::Fusion => fusions::screen(block),
+        Type::Sps => spss::screen(),
         _ => dynamic_tanks::screen(),
     }
 }
@@ -431,18 +468,27 @@ pub(super) fn fluids(block: &str) -> Option<ModFluidTanks> {
         dynamic_tank::VALVE => Some(dynamic_tanks::fluids()),
         evaporation::VALVE => Some(evaporations::fluids()),
         boiler::VALVE => Some(boilers::fluids()),
-        _ => turbines::fluids(block).or_else(|| fissions::fluids(block)),
+        _ => turbines::fluids(block)
+            .or_else(|| fissions::fluids(block))
+            .or_else(|| fusions::fluids(block))
+            .or_else(|| spss::fluids(block)),
     }
 }
 
 /// Which fluid a multiblock's buffer tank takes (asked by `fluid_filter` for every fill).
 pub(super) fn accepts(block: &str, tank: usize, fluid: &str) -> bool {
     boilers::accepts(block, tank as u32, fluid) && turbines::accepts(block, fluid) && fissions::accepts(block, tank, fluid)
+        && fusions::accepts(block, tank, fluid)
+        && spss::accepts(block, tank, fluid)
 }
 
 /// A port's energy buffer (the Induction Port, the Turbine Valve).
 pub(super) fn energy(block: &str) -> Option<ModEnergyBuffer> {
-    (block == induction::PORT).then(inductions::energy_buffer).or_else(|| turbines::energy(block))
+    (block == induction::PORT)
+        .then(inductions::energy_buffer)
+        .or_else(|| turbines::energy(block))
+        .or_else(|| fusions::energy(block))
+        .or_else(|| spss::energy(block))
 }
 
 pub(super) fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent) {
@@ -452,6 +498,8 @@ pub(super) fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent) {
         Some(Type::Evaporation) => evaporations::draw(host, event),
         Some(Type::Turbine) => turbines::draw(host, event),
         Some(Type::Fission) => fissions::draw(host, event),
+        Some(Type::Fusion) => fusions::draw(host, event),
+        Some(Type::Sps) => spss::draw(host, event),
         _ => dynamic_tanks::draw(host, event),
     }
 }
@@ -463,6 +511,8 @@ pub(super) fn click(block: &str, at: [f32; 2], right: bool) -> Option<i32> {
         Type::Matrix => inductions::button_at(block, at),
         Type::Turbine => turbines::button_at(at),
         Type::Fission => fissions::button_at(block, at),
+        Type::Fusion => fusions::button_at(block, at),
+        Type::Sps => spss::button_at(block, at),
         Type::Evaporation => None,
     }
 }
@@ -482,6 +532,8 @@ pub(super) fn button(host: &mut dyn ServerHost, pos: Pos, nbt: &mut Compound, da
         Some(Type::Matrix) => inductions::button(nbt, data, id),
         Some(Type::Turbine) => turbines::button(host, pos, nbt, data, id),
         Some(Type::Fission) => fissions::button(host, pos, nbt, data, id),
+        Some(Type::Fusion) => fusions::button(host, pos, nbt, data, id),
+        Some(Type::Sps) => spss::button(host, pos, data, id),
         _ => {}
     }
 }

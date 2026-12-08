@@ -1,10 +1,19 @@
 {
-  "template": "minecraft:glass",
+  "template": "minecraft:barrel",
   "properties": {
     "hardness": 3.5,
     "explosion_resistance": 4.8,
     "requires_tool": true,
     "occludes": false
+  },
+  "state_properties": {
+    "formed": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "facing": "north",
+    "formed": "false"
   },
   "item": true
 }

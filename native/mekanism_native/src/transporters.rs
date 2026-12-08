@@ -31,6 +31,9 @@ pub(super) const SLOTS: usize = 8;
 const MODES: &str = "mekanism_modes";
 const DIVERSION: &str = "mekanism_diversion";
 const TRANSIT: &str = "mekanism_transit";
+/// Per slot `[set, x, y, z]`: a Logistical Sorter's round-robin destination (`Transit::target`).
+/// Apart from `TRANSIT`, so saves without it read as before.
+const TARGET: &str = "mekanism_transit_target";
 /// Ticks between two pulls of a Pull side (the scan of a neighbour's slots is not free).
 const PULL_TICKS: u8 = 10;
 /// The most slots of a neighbour scanned for one pull (a double chest).
@@ -85,9 +88,20 @@ fn read_transit(m_nbt: &Compound, items: &[Option<ItemStack>]) -> Vec<Transit> {
         Some(Tag::IntArray(v)) => v,
         _ => &[],
     };
+    let targets: &[i32] = match m_nbt.get(&key(m_nbt, TARGET)) {
+        Some(Tag::IntArray(v)) => v,
+        _ => &[],
+    };
     (0..SLOTS)
         .map(|i| match saved.chunks(Transit::INTS).nth(i) {
-            Some(c) if c.len() == Transit::INTS && items.get(i).is_some_and(|s| s.is_some()) => Transit::from_ints(c),
+            Some(c) if c.len() == Transit::INTS && items.get(i).is_some_and(|s| s.is_some()) => {
+                let mut t = Transit::from_ints(c);
+                t.target = match targets.chunks(4).nth(i) {
+                    Some(&[1, x, y, z]) => Some([x, y, z]),
+                    _ => None,
+                };
+                t
+            }
             _ => Transit::fresh(None, None),
         })
         .collect()
@@ -96,6 +110,16 @@ fn read_transit(m_nbt: &Compound, items: &[Option<ItemStack>]) -> Vec<Transit> {
 fn write_transit(nbt: &mut Compound, transit: &[Transit]) {
     let flat: Vec<i32> = transit.iter().flat_map(|t| t.to_ints()).collect();
     write_tag(nbt, TRANSIT, Tag::IntArray(flat));
+    if transit.iter().any(|t| t.target.is_some()) {
+        let targets: Vec<i32> = transit
+            .iter()
+            .flat_map(|t| t.target.map_or([0; 4], |[x, y, z]| [1, x, y, z]))
+            .collect();
+        write_tag(nbt, TARGET, Tag::IntArray(targets));
+    } else {
+        let k = key(nbt, TARGET);
+        nbt.remove(&k);
+    }
 }
 
 fn free_slot(items: &[Option<ItemStack>]) -> Option<usize> {
@@ -146,6 +170,30 @@ fn receive(host: &mut dyn ServerHost, to: Pos, entered: usize, stack: &ItemStack
         taken = true;
     });
     taken
+}
+
+// ---- For the Logistical Sorter (`sorters.rs`) ----
+
+/// Whether `at` is a transporter with a free slot for one more stack.
+pub(super) fn has_room(host: &dyn mod_api::Host, at: Pos) -> bool {
+    host.mod_block_entity(at)
+        .filter(|m| transporter::tier_of(&m.id).is_some())
+        .is_some_and(|m| (1..SLOTS).any(|i| m.items.get(i).is_none_or(|s| s.is_none())))
+}
+
+/// The inventories a stack entering the transporter at `at` by its side `entered` (and pulled
+/// from `origin`) can reach, cheapest first: the round-robin list.
+pub(super) fn destinations(host: &mut dyn ServerHost, at: Pos, entered: usize, origin: Option<Pos>) -> Vec<Pos> {
+    let mut world = World { host, cache: HashMap::new() };
+    let Cell::Transporter(link) = world.at(at) else { return Vec::new() };
+    transporter::destinations(&mut world, at, &link, Some(entered), origin)
+}
+
+/// Hands `stack` to the transporter at `at`, entering by its side `entered`, pulled from
+/// `origin` and, with a round robin, aimed at `target`. False when it has no room.
+pub(super) fn send(host: &mut dyn ServerHost, at: Pos, entered: usize, stack: &ItemStack, origin: Option<Pos>, target: Option<Pos>) -> bool {
+    let transit = Transit { target, ..Transit::fresh(Some(entered), origin) };
+    receive(host, at, entered, stack, &transit)
 }
 
 /// Takes `tier.pull` items from the first non-empty slot of each Pull side's inventory.

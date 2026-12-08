@@ -8,8 +8,8 @@
 //! registry's pool (`frequency::exchange`); the loaded members take turns of `TURN_TICKS` at
 //! taking a window out again (`frequency::holds_window`), so a neighbour of any member reaches
 //! the whole pool. What a neighbour put in or took out of the window moves the pool by the same
-//! amount; nothing is made or lost. A member whose chunk unloads gives its window back first
-//! (`unloaded`). The pool is saved with the registry, when the world saves (`teleporters.rs`).
+//! amount; nothing is made or lost. A member whose chunk unloads keeps its window: the chunk is
+//! already saved with it, and its first tick after the reload hands it back (`unloaded`). The pool is saved with the registry, when the world saves (`teleporters.rs`).
 //!
 //! Not ported: heat, the per-side item/fluid/chemical/energy config (every side takes and gives
 //! all four), the item slot's own energy-in slot, and the 256,000,000 FE buffer reaching a
@@ -243,12 +243,14 @@ pub(super) fn broken(host: &mut dyn ServerHost, pos: [i32; 3]) {
     give_back(host, pos, false);
 }
 
-/// `chunk_unload`: the members in the chunk give their whole window back, the item too, so the
-/// loaded members still reach it. Their chunk is saved with empty windows.
+/// `chunk_unload`: the members in the chunk only leave the registry's member list. Horizon fires
+/// `chunk_unload` after the chunk's last save, so the windows they hold are on disk with the chunk;
+/// handing them to the pool here would count them twice after the reload (saved window plus pool).
+/// Their content is out of the loaded members' reach until the chunk loads again, then the first
+/// tick hands it back. Nothing is made or lost.
 pub(super) fn unloaded(host: &mut dyn ServerHost, dimension: &str, chunk: [i32; 2]) {
     let members = tp::with(host, |s, _| s.registry.members_in_chunk(FKind::Inventory, dimension, chunk));
     for (_, member) in members {
-        give_back(host, member.pos, true);
         tp::with(host, |s, _| s.registry.forget(&member));
     }
 }
