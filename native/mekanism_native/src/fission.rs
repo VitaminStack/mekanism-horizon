@@ -1,8 +1,7 @@
 //! Fission Reactor (M10): Fission Reactor Casing, Port, Logic Adapter, Reactor
 //! Glass, Fission Fuel Assembly and Control Rod Assembly. Host-free simulation
-//! logic only, so its tests run in `logic/energy`; nothing here is wired to
-//! Horizon yet (the host glue comes after the Horizon pin move, see
-//! `docs/sessions/w3-turbine-fission-logic.md`).
+//! logic only, so its tests run in `logic/energy`; the Horizon glue is
+//! `fissions.rs` (`docs/sessions/w4-turbine-fission.md`).
 //!
 //! Ported from Mekanism 26.3 (paths below `src/generators/java/mekanism/generators/common/`
 //! unless they start with `src/`):
@@ -22,7 +21,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use crate::multiblock::{Cell, Pos, Rules, Structure, MAX_SIZE};
+use crate::multiblock::{Cell, Def, Pos, Rules, Structure, Type, MAX_SIZE};
 
 pub const CASING: &str = "mekanismgenerators:fission_reactor_casing";
 pub const PORT: &str = "mekanismgenerators:fission_reactor_port";
@@ -95,6 +94,18 @@ pub const WATER: &str = crate::chemicals::WATER;
 /// Classify a block for `multiblock::validate` (`FissionReactorValidator.getCasingType`
 /// and `validateInner`). The logic adapter (`CasingType.OTHER`) and glass are
 /// face-only like ports, so they map to `Cell::Valve`; `layout` tells them apart by id.
+/// The members with a block entity, for `multiblocks.rs` (`find`, `is_member`). The shape is
+/// read by `classify` (reactor glass is face-only, which `Def::classify` cannot say).
+pub const DEF: Def = Def {
+    ty: Type::Fission,
+    rules: RULES,
+    frames: &[CASING],
+    plain: &[],
+    valves: &[PORT, LOGIC_ADAPTER],
+    controllers: &[],
+    interior: &[FUEL_ASSEMBLY, CONTROL_ROD],
+};
+
 pub fn classify(block: &str) -> Cell {
     match block {
         CASING => Cell::Frame,
@@ -557,11 +568,231 @@ fn handle_damage(r: &mut Reactor, roll: f64, meltdowns: bool) -> Option<Meltdown
     None
 }
 
+impl Logic {
+    pub const ALL: [Logic; 6] =
+        [Logic::Disabled, Logic::Activation, Logic::Temperature, Logic::CriticalWasteLevel, Logic::Damaged, Logic::Depleted];
+
+    pub fn index(self) -> i32 {
+        Logic::ALL.iter().position(|&l| l == self).unwrap_or(0) as i32
+    }
+
+    pub fn from_index(i: i32) -> Logic {
+        usize::try_from(i).ok().and_then(|i| Logic::ALL.get(i).copied()).unwrap_or_default()
+    }
+
+    /// The next mode (the adapter's mode buttons cycle through `VALUES`).
+    pub fn next(self) -> Logic {
+        Logic::from_index((self.index() + 1) % Logic::ALL.len() as i32)
+    }
+
+    /// `GeneratorsLang.REACTOR_LOGIC_*`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Logic::Disabled => "Disabled",
+            Logic::Activation => "Activation",
+            Logic::Temperature => "Temperature",
+            Logic::CriticalWasteLevel => "Critical Waste Level",
+            Logic::Damaged => "Damaged",
+            Logic::Depleted => "Depleted",
+        }
+    }
+}
+
+/// `FissionPortMode`, the port's block state `mode`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PortMode {
+    #[default]
+    Input,
+    OutputWaste,
+    OutputCoolant,
+}
+
+impl PortMode {
+    pub const ALL: [PortMode; 3] = [PortMode::Input, PortMode::OutputWaste, PortMode::OutputCoolant];
+
+    /// The block state value (`AttributeStateFissionPortMode`).
+    pub fn state(self) -> &'static str {
+        match self {
+            PortMode::Input => "input",
+            PortMode::OutputWaste => "output_waste",
+            PortMode::OutputCoolant => "output_coolant",
+        }
+    }
+
+    pub fn from_state(v: Option<&str>) -> PortMode {
+        PortMode::ALL.into_iter().find(|m| Some(m.state()) == v).unwrap_or_default()
+    }
+
+    pub fn index(self) -> i32 {
+        PortMode::ALL.iter().position(|&m| m == self).unwrap_or(0) as i32
+    }
+
+    pub fn from_index(i: i32) -> PortMode {
+        usize::try_from(i).ok().and_then(|i| PortMode::ALL.get(i).copied()).unwrap_or_default()
+    }
+
+    /// `FissionPortMode.getNext` (the order of the enum: input, output waste, output coolant).
+    pub fn next(self) -> PortMode {
+        PortMode::from_index((self.index() + 1) % PortMode::ALL.len() as i32)
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            PortMode::Input => "Input",
+            PortMode::OutputWaste => "Output Waste",
+            PortMode::OutputCoolant => "Output Coolant",
+        }
+    }
+}
+
+impl Reactor {
+    /// A structure formed again around a cache (or re-validated): the heat follows a new heat
+    /// capacity (`BasicHeatCapacitor.updateHeatAndCapacity`) and the contents fit the new tanks.
+    pub fn clamp_to(&mut self, l: &Layout) {
+        let capacity = l.heat_capacity();
+        if self.heat_capacity != capacity {
+            self.heat = crate::boiler::resize_heat(self.heat, self.heat_capacity, capacity, self.ambient);
+            self.heat_capacity = capacity;
+        }
+        self.coolant = self.coolant.clamp(0, l.coolant_capacity());
+        self.fuel = self.fuel.clamp(0, l.fuel_capacity());
+        self.waste = self.waste.clamp(0, l.fuel_capacity());
+        self.heated = self.heated.clamp(0, l.heated_capacity());
+        self.rate_limit = self.rate_limit.clamp(0.0, l.max_burn_rate() as f64);
+    }
+}
+
+/// What the reactor screens show (`GuiFissionReactor`, `GuiFissionReactorStats`, the port and
+/// logic adapter screens). Longs take three ints; rates are thousandths of a mB.
+pub const DATA_TEMPERATURE: usize = 0;
+pub const DATA_DAMAGE: usize = 3;
+pub const DATA_BURN: usize = 4;
+pub const DATA_RATE_LIMIT: usize = 5;
+pub const DATA_MAX_BURN: usize = 6;
+pub const DATA_COOLANT: usize = 7;
+pub const DATA_COOLANT_CAPACITY: usize = 10;
+pub const DATA_COOLANT_KIND: usize = 13;
+pub const DATA_FUEL: usize = 14;
+pub const DATA_FUEL_CAPACITY: usize = 17;
+pub const DATA_HEATED: usize = 20;
+pub const DATA_HEATED_CAPACITY: usize = 23;
+pub const DATA_HEATED_KIND: usize = 26;
+pub const DATA_WASTE: usize = 27;
+pub const DATA_BOIL: usize = 30;
+pub const DATA_ACTIVE: usize = 33;
+pub const DATA_FORCE_DISABLED: usize = 34;
+pub const DATA_PORT_MODE: usize = 35;
+pub const DATA_LOGIC: usize = 36;
+pub const DATA_LOGIC_STATUS: usize = 37;
+pub const DATA_ASSEMBLIES: usize = 38;
+pub const DATA_EFFICIENCY: usize = 39;
+pub const DATA_FORMED: usize = 40;
+pub const DATA_LEN: usize = 41;
+
+/// What one screen needs besides the reactor: the last tick's rates and the member's own modes.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Menu {
+    pub burn_rate: f64,
+    pub boil_rate: i64,
+    pub port: PortMode,
+    pub logic: Logic,
+    pub logic_status: bool,
+    pub formed: bool,
+}
+
+fn milli(v: f64) -> i32 {
+    (v * 1_000.0).round().clamp(0.0, i32::MAX as f64) as i32
+}
+
+pub fn menu_data(r: &Reactor, l: &Layout, m: &Menu) -> [i32; DATA_LEN] {
+    use crate::dynamic_tank::encode_long as e;
+    let mut d = [0; DATA_LEN];
+    let longs = [
+        (DATA_TEMPERATURE, r.temperature().round() as i64),
+        (DATA_COOLANT, r.coolant),
+        (DATA_COOLANT_CAPACITY, l.coolant_capacity()),
+        (DATA_FUEL, r.fuel),
+        (DATA_FUEL_CAPACITY, l.fuel_capacity()),
+        (DATA_HEATED, r.heated),
+        (DATA_HEATED_CAPACITY, l.heated_capacity()),
+        (DATA_WASTE, r.waste),
+        (DATA_BOIL, m.boil_rate),
+    ];
+    for (at, v) in longs {
+        d[at..at + 3].copy_from_slice(&e(v));
+    }
+    d[DATA_DAMAGE] = r.damage_percent().clamp(0, i32::MAX as i64) as i32;
+    d[DATA_BURN] = milli(m.burn_rate);
+    d[DATA_RATE_LIMIT] = milli(r.rate_limit);
+    d[DATA_MAX_BURN] = l.max_burn_rate().min(i32::MAX as i64) as i32;
+    d[DATA_COOLANT_KIND] = (r.coolant_kind == Coolant::Sodium) as i32;
+    d[DATA_HEATED_KIND] = (r.heated_kind == Coolant::Sodium) as i32;
+    d[DATA_ACTIVE] = r.active as i32;
+    d[DATA_FORCE_DISABLED] = r.force_disable as i32;
+    d[DATA_PORT_MODE] = m.port.index();
+    d[DATA_LOGIC] = m.logic.index();
+    d[DATA_LOGIC_STATUS] = m.logic_status as i32;
+    d[DATA_ASSEMBLIES] = l.fuel_assemblies.min(0xFFFF) as i32;
+    d[DATA_EFFICIENCY] = milli(l.boil_efficiency());
+    d[DATA_FORMED] = m.formed as i32;
+    d
+}
+
+/// The screen's text lines (upstream's gauges and stats as text).
+pub fn lines(data: &[i32]) -> Vec<String> {
+    let l = |at| crate::dynamic_tank::read_long(data, at);
+    let int = |at: usize| data.get(at).copied().unwrap_or(0);
+    let amount = crate::dynamic_tank::amount_text;
+    let rate = |at: usize| format!("{:.3}", int(at).max(0) as f64 / 1_000.0);
+    let status = if int(DATA_ACTIVE) != 0 {
+        "Active"
+    } else if int(DATA_FORCE_DISABLED) != 0 {
+        "Disabled (damage)"
+    } else {
+        "Inactive"
+    };
+    let (coolant, heated) = if int(DATA_COOLANT_KIND) != 0 { ("Sodium", "Superheated Sodium") } else { ("Water", "Steam") };
+    let heated = if int(DATA_HEATED_KIND) != 0 { "Superheated Sodium" } else if l(DATA_HEATED) > 0 { "Steam" } else { heated };
+    vec![
+        format!("Status: {status}  Damage: {} %", int(DATA_DAMAGE)),
+        format!("Temp: {} K  Assemblies: {}", l(DATA_TEMPERATURE), int(DATA_ASSEMBLIES)),
+        format!("Burn: {} / {} mB/t  Max: {}", rate(DATA_BURN), rate(DATA_RATE_LIMIT), int(DATA_MAX_BURN)),
+        format!("Fuel: {} / {}", amount(l(DATA_FUEL)), amount(l(DATA_FUEL_CAPACITY))),
+        format!("Waste: {} / {}", amount(l(DATA_WASTE)), amount(l(DATA_FUEL_CAPACITY))),
+        format!("{coolant}: {} / {}", amount(l(DATA_COOLANT)), amount(l(DATA_COOLANT_CAPACITY))),
+        format!("{heated}: {} / {}", amount(l(DATA_HEATED)), amount(l(DATA_HEATED_CAPACITY))),
+        format!("Boil: {} mB/t  Efficiency: {} %", l(DATA_BOIL), (int(DATA_EFFICIENCY) + 5) / 10),
+    ]
+}
+
+/// Buttons of the reactor screens (upstream: Activate, SCRAM and a burn rate text field on the
+/// controller screen; the port and the adapter change mode by their own controls).
+pub const BUTTON_ACTIVATE: i32 = 240;
+pub const BUTTON_SCRAM: i32 = 241;
+/// Burn rate steps in thousandths of a mB/t (they replace the text field).
+pub const BUTTON_RATE: [(i32, i32); 4] = [(242, -1_000), (243, -100), (244, 100), (245, 1_000)];
+pub const BUTTON_PORT_MODE: i32 = 246;
+pub const BUTTON_LOGIC_MODE: i32 = 247;
+pub const ACTIVATE_RECT: [f32; 4] = [8.0, 100.0, 48.0, 14.0];
+pub const SCRAM_RECT: [f32; 4] = [58.0, 100.0, 36.0, 14.0];
+pub const RATE_RECTS: [[f32; 4]; 4] =
+    [[96.0, 100.0, 18.0, 14.0], [114.0, 100.0, 18.0, 14.0], [132.0, 100.0, 18.0, 14.0], [150.0, 100.0, 18.0, 14.0]];
+pub const RATE_LABELS: [&str; 4] = ["-1", "-.1", "+.1", "+1"];
+pub const MODE_RECT: [f32; 4] = [8.0, 118.0, 160.0, 14.0];
+
+/// A new rate limit after a step button (`setRateLimit` clamps it to 0..max).
+pub fn step_rate(r: &mut Reactor, l: &Layout, step_milli: i32) {
+    let next = (r.rate_limit * 1_000.0).round() + step_milli as f64;
+    r.set_rate_limit(l, next / 1_000.0);
+}
+
 /// `FissionReactorLogic`: what a logic adapter reacts to.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Logic {
-    /// Redstone in turns the reactor on (`ACTIVATION`): an input, never an output.
+    /// A new adapter does nothing (`FissionReactorLogic.DISABLED`, the default).
     #[default]
+    Disabled,
+    /// Redstone in turns the reactor on (`ACTIVATION`): an input, never an output.
     Activation,
     Temperature,
     CriticalWasteLevel,
@@ -573,7 +804,7 @@ pub enum Logic {
 /// `TileEntityFissionReactorLogicAdapter.java:108-141`).
 pub fn adapter_outputs(logic: Logic, r: &Reactor, l: &Layout) -> bool {
     match logic {
-        Logic::Activation => false,
+        Logic::Disabled | Logic::Activation => false,
         Logic::Temperature => r.temperature() >= MIN_DAMAGE_TEMPERATURE,
         Logic::CriticalWasteLevel => r.waste >= (l.fuel_capacity() as f64 * EXCESS_WASTE_RATIO) as i64,
         Logic::Damaged => r.damage >= MAX_DAMAGE,
@@ -903,5 +1134,63 @@ mod tests {
         let mut r = Reactor::new(&l, 300.0);
         r.waste = 3_600;
         assert!((r.hot_zone_dose(1.0) - (1.0 + 0.01)).abs() < 1e-12);
+    }
+    #[test]
+    fn logic_and_port_modes() {
+        assert_eq!(Logic::default(), Logic::Disabled);
+        assert!(!adapter_outputs(Logic::Disabled, &Reactor::new(&layout_1(), 300.0), &layout_1()));
+        assert_eq!(Logic::Depleted.next(), Logic::Disabled);
+        assert_eq!(Logic::from_index(Logic::Damaged.index()), Logic::Damaged);
+        assert_eq!(PortMode::from_state(Some("output_coolant")), PortMode::OutputCoolant);
+        assert_eq!(PortMode::from_state(None), PortMode::Input);
+        assert_eq!(PortMode::OutputCoolant.next(), PortMode::Input);
+    }
+
+    #[test]
+    fn reform_resizes_heat_and_clamps() {
+        let small = layout_1();
+        let mut r = Reactor::new(&small, 300.0);
+        r.fuel = 8_000;
+        r.waste = 5_000;
+        r.rate_limit = 1.0;
+        let temp = r.temperature();
+        let big = Layout { volume: 180, shell_blocks: 130, fuel_assemblies: 2, surface_area: 10, ..small.clone() };
+        r.clamp_to(&big);
+        assert_eq!(r.heat_capacity, big.heat_capacity());
+        assert!((r.temperature() - temp).abs() < 1e-9, "same temperature at ambient");
+        let none = Layout { fuel_assemblies: 0, ..small.clone() };
+        r.clamp_to(&none);
+        assert_eq!((r.fuel, r.waste, r.rate_limit), (0, 0, 0.0));
+    }
+
+    #[test]
+    fn menu_and_rate_steps() {
+        let l = layout_1();
+        let mut r = Reactor::new(&l, 300.0);
+        step_rate(&mut r, &l, 100);
+        assert!((r.rate_limit - 0.2).abs() < 1e-9);
+        step_rate(&mut r, &l, 1_000);
+        assert_eq!(r.rate_limit, 1.0, "clamped to the max burn rate");
+        step_rate(&mut r, &l, -1_000);
+        step_rate(&mut r, &l, -1_000);
+        assert_eq!(r.rate_limit, 0.0);
+        r.fuel = 1_234;
+        let d = menu_data(&r, &l, &Menu { burn_rate: 0.1, port: PortMode::OutputWaste, logic: Logic::Damaged, formed: true, ..Menu::default() });
+        assert_eq!(crate::dynamic_tank::read_long(&d, DATA_FUEL), 1_234);
+        assert_eq!(crate::dynamic_tank::read_long(&d, DATA_TEMPERATURE), 300);
+        assert_eq!(d[DATA_BURN], 100);
+        assert_eq!(PortMode::from_index(d[DATA_PORT_MODE]), PortMode::OutputWaste);
+        assert_eq!(Logic::from_index(d[DATA_LOGIC]), Logic::Damaged);
+        assert_eq!(lines(&d).len(), 8);
+    }
+
+    #[test]
+    fn def_agrees_with_classify() {
+        for b in [CASING, PORT, LOGIC_ADAPTER] {
+            assert!(DEF.is_member(b) && is_member(b));
+        }
+        for b in [GLASS, FUEL_ASSEMBLY, CONTROL_ROD] {
+            assert!(!DEF.is_member(b) && !is_member(b));
+        }
     }
 }

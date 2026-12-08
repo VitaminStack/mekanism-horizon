@@ -12,6 +12,50 @@
         }
       ],
       "rolls": 1
+    },
+    {
+      "condition": {
+        "type": "minecraft:block_state_property",
+        "block": "mekanismgenerators:turbine_rotor",
+        "properties": {
+          "blades": "1"
+        }
+      },
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "mekanismgenerators:turbine_blade",
+          "functions": [
+            {
+              "function": "minecraft:set_count",
+              "count": 1
+            }
+          ]
+        }
+      ],
+      "rolls": 1
+    },
+    {
+      "condition": {
+        "type": "minecraft:block_state_property",
+        "block": "mekanismgenerators:turbine_rotor",
+        "properties": {
+          "blades": "2"
+        }
+      },
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "mekanismgenerators:turbine_blade",
+          "functions": [
+            {
+              "function": "minecraft:set_count",
+              "count": 2
+            }
+          ]
+        }
+      ],
+      "rolls": 1
     }
   ],
   "random_sequence": "mekanismgenerators:blocks/turbine_rotor"

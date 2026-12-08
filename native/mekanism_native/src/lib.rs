@@ -102,6 +102,10 @@ mod transmitters;
 mod upgrade;
 mod transporter;
 mod transporters;
+mod turbine;
+mod turbines;
+mod fission;
+mod fissions;
 mod worn;
 mod obsidian_tnt;
 
@@ -677,8 +681,8 @@ fn accepts_fluid(host: &mut dyn ServerHost, kind: Kind, block: &str, tank: usize
         Kind::Tank(t) => tank::accepts(t.family, fluid),
         Kind::Generator(generator::GAS) => generator::gas_fuel(fluid).is_some(),
         Kind::Entangloporter => entangloporter::accepts(tank, fluid),
-        // A Boiler Valve takes water into its water tank only.
-        Kind::Multiblock(_) => boilers::accepts(block, tank as u32, fluid),
+        // A Boiler Valve takes water into its water tank only, a Turbine Valve steam.
+        Kind::Multiblock(_) => multiblocks::accepts(block, tank, fluid),
         // The waste barrel takes only radioactive chemicals.
         Kind::Radiation(b) => radiations::accepts(b, fluid),
         // The plenisher places only what a world holds.
@@ -748,7 +752,7 @@ impl BlockPart for MekBlock {
     /// An emitting QIO Redstone Adapter gives a weak signal of 15 on every side (API 38).
     fn block_signal(&self, level: &dyn LevelHost, event: &mut BlockSignalEvent) {
         let pos = [event.pos.x, event.pos.y, event.pos.z];
-        if !event.direct && qios::emitting(level, pos, event.state) {
+        if !event.direct && (qios::emitting(level, pos, event.state) || fissions::emitting(level, pos, event.state)) {
             event.signal = 15;
         }
     }
@@ -802,7 +806,7 @@ impl BlockEntityPart for MekBlock {
             Kind::Bounding => Some(generators::screen(generator::WIND)),
             Kind::Tank(_) => Some(tanks::screen()),
             Kind::Pump { .. } => Some(pumps::screen()),
-            Kind::Multiblock(_) => Some(multiblocks::screen()),
+            Kind::Multiblock(d) => Some(multiblocks::screen(d)),
             Kind::Teleporter => Some(teleporters::screen()),
             Kind::Entangloporter => Some(entangloporter::screen()),
             Kind::Special(b) => Some(special::screen(b)),
@@ -1102,6 +1106,8 @@ impl MekanismNative {
             Some(Kind::Radiation(b)) => {
                 if radiations::right_click(host, pos, b) { Flow::Cancel } else { Flow::Continue }
             }
+            // Turbine Blades on and off a rotor (the rotor has no block entity, so no `Kind`).
+            None if turbines::right_click(host, pos) => Flow::Cancel,
             Some(Kind::Tank(t)) => {
                 let Some((item, _, _)) = host.held() else { return Flow::Continue };
                 if tanks::use_bucket(host, pos, face, &item, t) { Flow::Cancel } else { Flow::Continue }

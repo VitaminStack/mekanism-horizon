@@ -363,11 +363,38 @@ put(f'data/{GEN}/horizon/menu/solar_generator.json', {'slots': 1, 'data_slots': 
 # (glass, coil, rotor, assemblies): `occludes: false` keeps the faces beside them drawn.
 item('turbine_blade', ns=GEN)
 item('hohlraum', stack=1, ns=GEN)
-for gid in ('turbine_casing', 'fission_reactor_casing', 'fusion_reactor_frame'):
-    block(gid, 'minecraft:iron_block', 5.0, 9.0, sounds=STONE, ns=GEN)
+# Industrial Turbine (M09, native/.../turbine.rs, turbines.rs): the casing is a shell block with a menu (barrel
+# template, as the boiler's; data = turbine.rs DATA_LEN 32) and `formed`, set by the native mod. The valve and the
+# vent are made the same way by scripts/import_generator_extras.py.
+TURBINE_DATA_SLOTS = 32
+block('turbine_casing', 'minecraft:barrel', 5.0, 9.0, sounds=STONE, ns=GEN, extra={
+    'state_properties': {'formed': {'type': 'boolean'}}, 'default_state': {'facing': 'north', 'formed': 'false'}})
+put(f'data/{GEN}/horizon/menu/turbine_casing.json', {'slots': 1, 'data_slots': TURBINE_DATA_SLOTS, 'results': [0]}, GEN)
+# Fission Reactor (M10, native/.../fission.rs, fissions.rs): the casing likewise (data = fission.rs DATA_LEN 41); the
+# port and the logic adapter come from scripts/import_generator_extras.py.
+FISSION_DATA_SLOTS = 41
+block('fission_reactor_casing', 'minecraft:barrel', 5.0, 9.0, sounds=STONE, ns=GEN, extra={
+    'state_properties': {'formed': {'type': 'boolean'}}, 'default_state': {'facing': 'north', 'formed': 'false'}})
+put(f'data/{GEN}/horizon/menu/fission_reactor_casing.json', {'slots': 1, 'data_slots': FISSION_DATA_SLOTS, 'results': [0]}, GEN)
+block('fusion_reactor_frame', 'minecraft:iron_block', 5.0, 9.0, sounds=STONE, ns=GEN)
 block('reactor_glass', 'minecraft:glass', 5.0, 9.0, ns=GEN, occludes=False)
 block('laser_focus_matrix', 'minecraft:glass', 3.5, 4.8, ns=GEN, occludes=False)
-for gid in ('turbine_rotor', 'electromagnetic_coil', 'rotational_complex', 'saturating_condenser',
+# Turbine Rotor: its Turbine Blades (0..2) are the block state `blades` (upstream keeps them in the rotor's block
+# entity, which this port does not give it); the native mod sets it on right click. The loot drops them
+# (upstream `preRemoveSideEffects` pops them).
+block('turbine_rotor', 'minecraft:iron_block', 3.5, 16.0, sounds=STONE, ns=GEN, occludes=False, extra={
+    'state_properties': {'blades': {'type': 'enum', 'values': ['0', '1', '2']}}, 'default_state': {'blades': '0'}})
+put(f'data/{GEN}/loot_table/blocks/turbine_rotor.json', {
+    'type': 'minecraft:block',
+    'pools': [{'condition': {'type': 'minecraft:survives_explosion'},
+               'entries': [{'type': 'minecraft:item', 'name': f'{GEN}:turbine_rotor'}], 'rolls': 1}] + [
+        {'condition': {'type': 'minecraft:block_state_property', 'block': f'{GEN}:turbine_rotor',
+                       'properties': {'blades': str(n)}},
+         'entries': [{'type': 'minecraft:item', 'name': f'{GEN}:turbine_blade',
+                      'functions': [{'function': 'minecraft:set_count', 'count': n}]}], 'rolls': 1}
+        for n in (1, 2)],
+    'random_sequence': f'{GEN}:blocks/turbine_rotor'}, GEN)
+for gid in ('electromagnetic_coil', 'rotational_complex', 'saturating_condenser',
             'fission_fuel_assembly', 'control_rod_assembly'):
     block(gid, 'minecraft:iron_block', 3.5, 16.0, sounds=STONE, ns=GEN, occludes=False)
 
@@ -828,6 +855,11 @@ for hid, slot in (('hazmat_mask', 'head'), ('hazmat_gown', 'chest'), ('hazmat_pa
 block('radioactive_waste_barrel', 'minecraft:iron_block', 3.5, 16.0, occludes=False, extra={
     'state_properties': {'facing': {'type': 'enum', 'values': ['north', 'south', 'east', 'west']}},
     'default_state': {'facing': 'north'}})
+# Nuclear fuel chain (M10): Yellow Cake Uranium (Enrichment Chamber from uranium ingots) is the Chemical Oxidizer's
+# input for uranium oxide; upstream's recipes `processing/uranium/yellow_cake_uranium` and `.../uranium_oxide` are
+# imported once the item exists. Uranium oxide + hydrofluoric acid make uranium hexafluoride (Chemical Infuser), the
+# Isotopic Centrifuge makes fissile fuel from it; those recipes were already here.
+item('yellow_cake_uranium', 'minecraft:sugar')
 # The radiation damage type (`MekanismDamageTypes.RADIATION`) and its vanilla tags, as upstream's datagen has them.
 put(f'data/{NS}/damage_type/radiation.json',
     {'exhaustion': 0.0, 'message_id': 'mekanism.radiation', 'scaling': 'when_caused_by_living_non_player'})

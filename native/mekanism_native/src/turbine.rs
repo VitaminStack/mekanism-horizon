@@ -1,8 +1,8 @@
 //! Industrial Turbine (M09): Turbine Casing, Turbine Valve, Turbine Vent,
 //! Turbine Rotor, Rotational Complex, Pressure Disperser, Electromagnetic Coil
 //! and Saturating Condenser. Host-free simulation logic only, so its tests run
-//! in `logic/energy`; nothing here is wired to Horizon yet (the host glue comes
-//! after the Horizon pin move, see `docs/sessions/w3-turbine-fission-logic.md`).
+//! in `logic/energy`; the Horizon glue is
+//! `turbines.rs` (`docs/sessions/w4-turbine-fission.md`).
 //!
 //! Ported from Mekanism 26.3 (paths below `src/generators/java/mekanism/generators/common/`
 //! unless they start with `src/`):
@@ -19,7 +19,7 @@
 
 use std::collections::{BTreeSet, HashSet, VecDeque};
 
-use crate::multiblock::{Cell, Pos, Rules, Structure, MAX_SIZE};
+use crate::multiblock::{Cell, Def, Pos, Rules, Structure, Type, MAX_SIZE};
 
 pub const CASING: &str = "mekanismgenerators:turbine_casing";
 pub const VALVE: &str = "mekanismgenerators:turbine_valve";
@@ -75,6 +75,18 @@ pub const WATER: &str = crate::chemicals::WATER;
 /// Classify a block for `multiblock::validate` (`TurbineValidator.getCasingType`
 /// and `validateInner`). Vents (`CasingType.OTHER`) and glass are face-only like
 /// valves, so they map to `Cell::Valve`; `layout` tells them apart by id.
+/// The members with a block entity, for `multiblocks.rs` (`find`, `is_member`). The shape is
+/// read by `classify` (glass is face-only here, which `Def::classify` cannot say).
+pub const DEF: Def = Def {
+    ty: Type::Turbine,
+    rules: RULES,
+    frames: &[CASING],
+    plain: &[],
+    valves: &[VALVE, VENT],
+    controllers: &[],
+    interior: &[ROTOR, COMPLEX, DISPERSER, COIL, CONDENSER],
+};
+
 pub fn classify(block: &str) -> Cell {
     match block {
         CASING => Cell::Frame,
@@ -465,6 +477,126 @@ pub fn tick(t: &mut Turbine, l: &Layout) -> Tick {
     out
 }
 
+/// `TileEntityTurbineRotor.addBlade(level, checkBelow)` on a column of contiguous rotors
+/// (`blades[0]` is the lowest): a blade goes to the rotor below while it has room, else to
+/// this one, else up the column. Whether one was added.
+pub fn add_blade(blades: &mut [u32], at: usize, check_below: bool) -> bool {
+    if at >= blades.len() {
+        return false;
+    }
+    if check_below && at > 0 && blades[at - 1] < BLADES_PER_ROTOR {
+        return add_blade(blades, at - 1, true);
+    }
+    if blades[at] < BLADES_PER_ROTOR {
+        blades[at] += 1;
+        return true;
+    }
+    at + 1 < blades.len() && add_blade(blades, at + 1, false)
+}
+
+/// `TileEntityTurbineRotor.removeBlade`: the rotor above gives first, then this one, then the one below.
+pub fn remove_blade(blades: &mut [u32], at: usize) -> bool {
+    if at >= blades.len() {
+        return false;
+    }
+    if at + 1 < blades.len() && blades[at + 1] > 0 {
+        return remove_blade(blades, at + 1);
+    }
+    if blades[at] > 0 {
+        blades[at] -= 1;
+        return true;
+    }
+    at > 0 && remove_blade(blades, at - 1)
+}
+
+/// What the turbine screens show (`GuiIndustrialTurbine`, `GuiTurbineStats`): three ints per long.
+pub const DATA_STEAM: usize = 0;
+pub const DATA_STEAM_CAPACITY: usize = 3;
+pub const DATA_ENERGY: usize = 6;
+pub const DATA_ENERGY_CAPACITY: usize = 9;
+pub const DATA_FLOW: usize = 12;
+pub const DATA_MAX_FLOW: usize = 15;
+pub const DATA_PRODUCTION: usize = 18;
+pub const DATA_MAX_PRODUCTION: usize = 21;
+pub const DATA_STEAM_INPUT: usize = 24;
+pub const DATA_BLADES: usize = 27;
+pub const DATA_COILS: usize = 28;
+pub const DATA_VENTS: usize = 29;
+pub const DATA_DUMP: usize = 30;
+pub const DATA_FORMED: usize = 31;
+pub const DATA_LEN: usize = 32;
+
+/// The dump mode button (`GuiGasMode` on the steam gauge upstream), in screen coordinates.
+pub const DUMP_BUTTON: [f32; 4] = [8.0, 67.0, 160.0, 14.0];
+pub const BUTTON_DUMP: i32 = 230;
+
+impl DumpMode {
+    pub fn index(self) -> i32 {
+        match self {
+            DumpMode::Idle => 0,
+            DumpMode::DumpingExcess => 1,
+            DumpMode::Dumping => 2,
+        }
+    }
+
+    pub fn from_index(i: i32) -> DumpMode {
+        match i {
+            1 => DumpMode::DumpingExcess,
+            2 => DumpMode::Dumping,
+            _ => DumpMode::Idle,
+        }
+    }
+
+    /// `GasMode` names, as upstream's tooltips (`TURBINE_DUMPING_*`).
+    pub fn name(self) -> &'static str {
+        match self {
+            DumpMode::Idle => "Idle",
+            DumpMode::DumpingExcess => "Dumping Excess Steam",
+            DumpMode::Dumping => "Dumping Steam",
+        }
+    }
+}
+
+pub fn menu_data(t: &Turbine, l: &Layout, flow: i32, formed: bool) -> [i32; DATA_LEN] {
+    use crate::dynamic_tank::encode_long as e;
+    let mut d = [0; DATA_LEN];
+    let longs = [
+        (DATA_STEAM, t.steam),
+        (DATA_STEAM_CAPACITY, l.steam_capacity()),
+        (DATA_ENERGY, t.energy),
+        (DATA_ENERGY_CAPACITY, l.energy_capacity()),
+        (DATA_FLOW, flow as i64),
+        (DATA_MAX_FLOW, l.max_flow() as i64),
+        (DATA_PRODUCTION, l.production(flow) as i64),
+        (DATA_MAX_PRODUCTION, l.max_production() as i64),
+        (DATA_STEAM_INPUT, t.last_steam_input),
+    ];
+    for (at, v) in longs {
+        d[at..at + 3].copy_from_slice(&e(v));
+    }
+    d[DATA_BLADES] = l.blades.min(0xFFFF) as i32;
+    d[DATA_COILS] = l.coils.min(0xFFFF) as i32;
+    d[DATA_VENTS] = l.vents.len().min(0xFFFF) as i32;
+    d[DATA_DUMP] = t.dump.index();
+    d[DATA_FORMED] = formed as i32;
+    d
+}
+
+/// The screen's text lines (upstream's stats and gauges as text).
+pub fn lines(data: &[i32]) -> Vec<String> {
+    let l = |at| crate::dynamic_tank::read_long(data, at);
+    let amount = crate::dynamic_tank::amount_text;
+    let fe = |v: i64| format!("{} FE", crate::cube::si(v));
+    let int = |at: usize| data.get(at).copied().unwrap_or(0).max(0);
+    vec![
+        format!("Steam: {} / {}", amount(l(DATA_STEAM)), amount(l(DATA_STEAM_CAPACITY))),
+        format!("Energy: {} / {}", fe(l(DATA_ENERGY)), fe(l(DATA_ENERGY_CAPACITY))),
+        format!("Flow: {} / {} mB/t  In: {}", l(DATA_FLOW), l(DATA_MAX_FLOW), l(DATA_STEAM_INPUT)),
+        format!("Producing: {}/t  Max: {}/t", fe(l(DATA_PRODUCTION)), fe(l(DATA_MAX_PRODUCTION))),
+        format!("Blades: {}  Coils: {}  Vents: {}", int(DATA_BLADES), int(DATA_COILS), int(DATA_VENTS)),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -728,5 +860,48 @@ mod tests {
         let small = Layout { lower_volume: 1, ..big() };
         t.clamp_to(&small);
         assert_eq!(t.steam, 64_000);
+    }
+    #[test]
+    fn blades_fill_from_below_and_leave_from_above() {
+        let mut col = [0, 0, 0];
+        assert!(add_blade(&mut col, 2, true), "clicking the top rotor fills the lowest first");
+        assert_eq!(col, [1, 0, 0]);
+        for _ in 0..4 {
+            assert!(add_blade(&mut col, 1, true));
+        }
+        assert_eq!(col, [2, 2, 1]);
+        assert!(add_blade(&mut col, 0, true));
+        assert!(!add_blade(&mut col, 0, true), "all full");
+        assert_eq!(col, [2, 2, 2]);
+        assert!(remove_blade(&mut col, 0), "the top rotor gives first");
+        assert_eq!(col, [2, 2, 1]);
+        let mut col = [2, 0];
+        assert!(remove_blade(&mut col, 1), "an empty rotor passes the call down");
+        assert_eq!(col, [1, 0]);
+        let mut col = [0];
+        assert!(!remove_blade(&mut col, 0));
+    }
+
+    #[test]
+    fn def_agrees_with_classify() {
+        for b in [CASING, VALVE, VENT] {
+            assert!(DEF.is_member(b) && is_member(b));
+        }
+        for b in [ROTOR, COMPLEX, COIL, CONDENSER, DISPERSER, GLASS[0], GLASS[1]] {
+            assert!(!DEF.is_member(b) && !is_member(b));
+        }
+    }
+
+    #[test]
+    fn menu_round_trip() {
+        let l = Layout { length: 5, width: 5, volume: 125, lower_volume: 25, blades: 2, coils: 1, condensers: 0, vents: vec![[0, 4, 2]], ..Layout::default() };
+        let t = Turbine { steam: 1_000, energy: 77, dump: DumpMode::Dumping, last_steam_input: 5, ..Turbine::default() };
+        let d = menu_data(&t, &l, 12, true);
+        assert_eq!(crate::dynamic_tank::read_long(&d, DATA_STEAM_CAPACITY), 25 * STEAM_PER_VOLUME);
+        assert_eq!(crate::dynamic_tank::read_long(&d, DATA_ENERGY_CAPACITY), 125 * ENERGY_PER_VOLUME);
+        assert_eq!(crate::dynamic_tank::read_long(&d, DATA_FLOW), 12);
+        assert_eq!(d[DATA_DUMP], 2);
+        assert_eq!(DumpMode::from_index(d[DATA_DUMP]), DumpMode::Dumping);
+        assert_eq!(lines(&d).len(), 5);
     }
 }

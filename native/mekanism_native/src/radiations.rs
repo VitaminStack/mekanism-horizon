@@ -319,6 +319,31 @@ pub fn removed(pos: [i32; 3], id: &str, nbt: &Compound, shared: bool) {
 }
 
 /// The barrel's one tank, on its top and bottom only (`RelativeSide.TOP`, `BOTTOM`).
+/// Radiation released at `pos` (`IRadiationManager.radiate(GlobalPos, magnitude)`): a fission reactor's
+/// meltdown or its overflowing waste (`fissions.rs`).
+pub fn radiate(host: &mut dyn ServerHost, pos: [i32; 3], magnitude: f64) {
+    let dimension = host.dimension().to_owned();
+    with(host, |s| s.world.radiate(&dimension, pos, magnitude));
+}
+
+/// `RadiationManager.radiate(LivingEntity, magnitude)` for every player in survival or adventure
+/// inside the box `min..max` of this dimension: the dose grows by `magnitude`, less what the worn
+/// Hazmat pieces block (a fission reactor's hot zone, `fissions.rs`).
+pub fn irradiate_players_in(host: &mut dyn ServerHost, min: [f64; 3], max: [f64; 3], magnitude: f64) {
+    let dimension = host.dimension().to_owned();
+    for p in host.server_players() {
+        let inside = (0..3).all(|a| p.position[a] >= min[a] && p.position[a] <= max[a]);
+        if p.dimension != dimension || !inside || !(p.game_mode == 0 || p.game_mode == 2) {
+            continue;
+        }
+        let taken = magnitude * (1.0 - worn_shielding(&*host, p.uuid).min(1.0));
+        with(host, |s| {
+            let dose = s.world.dose(p.uuid);
+            s.world.set_dose(p.uuid, dose + taken);
+        });
+    }
+}
+
 pub fn fluids(b: Block) -> Option<ModFluidTanks> {
     (b == Block::WasteBarrel).then(|| {
         compat::fluid_tanks(

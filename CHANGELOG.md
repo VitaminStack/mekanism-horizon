@@ -20,6 +20,13 @@ Built, compiles at `8a268c6`, not tested in game; details, gaps and in-game chec
 - Radioactive contents of a removed block become a radiation source for every removal (explosions, `/setblock`), through `pre_remove_side_effects`; before, only a player's break did it.
 - The held-item edit queues (`items.rs`, `teleporters.rs`) stay: a direct write through `ItemPlace::PlayerHand` is not safe yet (off-hand uses, unchecked call paths); the `TODO(pin-move)` notes say why.
 
+### Wave 4: Industrial Turbine and Fission Reactor wired to Horizon (M09, M10, M12)
+Built, compiles at `8a268c6`, not tested in game; structures, deviations and in-game checklist in `docs/sessions/w4-turbine-fission.md`.
+- Industrial Turbine (`turbines.rs`): forms through the multiblock framework; Turbine Valve takes steam and gives energy, Turbine Vent pushes condensed water; Turbine Blades go into rotors by right click (block state `blades`, dropped with the rotor); screen with flow, energy, production and the dump mode button; state kept in NBT and across re-forming.
+- Fission Reactor (`fissions.rs`): forms with fuel assembly columns and control rods; ports by mode (input, output waste, output coolant); logic adapter (activation by redstone, redstone out for temperature/waste/damage/depleted); screen with Activate, SCRAM and burn rate steps; meltdown with explosions and radiation, hot-zone dose, radiation from overflowing waste.
+- Fuel chain: new item Yellow Cake Uranium with upstream's recipes (Enrichment Chamber from uranium ingots, Chemical Oxidizer to uranium oxide); ore to fissile fuel is now complete.
+- `radiations.rs`: `radiate` and `irradiate_players_in` for multiblocks.
+
 ### Horizon pin 8a268c6 (M00)
 Ported, compiles at `8a268c6`, not tested in game (needs the new Nightly in the launcher); details, API mapping, risks and in-game checklist in `docs/sessions/w3-pin-move.md`.
 - Horizon pin moved from `fdc87ae` to `8a268c6`; the native code uses the new mod API (`horizon-mod-api`: parts, typed hosts, capabilities). Behaviour unchanged by intent; game ids, NBT keys and the save format are unchanged.
