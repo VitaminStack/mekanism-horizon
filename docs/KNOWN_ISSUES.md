@@ -10,7 +10,7 @@ As of 30.11.2026 (after the wave 1 acceptance of 18.11.2026), version 0.2.0 (con
 - **One native package.** Since 0.3.0 `mekanism` (with the generators) is one native package in `horizon-native-mods/`; the old content packages `mekanism.hmod` and `mekanismgenerators.hmod` must leave `horizon-mods/` (`Build-Content.ps1` removes them).
 - **No configuration.** Values (tiers, energy use, material values, TNT radius) are fixed Mekanism defaults. Horizon content has no config.
 - **Multiplayer, mod interop (AE2 and others), performance** with many machines, and shader compatibility are not systematically tested.
-- **Transport without networks.** Universal Cables, pipes, tubes, conductors and Logistical Transporters exist, but each block has its own buffer and evens out with its neighbors per tick; there is no shared network (details below). The Logistical Sorter exists since Wave 5 (gaps in the Logistics section).
+- **Transport without networks.** Universal Cables, pipes, tubes, conductors and Logistical Transporters exist, but each block has its own buffer and evens out with its neighbors per tick; there is no shared network (details below). The Logistical Sorter exists since Wave 5 (gaps under "Bins, Personal Chest, Personal Barrel and Wave 5 logistics").
 - **Mekanism energy only.** Cables and machines reach only Mekanism blocks: Horizon gives mods no energy access to foreign blocks.
 - **Mod fluids (built, not tested in game).** The 22 Mekanism and Generators fluids are world fluids with block and bucket since Wave 4 (`docs/sessions/w4-mod-fluids.md`). Missing: light level, density, temperature and viscosity (Horizon's world fluid has no such fields), a drinkable Nutritional Paste Bucket, fluid item slots (machines take buckets by right click instead; the Dynamic Tank only on its valves). Tank contents of mod fluids are drawn as water in the fluid's colour.
 - **Native tests do not run with `cargo test`.** The crate `native/mekanism_native` depends on Horizon's mod API SDK and is built only by the launcher (a local type check needs the SDK source, see the session doc). CI only checks content validation and `logic/energy`.
@@ -56,7 +56,7 @@ These apply to all of the following: Metallurgic Infuser, Enrichment Chamber, Cr
 - **Gas-Burning Generator:** tank reachable from all sides, no item slots, see [GENERATORS.md](GENERATORS.md).
 - Full tanks, throughput limits and world-restart tests are not complete.
 
-## Bins, Personal Chest and Personal Barrel
+## Bins, Personal Chest, Personal Barrel and Wave 5 logistics
 
 - **Bins hold only plain items.** The Bin rejects items with components (enchantments, names, damage). Mekanism stores the whole stack.
 - **Creative Bin:** capacity `i32::MAX` instead of `Long.MAX_VALUE` (Horizon's item counters are 32 bit).
@@ -66,7 +66,7 @@ These apply to all of the following: Metallurgic Infuser, Enrichment Chamber, Cr
 - **No custom look in the menu:** it uses `minecraft:generic_9x6`, without a Mekanism texture.
 - **Chargepad** (Wave 5, not tested in game): charges through Horizon's item energy capability at the player's slots (the old blocker is gone). It takes energy on every side (upstream: back and bottom only; Horizon's energy faces are per block type), charges no Robits and no Curios slots, and has no active light or particles.
 - **Logistical Sorter** (Wave 5, not tested in game, [sessions/w5-logistics.md](sessions/w5-logistics.md)): filter text comes from the item on the cursor (no text entry in Horizon's mod screens), so there are no wildcards; item filters compare ids only (fuzzy and exact match alike); min/max change by one per click; colours are stored but do nothing (transporters carry no colour); 26.3 has no material filter; items a transporter cannot deliver do not return to the sorter; no sound; a transporter shows no arm toward the sorter; settings are not kept on the item when the sorter is broken; at most 16 filters.
-- **Configuration Card** (Wave 5, not tested in game): copies side config, eject, redstone mode and the filters/settings of the Sorter, Oredictionificator and Digital Miner. Not copied: frequencies, QIO filters, upgrades. A paste onto a running Digital Miner does not restart its scan.
+- **Configuration Card** (Wave 5, not tested in game): copies side config, eject, redstone mode and the filters/settings of the Sorter, Oredictionificator and Digital Miner. Not copied: frequencies, QIO filters, upgrades. A paste onto a running Digital Miner does not restart its scan. Machine-to-factory pastes are allowed, but factories read no side config or redstone mode yet.
 - **Network Reader** (Wave 5, not tested in game): a network is the connected run of transmitters of one kind (arms of the block states), summed per block, since the port has no shared networks yet; no throughput and no needed amount, at most 4,096 blocks.
 - For the in-game test, see [TESTLOG.md](TESTLOG.md), section M08.
 

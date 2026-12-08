@@ -35,7 +35,7 @@ too (it needed the Network Reader).
   `active` state goes off at 6 ticks left. When the redstone mode (`mekanism_redstone`: ignored, high, low,
   pulse) refuses, the delay waits at 0 as upstream.
 - **Home and front.** Home is the block behind (`pos - facing`), read through the item capability on the
-  side facing the sorter. Front is `pos + facing`. A newly placed sorter with no inventory behind turns away
+  side facing the sorter; a transporter there is no home (upstream's transporters offer no item handler). Front is `pos + facing`. A newly placed sorter with no inventory behind turns away
   from the first neighbour with an item capability (`onPlace`). Placement uses the look pitch (it can face
   up or down).
 - **Send.** Each enabled filter in order builds a request (`TransitRequest.definedItem`: slots from the
@@ -106,7 +106,8 @@ gets up to 1,024 FE into the first item that takes energy (main inventory, armou
   the sorter; no sound; no transporter arm toward the sorter; settings are not kept on the item when
   broken; the delay is not saved.
 - Card: no frequencies, QIO filters or upgrades; a paste onto a running Digital Miner does not restart
-  its scan.
+  its scan. A machine-to-factory paste is allowed as upstream, but the port's factories read neither side
+  config nor redstone mode yet, so those keys do nothing there.
 - Reader: no throughput or needed amount; numbers are summed per block buffer, not a shared network.
 - Chargepad: energy on all sides (upstream back and bottom), no Robits, no Curios, no active light or
   particles.
@@ -122,9 +123,10 @@ gets up to 1,024 FE into the first item that takes energy (main inventory, armou
 5. Round robin with two destination chests: alternating stacks.
 6. Redstone mode High: no sends without a signal.
 7. Sorter in front of a plain chest (no transporter): items are inserted.
-8. Break and reload the world: filters, settings and items in transit stay.
-9. Card: sneak-click a configured crusher, click a crusher and an elite crushing factory (same config),
-   click an enrichment chamber (red "Unequal"), sneak-use in air (cleared, plain model).
+8. Save and reload the world: filters, settings and items in transit stay.
+9. Card: sneak-click a configured crusher, click another crusher (same side config and redstone mode),
+   click an elite crushing factory (accepted, "Injected"), click an enrichment chamber (red "Unequal"),
+   sneak-use in air (cleared, plain model).
 10. Card on sorters: filters copied.
 11. Reader on a cable line with an Energy Cube at the end; on a pipe with water; on the cube (connected
     sides).

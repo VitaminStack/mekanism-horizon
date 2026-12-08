@@ -186,6 +186,11 @@ fn operate(host: &mut dyn ServerHost, pos: [i32; 3], nbt: &mut Compound, filters
     let back = offset(pos, cube::opposite(f));
     let front_pos = offset(pos, f);
     let back_face = direction(f);
+    // A transporter answers the item capability (its intake slot) but is no home inventory:
+    // upstream's transporters offer none.
+    if transporter::tier_of(&host.block(back)).is_some() {
+        return false;
+    }
     let Some((slots, resources)) = home_slots(host, back, back_face) else { return false };
     let front = if transporter::tier_of(&host.block(front_pos)).is_some() {
         if !transporters::has_room(host, front_pos) {
@@ -345,7 +350,8 @@ pub(super) fn click(at: [f32; 2], right: bool) -> Option<i32> {
 pub(super) fn place(host: &mut dyn ServerHost, pos: [i32; 3]) {
     let f = facing(host, pos);
     let has_items = |host: &mut dyn ServerHost, at: [i32; 3], face: usize| {
-        host.level(host.dimension()).and_then(|l| l.capability(host, &mod_api::ITEMS, at, Some(direction(face)))).is_some()
+        transporter::tier_of(&host.block(at)).is_none()
+            && host.level(host.dimension()).and_then(|l| l.capability(host, &mod_api::ITEMS, at, Some(direction(face)))).is_some()
     };
     if has_items(host, offset(pos, cube::opposite(f)), f) {
         return;
