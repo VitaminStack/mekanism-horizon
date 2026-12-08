@@ -136,7 +136,9 @@ pub fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, b: Bloc
 pub fn accepts(event: &ContainerAcceptsEvent<'_>, b: Block) -> Flow {
     match b {
         Block::Oredictionificator => oredicts::accepts(event),
-        Block::DigitalMiner | Block::SeismicVibrator | Block::SecurityDesk | Block::Chargepad | Block::Sorter => Flow::Continue,
+        Block::DigitalMiner | Block::SeismicVibrator | Block::SecurityDesk | Block::Chargepad => Flow::Continue,
+        // The hidden slot takes nothing (a shift-click would hide a stack in it).
+        Block::Sorter => Flow::Cancel,
         Block::Qio(p) => qios::accepts(event, p),
         Block::Assemblicator => if assemblicators::accepts(event) { Flow::Continue } else { Flow::Cancel },
     }

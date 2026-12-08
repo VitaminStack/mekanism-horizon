@@ -141,14 +141,16 @@ fn eject(host: &mut dyn ServerHost, sorter_pos: [i32; 3], back: [i32; 3], back_f
                 return 0;
             }
             let Some(stack) = res.to_stack(n) else { return 0 };
-            host.transaction(|h, tx| {
-                if take(h, tx, &home, res, offer, n) && transporters::send(h, at, entered, &stack, Some(sorter_pos), target) {
-                    Ok(n)
-                } else {
-                    Err(())
-                }
-            })
-            .unwrap_or(0)
+            // The take is committed first: the transporter is a block entity write, outside any
+            // transaction. Its room was checked; if it still refuses, the stack goes back home.
+            if host.transaction(|h, tx| if take(h, tx, &home, res, offer, n) { Ok(()) } else { Err(()) }).is_err() {
+                return 0;
+            }
+            if transporters::send(host, at, entered, &stack, Some(sorter_pos), target) {
+                return n;
+            }
+            let _ = host.transaction(|h, tx| Ok::<u32, ()>(home.insert_any(h, tx, res, n)));
+            0
         }
         Front::Inventory { at, face } => {
             let Some(cap) = level.capability(host, &mod_api::ITEMS, at, Some(face)) else { return 0 };
@@ -216,6 +218,14 @@ fn operate(host: &mut dyn ServerHost, pos: [i32; 3], nbt: &mut Compound, filters
         for offer in &offers {
             let Some((slot, _)) = offer.take.first() else { continue };
             let Some(res) = resources[*slot].clone() else { continue };
+            // Slots of the same item with other components (damage, enchantments) are a different
+            // resource: only the slots that hold this one are taken.
+            let same = |i: usize| resources[i].as_ref().and_then(|r| r.to_stack(1)).is_some_and(|s| res.matches(&s));
+            let take: Vec<(usize, u32)> = offer.take.iter().copied().filter(|(i, _)| same(*i)).collect();
+            let offer = &sorter::Offer { item: offer.item.clone(), total: take.iter().map(|t| t.1).sum(), take };
+            if offer.total < min.max(1) {
+                continue;
+            }
             let target = match (&front, s.round_robin) {
                 (Front::Transporter { at, entered }, true) => {
                     let list = transporters::destinations(host, *at, *entered, Some(pos));
@@ -256,8 +266,9 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) 
         active = false;
         host.set_block_property_at(pos, "active", "false");
     }
-    if left == 0 {
-        if redstone.active(powered, was_powered) && operate(host, pos, &mut event.entity.nbt, &filters, s) {
+    // `canFunction() && delayTicks == 0`: a sorter the redstone mode stops waits at 0.
+    if left == 0 && redstone.active(powered, was_powered) {
+        if operate(host, pos, &mut event.entity.nbt, &filters, s) {
             active = true;
             host.set_block_property_at(pos, "active", "true");
         }

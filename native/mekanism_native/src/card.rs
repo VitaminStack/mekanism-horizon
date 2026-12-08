@@ -15,7 +15,7 @@ pub const ITEM: &str = "mekanism:configuration_card";
 
 /// The block entity NBT keys a card carries, when the block has them. Anything else a card's data
 /// holds is ignored on paste.
-pub const KEYS: [&str; 15] = [
+pub const KEYS: [&str; 14] = [
     // Side configuration and eject (`sideconfig.rs`), redstone control (`process.rs`).
     "mekanism_config_items",
     "mekanism_config_fluids",
@@ -35,8 +35,6 @@ pub const KEYS: [&str; 15] = [
     "mekanism_dm_max_y",
     "mekanism_dm_flags",
     "mekanism_dm_tag",
-    // Round robin position of the sorter: kept with the filters it belongs to.
-    "mekanism_sorter_rr",
 ];
 
 /// Item custom data: the source block's id and the copied keys.
