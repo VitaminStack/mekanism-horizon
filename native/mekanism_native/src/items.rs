@@ -288,6 +288,11 @@ impl State {
                 }
                 Flow::Cancel
             }
+            // `ItemCraftingFormula.use`: sneaking clears the formula.
+            super::assemblicator::FORMULA_ITEM if host.sneaking() => {
+                self.edit_held(host, super::assemblicators::clear_formula);
+                Flow::Cancel
+            }
             gear::GAUGE_DROPPER if host.sneaking() => {
                 self.edit_held(host, |s| set_fluid(s, None, 0));
                 host.action_bar(player.uuid, Text::literal("Gauge Dropper emptied"));
@@ -516,6 +521,7 @@ impl State {
                     grey,
                 ),
             ],
+            super::assemblicator::FORMULA_ITEM => super::assemblicators::tooltip(stack),
             gear::CANTEEN => {
                 let (fluid, n) = fluid_of(stack);
                 vec![(Text::literal(fluid_line(fluid.as_deref(), n, gear::CANTEEN_CAPACITY)), grey)]

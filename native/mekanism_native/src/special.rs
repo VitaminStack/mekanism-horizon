@@ -9,7 +9,7 @@ use crate::compat::{
     BlockEntityTickEvent, ContainerAcceptsEvent, HostExt, MenuButtonEvent, NativeScreen, ScreenDrawEvent, ServerExt,
 };
 
-use crate::{generator, generators, miner, miners, oredicts, qios, securities, security, seismic, seismics};
+use crate::{assemblicator, assemblicators, generator, generators, miner, miners, oredicts, qios, securities, security, seismic, seismics};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Block {
@@ -19,6 +19,8 @@ pub enum Block {
     Qio(qios::Part),
     SeismicVibrator,
     SecurityDesk,
+    /// The Formulaic Assemblicator (`assemblicators.rs`).
+    Assemblicator,
 }
 
 pub const OREDICTIONIFICATOR: &str = "mekanism:oredictionificator";
@@ -29,6 +31,7 @@ pub fn find(block: &str) -> Option<Block> {
         miner::BLOCK => Some(Block::DigitalMiner),
         seismic::BLOCK => Some(Block::SeismicVibrator),
         security::DESK => Some(Block::SecurityDesk),
+        assemblicator::BLOCK => Some(Block::Assemblicator),
         _ => qios::find(block).map(Block::Qio),
     }
 }
@@ -40,16 +43,18 @@ pub fn container(b: Block) -> ModContainer {
         Block::Qio(p) => qios::container(p),
         Block::SeismicVibrator => seismics::container(),
         Block::SecurityDesk => securities::container(),
+        Block::Assemblicator => assemblicators::container(),
     }
 }
 
-/// The miner and the vibrator hold energy (the Oredictionificator, QIO and the desk use none).
+/// The miner, the vibrator and the Assemblicator hold energy (the Oredictionificator, QIO and the desk use none).
 pub fn energy_buffer(b: Block) -> Option<ModEnergyBuffer> {
     match b {
         Block::Oredictionificator | Block::SecurityDesk => None,
         Block::DigitalMiner => Some(miners::energy_buffer()),
         Block::Qio(_) => None,
         Block::SeismicVibrator => Some(seismics::energy_buffer()),
+        Block::Assemblicator => Some(assemblicators::energy_buffer()),
     }
 }
 
@@ -60,6 +65,7 @@ pub fn screen(b: Block) -> NativeScreen {
         Block::Qio(p) => qios::screen(p),
         Block::SeismicVibrator => seismics::screen(),
         Block::SecurityDesk => securities::screen(),
+        Block::Assemblicator => assemblicators::screen(),
     }
 }
 
@@ -70,6 +76,7 @@ pub fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent, b: Block) {
         Block::Qio(p) => qios::draw(host, event, p),
         Block::SeismicVibrator => seismics::draw(host, event),
         Block::SecurityDesk => securities::draw(host, event),
+        Block::Assemblicator => assemblicators::draw(host, event),
     }
 }
 
@@ -80,6 +87,7 @@ pub fn click(b: Block, at: [f32; 2], right: bool) -> Option<i32> {
         Block::Qio(p) => qios::click(p, at),
         Block::SeismicVibrator => None,
         Block::SecurityDesk => securities::click(at),
+        Block::Assemblicator => assemblicators::click(at),
     }
 }
 
@@ -90,6 +98,7 @@ pub fn button(host: &mut dyn ServerHost, event: &mut MenuButtonEvent, b: Block) 
         Block::Qio(p) => qios::button(host, event, p),
         Block::SeismicVibrator => {}
         Block::SecurityDesk => securities::button(host, event),
+        Block::Assemblicator => assemblicators::button(host, event),
     }
 }
 
@@ -100,6 +109,7 @@ pub fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, b: Bloc
         Block::Qio(p) => qios::tick(host, event, p),
         Block::SeismicVibrator => seismics::tick(host, event),
         Block::SecurityDesk => securities::tick(host, event),
+        Block::Assemblicator => assemblicators::tick(host, event),
     }
 }
 
@@ -108,6 +118,7 @@ pub fn accepts(event: &ContainerAcceptsEvent<'_>, b: Block) -> Flow {
         Block::Oredictionificator => oredicts::accepts(event),
         Block::DigitalMiner | Block::SeismicVibrator | Block::SecurityDesk => Flow::Continue,
         Block::Qio(p) => qios::accepts(event, p),
+        Block::Assemblicator => if assemblicators::accepts(event) { Flow::Continue } else { Flow::Cancel },
     }
 }
 

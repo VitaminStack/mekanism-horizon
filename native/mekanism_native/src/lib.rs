@@ -42,6 +42,8 @@
 //! a trait mod has no energy helper for other mods' blocks, so pushes reach
 //! only Mekanism blocks (docs/upstream/horizon-energy-host.md).
 
+mod assemblicator;
+mod assemblicators;
 mod bin;
 mod boiler;
 mod boilers;
@@ -870,6 +872,7 @@ impl BlockEntityPart for MekBlock {
             Kind::Tank(t) => event.lines.extend(tank::tooltip(t, event.data, event.at)),
             Kind::Pump { .. } => event.lines.extend(pump::tooltip(event.data, event.at)),
             Kind::Multiblock(_) => event.lines.extend(multiblocks::tooltip(event.block, event.data, event.at)),
+            Kind::Special(special::Block::Assemblicator) => event.lines.extend(assemblicator::tooltip(event.data, event.at)),
             _ => {}
         }
     }
@@ -1345,6 +1348,7 @@ impl Hooks for MekanismMod {
                 r.menu_part(m.menu, MachineMenu(m));
             }
         }
+        r.menu_part(assemblicator::MENU, assemblicators::Menu);
         worn::register(r);
     }
 
