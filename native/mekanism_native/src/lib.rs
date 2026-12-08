@@ -130,6 +130,7 @@ mod mektools;
 mod walkie;
 mod mob_gear;
 mod module;
+mod modules;
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{LazyLock, Mutex};
@@ -384,6 +385,8 @@ struct MekanismNative {
     gear: items::State,
     /// Worn and held powered gear: jetpack, runners, scuba, bow, flamethrower (`worn.rs`).
     worn: worn::State,
+    /// The Meka-Tool and MekaSuit (`modules.rs`).
+    modules: modules::State,
 }
 
 impl MekanismNative {
@@ -1045,6 +1048,11 @@ struct MekItem;
 #[mod_api::horizon_part]
 impl ItemPart for MekItem {
     fn tooltip(&self, host: &dyn ClientHost, event: &mut TooltipEvent<'_>) {
+        let modules = modules::tooltip(event.stack);
+        if !modules.is_empty() {
+            event.lines.extend(modules);
+            return;
+        }
         NATIVE.tooltip(host, event);
     }
 
@@ -1057,11 +1065,13 @@ impl ItemPart for MekItem {
     fn inventory_tick(&self, host: &mut dyn ServerHost, event: &mut InventoryTickEvent<'_>) {
         NATIVE.gear.inventory_tick(host, event);
         NATIVE.worn.inventory_tick(host, event);
+        NATIVE.modules.inventory_tick(host, event);
         teleporters::inventory_tick(host, event);
     }
 
     fn item_bar(&self, _host: &dyn ClientHost, event: &mut ItemBarEvent<'_>) {
         NATIVE.gear.bar(event);
+        modules::bar(event);
         teleporters::bar(event);
     }
 
@@ -1198,6 +1208,7 @@ impl MekanismNative {
         if matches!(self.gear.destroy_block(host, event), Flow::Cancel) {
             return Flow::Cancel;
         }
+        self.modules.destroy_block(host, event);
         let pos = event.pos;
         // Only those its security lets in may break an owned block (`BlockMekanism.getDestroyProgress`).
         if !securities::allowed(host, pos) {
@@ -1387,6 +1398,10 @@ impl MekanismNative {
     }
 
     fn use_item(&self, host: &mut dyn ServerHost, event: &mut UseItemEvent<'_>) -> Flow {
+        // The Meka-Tool's mode change and Teleportation Unit (W6, `modules.rs`).
+        if matches!(self.modules.use_item(host, event.stack), Flow::Cancel) {
+            return Flow::Cancel;
+        }
         // Dosimeter and Geiger Counter (M10, `radiations.rs`).
         if matches!(radiations::use_item(host, event.stack), Flow::Cancel) {
             return Flow::Cancel;
@@ -1452,7 +1467,13 @@ impl Hooks for MekanismMod {
         for &item in content_ids::ITEMS {
             let key = r.item_key(item);
             r.item_part(key, MekItem);
-            if let Some((capacity, rate)) = item_energy(item) {
+            if let Some(rule) = modules::energy_rule(item) {
+                // Meka gear: capacity and rate follow the installed Energy Units (W6).
+                r.item_capability(&mod_api::ITEM_ENERGY, item, move |_host, place| {
+                    compat::CustomDataEnergy::with_rule(place.clone(), rule)
+                        .map(|h| Box::new(h) as Box<dyn mod_api::EnergyHandler>)
+                });
+            } else if let Some((capacity, rate)) = item_energy(item) {
                 r.item_capability(&mod_api::ITEM_ENERGY, item, move |_host, place| {
                     compat::CustomDataEnergy::new(place.clone(), capacity, rate, rate)
                         .map(|h| Box::new(h) as Box<dyn mod_api::EnergyHandler>)
@@ -1640,7 +1661,22 @@ impl Hooks for MekanismMod {
 
     fn living_incoming_damage(&self, level: &mut dyn LevelRandomHost, event: &mut LivingIncomingDamageEvent<'_>) -> Flow {
         NATIVE.gear.damage(level, event);
+        NATIVE.modules.damage(event);
         Flow::Continue
+    }
+
+    // Meka-Tool and MekaSuit (W6, `modules.rs`).
+    fn player_break_speed(&self, host: HostSide, event: &mut mod_api::PlayerBreakSpeedEvent) -> Flow {
+        NATIVE.modules.break_speed(host, event);
+        Flow::Continue
+    }
+
+    fn item_attribute_modifier(&self, event: &mut mod_api::ItemAttributeModifierEvent<'_>) {
+        modules::attributes(event);
+    }
+
+    fn get_enchantment_level(&self, event: &mut mod_api::GetEnchantmentLevelEvent<'_>) {
+        modules::enchantments(event);
     }
 
     fn living_entity_use_item_start(&self, host: HostSide, event: &mut LivingEntityUseItemStartEvent<'_>) -> Flow {

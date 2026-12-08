@@ -18,7 +18,6 @@
 //! no mod data components), see docs/sessions/w6-modules-meka.md.
 
 pub const MODULE: &str = "mekanism:module";
-pub const MODULE_BASE: &str = "mekanism:module_base";
 pub const STATION: &str = "mekanism:modification_station";
 pub const MEKA_TOOL: &str = "mekanism:meka_tool";
 pub const HELMET: &str = "mekanism:mekasuit_helmet";
@@ -46,10 +45,6 @@ impl Container {
             BOOTS => Container::Boots,
             _ => return None,
         })
-    }
-
-    pub fn is_armor(self) -> bool {
-        self != Container::Tool
     }
 
     /// `ItemMekaSuitArmor.getAbsorption`: the share of a hit each piece may take.
@@ -280,6 +275,19 @@ pub fn find(id: &str) -> Option<&'static Def> {
     MODULES.iter().find(|d| d.id == id)
 }
 
+/// The rarity a module item has (the `minecraft:rarity` of upstream's module recipes, datagen
+/// `MekanismRecipeProvider`/`ModuleRecipeProvider`): the importer writes the same into the recipes,
+/// so a module taken out at the Modification Station stacks with a crafted one.
+pub fn rarity(id: &str) -> &'static str {
+    match path(id) {
+        "elytra_unit" | "gravitational_modulating_unit" | "teleportation_unit" => "epic",
+        "attack_amplification_unit" | "color_modulation_unit" | "dosimeter_unit" | "electrolytic_breathing_unit"
+        | "energy_unit" | "excavation_escalation_unit" | "farming_unit" | "geiger_unit" | "laser_dissipation_unit"
+        | "radiation_shielding_unit" | "shearing_unit" => "uncommon",
+        _ => "rare",
+    }
+}
+
 /// The path of a module id, for its model case and lang key (`energy_unit`).
 pub fn path(id: &str) -> &str {
     id.split_once(':').map_or(id, |(_, p)| p)
@@ -317,6 +325,19 @@ impl Installed {
         }
     }
 
+    /// An installed module read back from a stack: missing config values take their defaults,
+    /// enums are kept within their bound and `noDisable` modules stay on.
+    pub fn restore(def: &'static Def, count: u8, enabled: bool, mode_change: bool, values: &[u32]) -> Installed {
+        let mut m = Installed::new(def, count.clamp(1, def.max));
+        m.enabled = enabled || def.no_disable;
+        m.mode_change = mode_change && def.mode_change;
+        for (slot, v) in m.values.iter_mut().zip(values) {
+            *slot = *v;
+        }
+        m.clamp();
+        m
+    }
+
     /// Whether config `i` exists at the installed count.
     pub fn has(&self, i: usize) -> bool {
         self.def.configs.get(i).is_some_and(|c| self.count >= c.from)
@@ -347,10 +368,6 @@ impl Installed {
 
     pub fn get(&self, name: &str) -> u32 {
         self.def.config(name).map_or(0, |i| self.value(i))
-    }
-
-    pub fn flag(&self, name: &str) -> bool {
-        self.get(name) != 0
     }
 
     /// Keep every enum within its bound after the count changed (`ModuleEnumConfig` clamps).
@@ -608,11 +625,6 @@ pub fn vein_range_of(index: u32) -> i32 {
     [0, 2, 4, 6, 8][index.min(4) as usize]
 }
 
-/// `BlastRadius` by index.
-pub fn blast_radius_of(index: u32) -> i32 {
-    index.min(4) as i32
-}
-
 impl Modules {
     /// `ItemMekaTool.getDestroySpeed` with enough energy: the Excavation Escalation Unit's mode, or the base.
     pub fn efficiency(&self) -> f32 {
@@ -722,33 +734,135 @@ pub fn teleport_energy(distance_sq: f64) -> i32 {
     (f64::from(TOOL_ENERGY_TELEPORT) * (distance_sq / 10.0)).ceil().min(f64::from(i32::MAX)) as i32
 }
 
-// --- MekaSuit (`ItemMekaSuitArmor`, `MekanismStartupConfig`, `GearConfig` mekasuit) -------------
 
-/// Armor points per piece, toughness and knockback resistance: netherite's
-/// (`MekanismStartupConfig` defaults `ArmorMaterials.NETHERITE`).
-pub fn armor(c: Container) -> i32 {
-    match c {
-        Container::Helmet | Container::Boots => 3,
-        Container::Body => 8,
-        Container::Pants => 6,
-        Container::Tool => 0,
+// --- Modification Station (`TileEntityModificationStation`) -------------------------------------
+
+/// `MekanismConfig.usage.modificationStation`: 10 FE/t; the buffer holds four ticks of it
+/// (`AttributeEnergy` storage multiplier 4).
+pub const STATION_USAGE: i32 = 10;
+pub const STATION_CAPACITY: i32 = 4 * STATION_USAGE;
+/// `BASE_TICKS_REQUIRED`: half a second per install.
+pub const STATION_TICKS: i32 = 10;
+/// Menu slots: the module, the module container, the energy slot (upstream's order).
+pub const SLOT_MODULE: usize = 0;
+pub const SLOT_CONTAINER: usize = 1;
+pub const SLOT_ENERGY: usize = 2;
+/// Menu data: energy, progress, then one packed slot per installed module type.
+pub const DATA_ENERGY: usize = 0;
+pub const DATA_PROGRESS: usize = 1;
+pub const DATA_MODULES: usize = 2;
+/// The most module types one item takes (the Meka-Tool: 4 for every container + 9 of its own).
+pub const MAX_TYPES: usize = 13;
+pub const STATION_DATA: usize = DATA_MODULES + MAX_TYPES;
+
+/// One tick of the station: `(energy, progress, install)`. While a module and a container that
+/// takes it sit in their slots and the buffer holds a tick's usage, the progress counts up; at
+/// `STATION_TICKS` the module goes in (`install` true) and the count starts over.
+pub fn station_tick(energy: i32, progress: i32, can_install: bool) -> (i32, i32, bool) {
+    if !can_install || energy < STATION_USAGE {
+        return (energy, 0, false);
+    }
+    let progress = progress + 1;
+    if progress >= STATION_TICKS { (energy - STATION_USAGE, 0, true) } else { (energy - STATION_USAGE, progress, false) }
+}
+
+pub fn index(id: &str) -> Option<usize> {
+    MODULES.iter().position(|d| d.id == id)
+}
+
+/// A module of the menu's data: what the screen shows of one installed module type.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shown {
+    pub def: &'static Def,
+    pub count: u8,
+    pub enabled: bool,
+    pub mode_change: bool,
+    /// The first three config values (4 bits each; a colour shows as 0).
+    pub values: [u32; 3],
+}
+
+/// One data slot: type index + 1 (6 bits), count (4), enabled, mode change, three values (4 each).
+pub fn pack(m: &Installed) -> i32 {
+    let Some(i) = index(m.def.id) else { return 0 };
+    let mut v = (i as u32 + 1) | (u32::from(m.count) << 6) | (u32::from(m.enabled) << 10) | (u32::from(m.mode_change) << 11);
+    for c in 0..3.min(m.def.configs.len()) {
+        if !matches!(m.def.configs[c].kind, Kind::Color { .. }) {
+            v |= (m.value(c) & 0xF) << (12 + 4 * c);
+        }
+    }
+    v as i32
+}
+
+pub fn unpack(v: i32) -> Option<Shown> {
+    let v = v as u32;
+    let def = MODULES.get(((v & 0x3F) as usize).checked_sub(1)?)?;
+    Some(Shown {
+        def,
+        count: ((v >> 6) & 0xF) as u8,
+        enabled: v & (1 << 10) != 0,
+        mode_change: v & (1 << 11) != 0,
+        values: [(v >> 12) & 0xF, (v >> 16) & 0xF, (v >> 20) & 0xF],
+    })
+}
+
+/// A station button: row `row` of the list and what it does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Button {
+    Toggle,
+    ModeChange,
+    Remove,
+    /// Cycle config `n` (0..3).
+    Cycle(u8),
+}
+
+pub fn button_id(row: usize, b: Button) -> i32 {
+    let action = match b {
+        Button::Toggle => 0,
+        Button::ModeChange => 1,
+        Button::Remove => 2,
+        Button::Cycle(n) => 3 + i32::from(n.min(2)),
+    };
+    row as i32 * 8 + action
+}
+
+pub fn parse_button(id: i32) -> Option<(usize, Button)> {
+    if id < 0 {
+        return None;
+    }
+    let b = match id % 8 {
+        0 => Button::Toggle,
+        1 => Button::ModeChange,
+        2 => Button::Remove,
+        n @ 3..=5 => Button::Cycle((n - 3) as u8),
+        _ => return None,
+    };
+    Some(((id / 8) as usize, b))
+}
+
+impl Modules {
+    /// Apply a station button to row `row`. `Remove` takes one module out: the caller gives it to
+    /// the player. Whether anything changed, and the removed module's type.
+    pub fn press(&mut self, row: usize, b: Button) -> (bool, Option<&'static Def>) {
+        let Some(m) = self.0.get(row) else { return (false, None) };
+        let (id, def, enabled, mode) = (m.def.id, m.def, m.enabled, m.mode_change);
+        match b {
+            Button::Toggle => (self.set_enabled(id, !enabled), None),
+            Button::ModeChange => (self.set_mode_change(id, !mode), None),
+            Button::Remove => {
+                let n = self.remove(id, 1);
+                (n > 0, (n > 0).then_some(def))
+            }
+            Button::Cycle(c) => (self.cycle_value(id, usize::from(c)), None),
+        }
     }
 }
-pub const SUIT_TOUGHNESS: f64 = 3.0;
-pub const SUIT_KNOCKBACK: f64 = 0.1;
+
+// --- MekaSuit (`ItemMekaSuitArmor`, `MekanismStartupConfig`, `GearConfig` mekasuit) -------------
+
 /// `mekaSuitEnergyUsageDamage`: FE per point of damage absorbed.
 pub const SUIT_ENERGY_DAMAGE: i32 = 100_000;
 /// `mekaSuitUnspecifiedDamageRatio` (damage types without a `mekasuit_absorption` entry).
 pub const SUIT_UNSPECIFIED_RATIO: f32 = 1.0;
-/// `mekaSuitEnergyUsageFall`, `mekaSuitEnergyUsageVisionEnhancement`,
-/// `mekaSuitEnergyUsageItemAttraction`, `mekaSuitEnergyUsageGravitationalModulation`.
-pub const SUIT_ENERGY_FALL: i32 = 50;
-pub const SUIT_ENERGY_VISION: i32 = 500;
-pub const SUIT_ENERGY_MAGNET: i32 = 250;
-pub const SUIT_ENERGY_GRAVITATIONAL: i32 = 1_000;
-/// `mekaSuitJetpackMaxStorage` (24 buckets of hydrogen) and `mekaSuitJetpackTransferRate`.
-pub const SUIT_JETPACK_CAPACITY: i32 = 24_000;
-
 /// `ItemMekaSuitArmor.absorbDamage`: the share a piece holding `energy` absorbs of a hit of
 /// `amount` with `absorption` (already capped by what is left), and the energy it takes.
 pub fn absorb(energy: i32, amount: f32, absorption: f32, already: f32, cost_per_point: i32) -> (f32, i32) {
@@ -804,16 +918,6 @@ pub fn suit_attributes(c: Container, m: &Modules) -> Vec<(&'static str, &'static
     out
 }
 
-/// `ModuleMagneticAttractionUnit.Range` by index.
-pub fn magnet_range_of(index: u32) -> f64 {
-    [0.0, 1.0, 3.0, 5.0, 10.0][index.min(4) as usize]
-}
-
-/// `ThrustMultiplier` by index.
-pub fn thrust_of(index: u32) -> f64 {
-    [0.5, 1.0, 2.0, 3.0, 4.0][index.min(4) as usize]
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -835,6 +939,12 @@ mod tests {
             }
         }
         assert_eq!(path("mekanism:energy_unit"), "energy_unit");
+        assert_eq!(rarity("mekanism:energy_unit"), "uncommon");
+        assert_eq!(rarity("mekanismgenerators:solar_recharging_unit"), "rare");
+        let r = Installed::restore(d("mekanism:excavation_escalation_unit"), 9, false, true, &[5]);
+        assert_eq!((r.count, r.value(0)), (4, 5));
+        let r = Installed::restore(d("mekanism:excavation_escalation_unit"), 1, true, false, &[5]);
+        assert_eq!(r.value(0), 2);
         assert!(d("mekanism:energy_unit").supports(Container::Tool));
         assert!(!d("mekanism:jetpack_unit").supports(Container::Tool));
     }
@@ -924,7 +1034,7 @@ mod tests {
         assert!(!m.get(h.id).unwrap().has(0));
         assert!(!m.set_value(h.id, 0, 0));
         m.install(Container::Pants, h, 1);
-        assert!(m.get(h.id).unwrap().flag("swim_boost"));
+        assert_eq!(m.get(h.id).unwrap().get("swim_boost"), 1);
     }
 
     #[test]
@@ -1002,6 +1112,37 @@ mod tests {
         assert_eq!(suit_attributes(Container::Boots, &b), vec![("minecraft:step_height", "mekanism:step_assist", 0.5)]);
         b.install(Container::Boots, d("mekanism:frost_walker_unit"), 2);
         assert_eq!(b.enchantments(), vec![("minecraft:frost_walker", 2)]);
+    }
+
+    #[test]
+    fn station_installs_after_ten_ticks() {
+        let (mut e, mut p, mut done) = (STATION_CAPACITY, 0, false);
+        for _ in 0..STATION_TICKS {
+            assert!(!done);
+            (e, p, done) = station_tick(e.max(STATION_USAGE), p, true);
+        }
+        assert!(done);
+        assert_eq!(p, 0);
+        assert_eq!(station_tick(5, 3, true), (5, 0, false));
+        assert_eq!(station_tick(40, 3, false), (40, 0, false));
+    }
+
+    #[test]
+    fn station_data_round_trips() {
+        let mut m = Modules::default();
+        m.install(Container::Tool, d("mekanism:vein_mining_unit"), 3);
+        m.set_value("mekanism:vein_mining_unit", 0, 1);
+        m.set_value("mekanism:vein_mining_unit", 1, 3);
+        let s = unpack(pack(&m.0[0])).unwrap();
+        assert_eq!(s.def.id, "mekanism:vein_mining_unit");
+        assert_eq!((s.count, s.enabled, s.mode_change, s.values), (3, true, true, [1, 3, 0]));
+        assert!(unpack(0).is_none());
+        for b in [Button::Toggle, Button::ModeChange, Button::Remove, Button::Cycle(2)] {
+            assert_eq!(parse_button(button_id(5, b)), Some((5, b)));
+        }
+        assert_eq!(m.press(0, Button::Remove), (true, Some(d("mekanism:vein_mining_unit"))));
+        assert_eq!(m.count("mekanism:vein_mining_unit"), 2);
+        assert_eq!(m.press(3, Button::Toggle), (false, None));
     }
 
     #[test]

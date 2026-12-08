@@ -9,7 +9,7 @@ use crate::compat::{
     BlockEntityTickEvent, ContainerAcceptsEvent, HostExt, MenuButtonEvent, NativeScreen, ScreenDrawEvent, ServerExt,
 };
 
-use crate::{assemblicator, assemblicators, chargepad, chargepads, generator, generators, laser, lasers, miner, miners, oredicts, qios, securities, security, seismic, seismics, sorter, sorters};
+use crate::{module, modules, assemblicator, assemblicators, chargepad, chargepads, generator, generators, laser, lasers, miner, miners, oredicts, qios, securities, security, seismic, seismics, sorter, sorters};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Block {
@@ -27,6 +27,8 @@ pub enum Block {
     Chargepad,
     /// The Logistical Sorter (`sorters.rs`).
     Sorter,
+    /// The Modification Station (`modules.rs`, W6).
+    ModificationStation,
 }
 
 pub const OREDICTIONIFICATOR: &str = "mekanism:oredictionificator";
@@ -40,6 +42,7 @@ pub fn find(block: &str) -> Option<Block> {
         assemblicator::BLOCK => Some(Block::Assemblicator),
         chargepad::BLOCK => Some(Block::Chargepad),
         sorter::BLOCK => Some(Block::Sorter),
+        module::STATION => Some(Block::ModificationStation),
         _ => qios::find(block).map(Block::Qio).or_else(|| laser::find(block).map(Block::Laser)),
     }
 }
@@ -55,6 +58,7 @@ pub fn container(b: Block) -> Option<ModContainer> {
         Block::Laser(k) => lasers::container(k),
         Block::Chargepad => return None,
         Block::Sorter => sorters::container(),
+        Block::ModificationStation => modules::container(),
     })
 }
 
@@ -68,6 +72,7 @@ pub fn energy_buffer(b: Block) -> Option<ModEnergyBuffer> {
         Block::Assemblicator => Some(assemblicators::energy_buffer()),
         Block::Laser(k) => Some(lasers::energy_buffer(k)),
         Block::Chargepad => Some(chargepads::energy_buffer()),
+        Block::ModificationStation => Some(modules::energy_buffer()),
     }
 }
 
@@ -83,6 +88,7 @@ pub fn screen(b: Block) -> NativeScreen {
         // Never opened: the Chargepad has no menu.
         Block::Chargepad => NativeScreen::default(),
         Block::Sorter => sorters::screen(),
+        Block::ModificationStation => modules::screen(),
     }
 }
 
@@ -97,6 +103,7 @@ pub fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent, b: Block) {
         Block::Laser(k) => lasers::draw(host, event, k),
         Block::Chargepad => {}
         Block::Sorter => sorters::draw(host, event),
+        Block::ModificationStation => modules::draw(host, event),
     }
 }
 
@@ -111,6 +118,7 @@ pub fn click(b: Block, at: [f32; 2], right: bool) -> Option<i32> {
         Block::Laser(k) => lasers::click(k, at),
         Block::Chargepad => None,
         Block::Sorter => sorters::click(at, right),
+        Block::ModificationStation => modules::click(at),
     }
 }
 
@@ -125,6 +133,7 @@ pub fn button(host: &mut dyn ServerHost, event: &mut MenuButtonEvent, b: Block) 
         Block::Laser(k) => lasers::button(event, k),
         Block::Chargepad => {}
         Block::Sorter => sorters::button(host, event),
+        Block::ModificationStation => modules::button(host, event),
     }
 }
 
@@ -139,6 +148,7 @@ pub fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, b: Bloc
         Block::Laser(k) => lasers::tick(host, event, k),
         Block::Chargepad => chargepads::tick(host, event),
         Block::Sorter => sorters::tick(host, event),
+        Block::ModificationStation => modules::tick(host, event),
     }
 }
 
@@ -150,6 +160,7 @@ pub fn accepts(event: &ContainerAcceptsEvent<'_>, b: Block) -> Flow {
         Block::Sorter => Flow::Cancel,
         Block::Qio(p) => qios::accepts(event, p),
         Block::Assemblicator => if assemblicators::accepts(event) { Flow::Continue } else { Flow::Cancel },
+        Block::ModificationStation => modules::accepts(event),
     }
 }
 
@@ -163,6 +174,10 @@ pub fn place_block(host: &mut dyn ServerHost, item: &str, pos: [i32; 3]) -> bool
         sorters::place(host, pos);
         return true;
     }
+    if item == module::STATION {
+        modules::place(host, pos);
+        return true;
+    }
     if item != miner::BLOCK {
         return false;
     }
@@ -174,18 +189,18 @@ pub fn place_block(host: &mut dyn ServerHost, item: &str, pos: [i32; 3]) -> bool
 pub fn destroy_block(host: &mut dyn ServerHost, pos: [i32; 3]) -> bool {
     qios::destroy(host, pos);
     lasers::forget(host.dimension(), pos);
-    miners::destroy(host, pos) || destroy_tall(host, pos)
+    miners::destroy(host, pos) || destroy_tall(host, pos) || modules::destroy(host, pos)
 }
 
-/// A bounding block of a miner, vibrator or desk has no screen of its own (the generators'
+/// A bounding block of a miner, vibrator, desk or Modification Station has no screen of its own (the generators'
 /// bounding blocks do): Horizon has no call to open another block's menu.
 pub fn is_miner_bounding(host: &dyn Host, pos: [i32; 3]) -> bool {
     bounding_main(host, pos).is_some()
 }
 
-/// The main block of an M08 bounding block at `pos` (miner, vibrator or desk).
+/// The main block of an M08/W6 bounding block at `pos` (miner, vibrator, desk, Modification Station).
 pub fn bounding_main(host: &dyn Host, pos: [i32; 3]) -> Option<[i32; 3]> {
-    miners::main_of(host, pos).or_else(|| tall_main(host, pos))
+    miners::main_of(host, pos).or_else(|| tall_main(host, pos)).or_else(|| modules::main_of(host, pos))
 }
 
 /// Only its owner (or an operator) opens a Security Desk.

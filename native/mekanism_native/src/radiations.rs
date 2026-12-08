@@ -151,7 +151,7 @@ fn worn_shielding(host: &dyn Host, uuid: u128) -> f64 {
     [EquipmentSlot::Head, EquipmentSlot::Chest, EquipmentSlot::Legs, EquipmentSlot::Feet]
         .into_iter()
         .filter_map(|slot| host.player_equipment(uuid, slot))
-        .map(|stack| rad::shielding(&compat::item_id(host, &stack)))
+        .map(|stack| rad::shielding(&compat::item_id(host, &stack)) + crate::modules::radiation_shielding(&stack))
         .sum()
 }
 
