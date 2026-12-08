@@ -79,6 +79,8 @@
     "mekanism:dimensional_stabilizer",
     "mekanism:industrial_alarm",
     "#mekanism:heaters",
+
+    "mekanism:modification_station",
     "#mekanism:bins",
     "#mekanism:chemical_tanks",
     "#mekanism:fluid_tanks",

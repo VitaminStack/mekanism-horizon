@@ -745,6 +745,8 @@ pub struct CustomDataEnergy {
     capacity: u32,
     max_insert: u32,
     max_extract: u32,
+    /// Capacity and rate read from the stack's own custom data (the Meka gear's Energy Units).
+    rule: Option<fn(&Compound) -> (i32, i32)>,
 }
 
 pub const ITEM_ENERGY_KEY: &str = "horizon_energy";
@@ -757,7 +759,27 @@ impl CustomDataEnergy {
             capacity: capacity.max(0) as u32,
             max_insert: max_insert.max(0) as u32,
             max_extract: max_extract.max(0) as u32,
+            rule: None,
         })
+    }
+
+    /// A handler whose capacity and rate (in and out) `rule` reads from the stack's custom data.
+    pub fn with_rule(place: mod_api::ItemPlace, rule: fn(&Compound) -> (i32, i32)) -> Option<Self> {
+        let mut h = Self::new(place, 0, 0, 0)?;
+        h.rule = Some(rule);
+        Some(h)
+    }
+
+    /// `(capacity, max_insert, max_extract)` for the stack as it is now.
+    fn limits(&self, data: &Compound) -> (u32, u32, u32) {
+        match self.rule {
+            Some(rule) => {
+                let (capacity, rate) = rule(data);
+                let (capacity, rate) = (capacity.max(0) as u32, rate.max(0) as u32);
+                (capacity, rate, rate)
+            }
+            None => (self.capacity, self.max_insert, self.max_extract),
+        }
     }
 
     fn data(&self, host: &mut dyn ServerHost) -> Compound {
@@ -781,19 +803,21 @@ impl mod_api::EnergyHandler for CustomDataEnergy {
             _ => 0,
         }
     }
-    fn capacity(&self, _: &mut dyn ServerHost) -> u32 {
-        self.capacity
+    fn capacity(&self, host: &mut dyn ServerHost) -> u32 {
+        self.limits(&self.data(host)).0
     }
     fn insert(&self, host: &mut dyn ServerHost, tx: &mod_api::Transaction, amount: u32) -> u32 {
         let held = self.amount(host);
-        match amount.min(self.max_insert).min(self.capacity.saturating_sub(held)) {
+        let (capacity, max_insert, _) = self.limits(&self.data(host));
+        match amount.min(max_insert).min(capacity.saturating_sub(held)) {
             0 => 0,
             went => self.rewrite(host, tx, held + went, went),
         }
     }
     fn extract(&self, host: &mut dyn ServerHost, tx: &mod_api::Transaction, amount: u32) -> u32 {
         let held = self.amount(host);
-        match amount.min(self.max_extract).min(held) {
+        let max_extract = self.limits(&self.data(host)).2;
+        match amount.min(max_extract).min(held) {
             0 => 0,
             came => self.rewrite(host, tx, held - came, came),
         }

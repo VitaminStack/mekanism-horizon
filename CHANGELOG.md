@@ -29,6 +29,13 @@ Built, compiles (local check at `8a268c6`), not tested in game; values, gaps and
 - Cardboard Box (`cardboard.rs`, `cardboards.rs`): picks up a block with its block entity data and puts it back; upstream blacklist plus position-bound Mekanism blocks refused.
 - Sounds `tile.machine.resistive_heater` and `tile.machine.industrial_alarm` imported.
 
+### Wave 6: module system, Modification Station, Meka-Tool, MekaSuit (M11)
+Built, compiles at `11cd4438`, rules unit-tested, not tested in game; values with upstream sources, gaps and in-game checklist in `docs/sessions/w6-modules-meka.md`.
+- Module system (`module.rs`): all 33 module types of Mekanism and Generators as one item `mekanism:module` (type in `custom_data`), Module Base; install rules (supported item, max count, exclusive flags, mode-change key), per-module enabled flag and config values bounded by the installed count; upstream recipes, textures and names.
+- Modification Station: 10 FE/t, installs a module stack every half second, a list to switch, configure and remove modules; three bounding blocks.
+- Meka-Tool: energy 16 M FE doubled per Energy Unit (capped at `i32::MAX`), Excavation Escalation speeds, Attack Amplification, Silk Touch, Fortune, Vein Mining (extended mode), Teleportation; sneak + use changes the active module's mode.
+- MekaSuit: netherite armour values, damage absorption for energy, Radiation Shielding, Motorized Servo, Gyroscopic Stabilization, Hydrostatic Repulsor, Soul Surfer, step assist, Frost Walker, Elytra Unit. 18 module types have no effect yet.
+
 ### Wave 5: Fusion Reactor and lasers (M10, M12)
 Built, compiles (local check at `8a268c6`), not tested in game; values, structure, gaps and in-game checklist in `docs/sessions/w5-fusion-lasers.md`.
 - Fusion Reactor (`fusion.rs`, `fusions.rs`): fixed 5x5x5 structure (frame grid, controller top middle, glass/ports/logic adapter/Laser Focus Matrix on casing places) formed through the multiblock framework; plasma and casing temperature model, D-T fuel injection from deuterium and tritium, Hohlraum ignition from the controller's slot, laser heating, passive energy and water-cooled steam; ports (input/output by screen button), logic adapter modes with redstone out, screens with injection rate buttons; state kept in the controller's NBT.

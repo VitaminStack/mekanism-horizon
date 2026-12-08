@@ -1,0 +1,32 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "#": "mekanism:laser_amplifier",
+    "A": "#c:alloys/advanced",
+    "H": "mekanism:hdpe_sheet",
+    "P": "mekanism:module_base"
+  },
+  "pattern": [
+    "A#A",
+    "APA",
+    "HHH"
+  ],
+  "result": {
+    "components": {
+      "minecraft:rarity": "uncommon",
+      "minecraft:custom_data": {
+        "mekanism_module": "mekanism:laser_dissipation_unit"
+      },
+      "minecraft:custom_model_data": {
+        "strings": [
+          "laser_dissipation_unit"
+        ]
+      },
+      "minecraft:item_name": {
+        "translate": "module.mekanism.laser_dissipation_unit"
+      }
+    },
+    "id": "mekanism:module"
+  }
+}

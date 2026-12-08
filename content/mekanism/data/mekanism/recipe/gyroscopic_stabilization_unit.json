@@ -1,0 +1,32 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "#": "#c:obsidians/normal",
+    "A": "#c:alloys/elite",
+    "H": "#c:pellets/polonium",
+    "P": "mekanism:module_base"
+  },
+  "pattern": [
+    "A#A",
+    "#P#",
+    "H#H"
+  ],
+  "result": {
+    "components": {
+      "minecraft:rarity": "rare",
+      "minecraft:custom_data": {
+        "mekanism_module": "mekanism:gyroscopic_stabilization_unit"
+      },
+      "minecraft:custom_model_data": {
+        "strings": [
+          "gyroscopic_stabilization_unit"
+        ]
+      },
+      "minecraft:item_name": {
+        "translate": "module.mekanism.gyroscopic_stabilization_unit"
+      }
+    },
+    "id": "mekanism:module"
+  }
+}

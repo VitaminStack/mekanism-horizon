@@ -58,6 +58,10 @@ ITEM_SKIP = {f'{NS}:{t}_fluid_tank' for t in ('basic', 'advanced', 'elite', 'ult
 STATE_RENAMES = {f'{NS}:boiler_valve': {'mode=input': 'active=false', 'mode=output_steam': 'active=true'}}
 # The Seismic Vibrator's item definition is written by gen_resources.py (upstream's model is a neoforge:composite).
 ITEM_SKIP |= {f'{NS}:seismic_vibrator'}
+# W6 modules (session w6-modules-meka): gen_resources.py writes the item definitions of the Module (a select on the
+# type's `custom_model_data` string), the Meka-Tool (upstream: an OBJ model) and the MekaSuit (upstream: a tint type
+# of Mekanism's own).
+ITEM_SKIP |= {f'{NS}:module', f'{NS}:meka_tool'} | {f'{NS}:mekasuit_{p}' for p in ('helmet', 'bodyarmor', 'pants', 'boots')}
 REF = re.compile(r'"(#?)(mekanism|mekanismgenerators):([a-z0-9_/.]+)"')
 # Mekanism machine recipe types whose machine exists here.
 MACHINE_RECIPES = {'mekanism:metallurgic_infusing', 'mekanism:chemical_conversion', 'mekanism:enriching',
@@ -108,6 +112,8 @@ RADIATION_LANG = ['death.attack.mekanism.radiation', 'death.attack.mekanism.radi
 EXTRA_MODELS = {
     f'{NS}:pigment_mixer': [f'{NS}:block/pigment_mixer_shaft'],
     f'{NS}:seismic_vibrator': [f'{NS}:block/vibrator_shaft'],
+    # W6: the MekaSuit's item models, named by gen_resources.py's item definitions (ITEM_SKIP).
+    **{f'{NS}:mekasuit_{p}': [f'{NS}:item/mekasuit_{p}'] for p in ('helmet', 'bodyarmor', 'pants', 'boots')},
     f'{NS}:qio_drive_array': [f'{NS}:block/qio_drive/qio_drive_{s}' for s in ('empty', 'full', 'offline', 'partial')],
     f'{NS}:qio_redstone_adapter': [f'{NS}:block/qio_redstone_adapter_lit'],
     f'{NS}:digital_miner': [f'{NS}:block/digital_miner_active_april_fools', f'{NS}:block/digital_miner_active_may_4th'],
@@ -278,6 +284,12 @@ def main(up):
         if full in known:
             for ref in refs:
                 model(ref)
+    # W6: the module textures, which gen_resources.py's per-type models name (both namespaces).
+    if f'{NS}:module' in known:
+        for ns in SOURCES:
+            for r in asset_roots[ns]:
+                for f in (r / 'textures/item/module').glob('*.png'):
+                    textures.add(f'{ns}:item/module/{f.stem}')
     for tex in sorted(textures):
         ns, path = split(tex)
         for suffix in ('.png', '.png.mcmeta'):
@@ -346,6 +358,18 @@ def main(up):
                 pass
             elif kind not in VANILLA_RECIPES:
                 continue
+            # W6 modules: a module recipe's result carries its type as the data component `mekanism:module_type`,
+            # unknown here. The native mod reads `custom_data.mekanism_module` instead; `custom_model_data` picks the
+            # texture and `item_name` the type's name (modules.rs `module_stack` writes the same).
+            result = recipe.get('result') if isinstance(recipe.get('result'), dict) else {}
+            module_type = result.get('components', {}).pop('mekanism:module_type', None)
+            if module_type:
+                m_ns, m_path = module_type.split(':')
+                result['components'].update({
+                    'minecraft:custom_data': {'mekanism_module': module_type},
+                    'minecraft:custom_model_data': {'strings': [m_path]},
+                    'minecraft:item_name': {'translate': f'module.{m_ns}.{m_path}'}})
+                text = json.dumps(recipe, indent=2)
             # `type` and `group` name no item, chemicals are no items; every other plain Mekanism id
             # must be registered.
             skip = ('type', 'group', 'chemical_input', 'fluid_input', 'fluid_output', 'chemical_output') + (
@@ -360,6 +384,9 @@ def main(up):
             if kind == 'mekanism:reaction' and 'output' in scanned:
                 # Only the item output names an item; its chemical output is a chemical id.
                 scanned['output'] = scanned['output'].get('item', {})
+            if module_type:
+                # The type id in `custom_data` names no item.
+                scanned['result'] = {'id': result['id']}
             scan = json.dumps(scanned)
             refs = {f'{m.group(2)}:{m.group(3)}' for m in REF.finditer(scan) if not m.group(1)}
             if refs <= known:

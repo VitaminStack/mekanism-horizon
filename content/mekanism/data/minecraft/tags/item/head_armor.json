@@ -1,6 +1,7 @@
 {
   "replace": false,
   "values": [
-    "mekanism:hazmat_mask"
+    "mekanism:hazmat_mask",
+    "mekanism:mekasuit_helmet"
   ]
 }

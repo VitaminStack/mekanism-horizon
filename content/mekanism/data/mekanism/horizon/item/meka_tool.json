@@ -1,0 +1,48 @@
+{
+  "template": "minecraft:stick",
+  "rarity": "epic",
+  "max_stack_size": 1,
+  "components": {
+    "minecraft:damage_resistant": {
+      "types": "#minecraft:is_fire"
+    },
+    "minecraft:attribute_modifiers": [
+      {
+        "type": "minecraft:attack_damage",
+        "amount": 4.0,
+        "id": "minecraft:base_attack_damage",
+        "operation": "add_value",
+        "slot": "mainhand"
+      },
+      {
+        "type": "minecraft:attack_speed",
+        "amount": -2.4,
+        "id": "minecraft:base_attack_speed",
+        "operation": "add_value",
+        "slot": "mainhand"
+      }
+    ],
+    "minecraft:tool": {
+      "rules": [
+        {
+          "blocks": "#minecraft:mineable/pickaxe",
+          "correct_for_drops": true
+        },
+        {
+          "blocks": "#minecraft:mineable/axe",
+          "correct_for_drops": true
+        },
+        {
+          "blocks": "#minecraft:mineable/shovel",
+          "correct_for_drops": true
+        },
+        {
+          "blocks": "#minecraft:mineable/hoe",
+          "correct_for_drops": true
+        }
+      ],
+      "default_mining_speed": 4.0,
+      "damage_per_block": 0
+    }
+  }
+}

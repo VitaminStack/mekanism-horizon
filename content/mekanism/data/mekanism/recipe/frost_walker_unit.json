@@ -1,0 +1,31 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "key": {
+    "#": "mekanism:hydrogen_bucket",
+    "A": "#c:alloys/elite",
+    "H": "#c:pellets/polonium",
+    "P": "mekanism:module_base"
+  },
+  "pattern": [
+    "A#A",
+    "APA",
+    "H#H"
+  ],
+  "result": {
+    "components": {
+      "minecraft:rarity": "rare",
+      "minecraft:custom_data": {
+        "mekanism_module": "mekanism:frost_walker_unit"
+      },
+      "minecraft:custom_model_data": {
+        "strings": [
+          "frost_walker_unit"
+        ]
+      },
+      "minecraft:item_name": {
+        "translate": "module.mekanism.frost_walker_unit"
+      }
+    },
+    "id": "mekanism:module"
+  }
+}

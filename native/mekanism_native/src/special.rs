@@ -12,6 +12,8 @@ use crate::compat::{
 
 use crate::{alarms, assemblicator, assemblicators, cardboards, chargepad, chargepads, generator, generators, heater, heaters, laser, lasers, miner, miners, oredicts, qios, securities, security, seismic, seismics, sorter, sorters, stabilizer, stabilizers};
 
+use crate::{module, modules, assemblicator, assemblicators, chargepad, chargepads, generator, generators, laser, lasers, miner, miners, oredicts, qios, securities, security, seismic, seismics, sorter, sorters};
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Block {
     Oredictionificator,
@@ -36,6 +38,9 @@ pub enum Block {
     Stabilizer,
     /// The Cardboard Box (`cardboards.rs`): no menu, no container.
     CardboardBox,
+
+    /// The Modification Station (`modules.rs`, W6).
+    ModificationStation,
 }
 
 pub const OREDICTIONIFICATOR: &str = "mekanism:oredictionificator";
@@ -54,6 +59,8 @@ pub fn find(block: &str) -> Option<Block> {
         alarms::BLOCK => Some(Block::Alarm),
         stabilizer::BLOCK => Some(Block::Stabilizer),
         cardboards::BLOCK => Some(Block::CardboardBox),
+
+        module::STATION => Some(Block::ModificationStation),
         _ => qios::find(block).map(Block::Qio).or_else(|| laser::find(block).map(Block::Laser)),
     }
 }
@@ -71,6 +78,8 @@ pub fn container(b: Block) -> Option<ModContainer> {
         Block::Sorter => sorters::container(),
         Block::Heater(h) => heaters::container(h),
         Block::Stabilizer => stabilizers::container(),
+
+        Block::ModificationStation => modules::container(),
     })
 }
 
@@ -87,6 +96,8 @@ pub fn energy_buffer(b: Block) -> Option<ModEnergyBuffer> {
         Block::Heater(h) => (h == heater::RESISTIVE).then(heaters::energy_buffer),
         Block::Stabilizer => Some(stabilizers::energy_buffer()),
         Block::Alarm | Block::CardboardBox => None,
+
+        Block::ModificationStation => Some(modules::energy_buffer()),
     }
 }
 
@@ -104,6 +115,8 @@ pub fn screen(b: Block) -> NativeScreen {
         Block::Sorter => sorters::screen(),
         Block::Heater(h) => heaters::screen(h),
         Block::Stabilizer => stabilizers::screen(),
+
+        Block::ModificationStation => modules::screen(),
     }
 }
 
@@ -120,6 +133,8 @@ pub fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent, b: Block) {
         Block::Sorter => sorters::draw(host, event),
         Block::Heater(h) => heaters::draw(host, event, h),
         Block::Stabilizer => stabilizers::draw(host, event),
+
+        Block::ModificationStation => modules::draw(host, event),
     }
 }
 
@@ -136,6 +151,8 @@ pub fn click(b: Block, at: [f32; 2], right: bool) -> Option<i32> {
         Block::Sorter => sorters::click(at, right),
         Block::Heater(h) => heaters::click(h, at),
         Block::Stabilizer => stabilizers::click(at, right),
+
+        Block::ModificationStation => modules::click(at),
     }
 }
 
@@ -152,6 +169,8 @@ pub fn button(host: &mut dyn ServerHost, event: &mut MenuButtonEvent, b: Block) 
         Block::Sorter => sorters::button(host, event),
         Block::Heater(h) => heaters::button(event, h),
         Block::Stabilizer => stabilizers::button(host, event),
+
+        Block::ModificationStation => modules::button(host, event),
     }
 }
 
@@ -170,6 +189,8 @@ pub fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, b: Bloc
         Block::Alarm => alarms::tick(host, event),
         Block::Stabilizer => stabilizers::tick(host, event),
         Block::CardboardBox => {}
+
+        Block::ModificationStation => modules::tick(host, event),
     }
 }
 
@@ -184,6 +205,7 @@ pub fn accepts(event: &ContainerAcceptsEvent<'_>, b: Block) -> Flow {
         Block::Sorter => Flow::Cancel,
         Block::Qio(p) => qios::accepts(event, p),
         Block::Assemblicator => if assemblicators::accepts(event) { Flow::Continue } else { Flow::Cancel },
+        Block::ModificationStation => modules::accepts(event),
     }
 }
 
@@ -197,6 +219,10 @@ pub fn place_block(host: &mut dyn ServerHost, item: &str, pos: [i32; 3]) -> bool
         sorters::place(host, pos);
         return true;
     }
+    if item == module::STATION {
+        modules::place(host, pos);
+        return true;
+    }
     if item != miner::BLOCK {
         return false;
     }
@@ -208,18 +234,18 @@ pub fn place_block(host: &mut dyn ServerHost, item: &str, pos: [i32; 3]) -> bool
 pub fn destroy_block(host: &mut dyn ServerHost, pos: [i32; 3]) -> bool {
     qios::destroy(host, pos);
     lasers::forget(host.dimension(), pos);
-    miners::destroy(host, pos) || destroy_tall(host, pos)
+    miners::destroy(host, pos) || destroy_tall(host, pos) || modules::destroy(host, pos)
 }
 
-/// A bounding block of a miner, vibrator or desk has no screen of its own (the generators'
+/// A bounding block of a miner, vibrator, desk or Modification Station has no screen of its own (the generators'
 /// bounding blocks do): Horizon has no call to open another block's menu.
 pub fn is_miner_bounding(host: &dyn Host, pos: [i32; 3]) -> bool {
     bounding_main(host, pos).is_some()
 }
 
-/// The main block of an M08 bounding block at `pos` (miner, vibrator or desk).
+/// The main block of an M08/W6 bounding block at `pos` (miner, vibrator, desk, Modification Station).
 pub fn bounding_main(host: &dyn Host, pos: [i32; 3]) -> Option<[i32; 3]> {
-    miners::main_of(host, pos).or_else(|| tall_main(host, pos))
+    miners::main_of(host, pos).or_else(|| tall_main(host, pos)).or_else(|| modules::main_of(host, pos))
 }
 
 /// Only its owner (or an operator) opens a Security Desk.

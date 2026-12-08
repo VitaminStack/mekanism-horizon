@@ -1,0 +1,32 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "key": {
+    "#": "mekanism:hdpe_elytra",
+    "A": "#c:alloys/elite",
+    "H": "#c:pellets/polonium",
+    "N": "#c:pellets/antimatter",
+    "P": "mekanism:module_base"
+  },
+  "pattern": [
+    "A#A",
+    "APA",
+    "HNH"
+  ],
+  "result": {
+    "components": {
+      "minecraft:rarity": "epic",
+      "minecraft:custom_data": {
+        "mekanism_module": "mekanism:elytra_unit"
+      },
+      "minecraft:custom_model_data": {
+        "strings": [
+          "elytra_unit"
+        ]
+      },
+      "minecraft:item_name": {
+        "translate": "module.mekanism.elytra_unit"
+      }
+    },
+    "id": "mekanism:module"
+  }
+}
