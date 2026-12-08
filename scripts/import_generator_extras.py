@@ -38,14 +38,15 @@ BLOCKS = {
     'turbine_vent': ({}, {}),
     'fission_reactor_port': ({'mode': {'type': 'enum', 'values': ['input', 'output_coolant', 'output_waste']}},
                              {'mode': 'input'}),
-    'fission_reactor_logic_adapter': ({}, {}),
+    # `active`: the adapter emits redstone (set by the native mod, fissions.rs).
+    'fission_reactor_logic_adapter': (ACTIVE, {'active': 'false'}),
     'fusion_reactor_controller': (ACTIVE, {'active': 'false'}),
     'fusion_reactor_port': (ACTIVE, {'active': 'false'}),
     'fusion_reactor_logic_adapter': ({}, {}),
 }
 # Shell blocks of a native multiblock (M09/M10): barrel template so they open their menu, `formed` set by the
-# native mod, menu data slots = the module's DATA_LEN (turbine.rs).
-SHELLS = {'turbine_valve': 32, 'turbine_vent': 32}
+# native mod, menu data slots = the module's DATA_LEN (turbine.rs, fission.rs).
+SHELLS = {'turbine_valve': 32, 'turbine_vent': 32, 'fission_reactor_port': 41, 'fission_reactor_logic_adapter': 41}
 # Upstream recipe ids (under data/mekanismgenerators/recipe) of the new blocks.
 RECIPES = ['turbine/valve', 'turbine/vent', 'fission_reactor/port', 'fission_reactor/logic_adapter',
            'reactor/controller', 'reactor/port', 'reactor/logic_adapter']

@@ -49,6 +49,8 @@ pub enum Type {
     Evaporation,
     /// Industrial Turbine (`turbine.rs`): glass is face-only there, so `turbine::classify` sorts the blocks.
     Turbine,
+    /// Fission Reactor (`fission.rs`): sorted by `fission::classify`.
+    Fission,
 }
 
 /// The blocks one structure type is built from, and its rules.

@@ -102,6 +102,8 @@ mod transporter;
 mod transporters;
 mod turbine;
 mod turbines;
+mod fission;
+mod fissions;
 mod worn;
 
 use std::collections::{BTreeMap, HashMap};
@@ -747,7 +749,7 @@ impl BlockPart for MekBlock {
     /// An emitting QIO Redstone Adapter gives a weak signal of 15 on every side (API 38).
     fn block_signal(&self, level: &dyn LevelHost, event: &mut BlockSignalEvent) {
         let pos = [event.pos.x, event.pos.y, event.pos.z];
-        if !event.direct && qios::emitting(level, pos, event.state) {
+        if !event.direct && (qios::emitting(level, pos, event.state) || fissions::emitting(level, pos, event.state)) {
             event.signal = 15;
         }
     }
@@ -801,7 +803,7 @@ impl BlockEntityPart for MekBlock {
             Kind::Bounding => Some(generators::screen(generator::WIND)),
             Kind::Tank(_) => Some(tanks::screen()),
             Kind::Pump { .. } => Some(pumps::screen()),
-            Kind::Multiblock(_) => Some(multiblocks::screen()),
+            Kind::Multiblock(d) => Some(multiblocks::screen(d)),
             Kind::Teleporter => Some(teleporters::screen()),
             Kind::Entangloporter => Some(entangloporter::screen()),
             Kind::Special(b) => Some(special::screen(b)),

@@ -370,8 +370,13 @@ TURBINE_DATA_SLOTS = 32
 block('turbine_casing', 'minecraft:barrel', 5.0, 9.0, sounds=STONE, ns=GEN, extra={
     'state_properties': {'formed': {'type': 'boolean'}}, 'default_state': {'facing': 'north', 'formed': 'false'}})
 put(f'data/{GEN}/horizon/menu/turbine_casing.json', {'slots': 1, 'data_slots': TURBINE_DATA_SLOTS, 'results': [0]}, GEN)
-for gid in ('fission_reactor_casing', 'fusion_reactor_frame'):
-    block(gid, 'minecraft:iron_block', 5.0, 9.0, sounds=STONE, ns=GEN)
+# Fission Reactor (M10, native/.../fission.rs, fissions.rs): the casing likewise (data = fission.rs DATA_LEN 41); the
+# port and the logic adapter come from scripts/import_generator_extras.py.
+FISSION_DATA_SLOTS = 41
+block('fission_reactor_casing', 'minecraft:barrel', 5.0, 9.0, sounds=STONE, ns=GEN, extra={
+    'state_properties': {'formed': {'type': 'boolean'}}, 'default_state': {'facing': 'north', 'formed': 'false'}})
+put(f'data/{GEN}/horizon/menu/fission_reactor_casing.json', {'slots': 1, 'data_slots': FISSION_DATA_SLOTS, 'results': [0]}, GEN)
+block('fusion_reactor_frame', 'minecraft:iron_block', 5.0, 9.0, sounds=STONE, ns=GEN)
 block('reactor_glass', 'minecraft:glass', 5.0, 9.0, ns=GEN, occludes=False)
 block('laser_focus_matrix', 'minecraft:glass', 3.5, 4.8, ns=GEN, occludes=False)
 # Turbine Rotor: its Turbine Blades (0..2) are the block state `blades` (upstream keeps them in the rotor's block
