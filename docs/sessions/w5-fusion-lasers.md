@@ -100,10 +100,18 @@ is air. The controller is the master and holds the reactor state (`mekanism_mb_f
   once; no fill-rate limit (`hohlraumFillRate` 1 mB/t is unused).
 - No GUI graphs or heat/fuel tabs: text lines. No computer methods.
 - The Fusion Reactor Frame recipe needs `#c:pellets/polonium` (parallel session, M07).
+- Laser ignition is as hard as upstream's values make it: before burning the plasma gains `energy / 10` K per FE,
+  so 1e8 K needs about 1e9 FE in a short time (it loses 0.2 % of its excess per tick), i.e. many full amplifiers
+  (5 MFE each) firing at once. Values checked against `StorageConfig`, `UsageConfig` and
+  `FusionReactorMultiblockData.addTemperatureFromEnergyInput`; in practice the creative click is the test path.
+- The direct `mod_api` calls in `lasers.rs` (`level.clip`, `entities_in`, `item_entity`, `discard`, `fire_immune`,
+  `set_remaining_fire_ticks`, `HostBlockStates::destroy_speed`, `level.pop_resource`) and `ScreenEvent.block` in
+  `lib.rs` were checked against the `8a268c6` SDK only, not the pinned Nightly `11cd443`.
 
 ## In-game checklist
 
-1. Craft or give `mekanism:laser`, `laser_amplifier`, `laser_tractor_beam`; place facing each of the six ways.
+1. Craft or give `mekanism:laser`, `laser_amplifier`, `laser_tractor_beam`; place facing each of the six ways. A
+   right click on a Laser opens nothing (no screen upstream either).
 2. Power a Laser with cables: `active` while firing; it digs stone in ~7,500 ticks (150,000 FE at 20 FE/t); bedrock
    never; a mob in the beam takes damage and burns.
 3. Laser into an amplifier: the amplifier fills; set min/max/delay on its screen; redstone control High stops it

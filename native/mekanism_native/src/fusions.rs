@@ -161,9 +161,9 @@ fn logic(nbt: &Compound) -> (Logic, bool) {
     (Logic::from_index(read_int(nbt, LOGIC)), read_int(nbt, COOLED) != 0)
 }
 
-/// The D-T fuel in a Hohlraum (None: the stack is no Hohlraum).
-fn hohlraum_fuel(stack: &ItemStack) -> Option<i64> {
-    if compat::item_id_hostless(stack) != Some(f::HOHLRAUM) {
+/// The D-T fuel in a Hohlraum (None: the stack, whose item is `id`, is no Hohlraum).
+fn hohlraum_fuel(id: Option<&str>, stack: &ItemStack) -> Option<i64> {
+    if id != Some(f::HOHLRAUM) {
         return None;
     }
     let (fluid, amount) = items::fluid_of(stack);
@@ -172,7 +172,7 @@ fn hohlraum_fuel(stack: &ItemStack) -> Option<i64> {
 
 /// The controller's slot takes only a Hohlraum.
 pub(super) fn accepts_item(block: &str, stack: &ItemStack) -> bool {
-    block != f::CONTROLLER || hohlraum_fuel(stack).is_some()
+    block != f::CONTROLLER || hohlraum_fuel(compat::item_id_hostless(stack), stack).is_some()
 }
 
 fn data_for(master: &Compound, port_output: bool, adapter: Option<(Logic, bool, bool)>, hohlraum: i64) -> [i32; f::DATA_LEN] {
@@ -207,7 +207,7 @@ fn active(host: &dyn Host, pos: Pos) -> bool {
 pub(super) fn master_tick(host: &mut dyn ServerHost, pos: Pos, nbt: &mut Compound, data: &mut Vec<i32>, slots: &mut [Option<ItemStack>]) {
     let mut r = read_reactor(nbt);
     r.ambient = generator::ambient_temp(generator::climate(host.biome(pos).as_deref()).0 as f64);
-    let hohlraum = slots.first().and_then(|s| s.as_ref()).and_then(hohlraum_fuel);
+    let hohlraum = slots.first().and_then(|s| s.as_ref()).and_then(|s| hohlraum_fuel(Some(&compat::item_id(&*host, s)), s));
     let tick = f::tick(&mut r, hohlraum);
     if tick.hohlraum_used {
         if let Some(slot) = slots.first_mut() {

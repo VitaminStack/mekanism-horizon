@@ -790,13 +790,14 @@ put(f'data/{NS}/horizon/menu/security_desk.json', {'slots': 1, 'data_slots': 2, 
 item('seismic_reader', stack=1)
 # --- M10 lasers (native/.../laser.rs, lasers.rs): six-way `facing` (the barrel's), `active` while firing. The Laser
 # has no screen (one hidden slot, no menu); the amplifier's menu data = laser.rs AMPLIFIER_DATA_LEN 7, the tractor
-# beam's 27 output slots and TRACTOR_DATA_LEN 2. BlockTile strength 3.5 / 16.
+# beam's 27 output slots (players take, never put) and TRACTOR_DATA_LEN 2. BlockTile strength 3.5 / 16.
 LASER_STATE = {'state_properties': {'active': {'type': 'boolean'}}, 'default_state': {'facing': 'north', 'active': 'false'}}
 for lid, lmenu in (('laser', None), ('laser_amplifier', (1, 7)), ('laser_tractor_beam', (27, 2))):
     block(lid, 'minecraft:barrel', 3.5, 16.0, extra=LASER_STATE, occludes=False)
     SPECIAL_IDS.append(lid)
     if lmenu:
-        put(f'data/{NS}/horizon/menu/{lid}.json', {'slots': lmenu[0], 'data_slots': lmenu[1], 'results': []})
+        results = list(range(lmenu[0])) if lid == 'laser_tractor_beam' else []
+        put(f'data/{NS}/horizon/menu/{lid}.json', {'slots': lmenu[0], 'data_slots': lmenu[1], 'results': results})
 # --- end M10 lasers ---
 # Upstream's vibrator item model is a `neoforge:composite` (body + shaft); the item shows the block model instead
 # (import_upstream.py skips the upstream item definition).
