@@ -1,6 +1,6 @@
 # Known Issues
 
-As of 30.11.2026 (after the wave 1 acceptance of 18.11.2026), version 0.2.0 (content mods `mekanismtools` and `mekanismadditions` 0.1.0). Collected from the blocker notes in [TODO.md](../TODO.md), [TOOLS.md](TOOLS.md), [ADDITIONS.md](ADDITIONS.md), [TESTLOG.md](TESTLOG.md) and the wave 1 session notes in [sessions/](sessions/). Content coverage against upstream: [PARITY.md](PARITY.md). Details and reasons are listed there. "Horizon limit" means: Horizon's content path or native hook API (`fdc87ae`, API 411) does not offer it.
+As of 08.12.2026 (after Wave 5; last in-game acceptance: wave 1, 18.11.2026), version 0.2.0 (content mods `mekanismtools` and `mekanismadditions` 0.1.0). Collected from the blocker notes in [TODO.md](../TODO.md), [TOOLS.md](TOOLS.md), [ADDITIONS.md](ADDITIONS.md), [TESTLOG.md](TESTLOG.md) and the wave 1 session notes in [sessions/](sessions/). Content coverage against upstream: [PARITY.md](PARITY.md). Details and reasons are listed there. "Horizon limit" means: Horizon's content path or native hook API (`fdc87ae`, API 411) does not offer it.
 
 ## General
 
@@ -10,10 +10,10 @@ As of 30.11.2026 (after the wave 1 acceptance of 18.11.2026), version 0.2.0 (con
 - **One native package.** Since 0.3.0 `mekanism` (with the generators) is one native package in `horizon-native-mods/`; the old content packages `mekanism.hmod` and `mekanismgenerators.hmod` must leave `horizon-mods/` (`Build-Content.ps1` removes them).
 - **No configuration.** Values (tiers, energy use, material values, TNT radius) are fixed Mekanism defaults. Horizon content has no config.
 - **Multiplayer, mod interop (AE2 and others), performance** with many machines, and shader compatibility are not systematically tested.
-- **Transport without networks.** Universal Cables, pipes, tubes, conductors and Logistical Transporters exist, but each block has its own buffer and evens out with its neighbors per tick; there is no shared network (details below). The Logistical Sorter exists since Wave 5 (gaps under "Bins, Personal Chest, Personal Barrel and Wave 5 logistics").
+- **Transport networks only for cables, pipes and tubes.** Thermodynamic Conductors and Logistical Transporters still have their own buffer per block and even out with their neighbors per tick (details below). The Logistical Sorter exists since Wave 5 (gaps under "Bins, Personal Chest, Personal Barrel and Wave 5 logistics").
 - **Mekanism energy only.** Cables and machines reach only Mekanism blocks: Horizon gives mods no energy access to foreign blocks.
 
-- **Transmitter networks (Wave 5, built, not tested in game).** Universal Cables, pipes and tubes form networks with a shared buffer ([sessions/w5-networks.md](sessions/w5-networks.md)); each transmitter keeps its share in its own NBT. Gaps: Push/None sides still take what other mods or Horizon's fluid path push in (Horizon's buffers have per-type faces), one push enters at most the touched transmitter's free room, an acceptor's per-insert limit can be met once per member and tick, an empty pipe takes another fluid and splits off, no network redstone mode or Network Reader. Conductors and Logistical Transporters keep their per-block logic. The Logistical Sorter is missing.
+- **Transmitter networks (Wave 5, built, not tested in game).** Universal Cables, pipes and tubes form networks with a shared buffer ([sessions/w5-networks.md](sessions/w5-networks.md)); each transmitter keeps its share in its own NBT. Gaps: Push/None sides still take what other mods or Horizon's fluid path push in (Horizon's buffers have per-type faces), one push enters at most the touched transmitter's free room, an acceptor's per-insert limit can be met once per member and tick, an empty pipe takes another fluid and splits off, no network redstone mode (the Network Reader exists since Wave 5). Conductors and Logistical Transporters keep their per-block logic.
 - **Energy to other mods** goes through cables only (Horizon's `ENERGY` capability, Wave 5, not tested in game); cubes and generators still push only into Mekanism blocks.
 - **Mod fluids (built, not tested in game).** The 22 Mekanism and Generators fluids are world fluids with block and bucket since Wave 4 (`docs/sessions/w4-mod-fluids.md`). Missing: light level, density, temperature and viscosity (Horizon's world fluid has no such fields), a drinkable Nutritional Paste Bucket, fluid item slots (machines take buckets by right click instead; the Dynamic Tank only on its valves). Tank contents of mod fluids are drawn as water in the fluid's colour.
 - **Native tests do not run with `cargo test`.** The crate `native/mekanism_native` depends on Horizon's mod API SDK and is built only by the launcher (a local type check needs the SDK source, see the session doc). CI only checks content validation and `logic/energy`.
@@ -101,18 +101,13 @@ Pressurized Reaction Chamber, Isotopic Centrifuge and Solar Neutron Activator ar
 
 ## Not yet ported
 
-Missing blocks and items per mod: [PARITY.md](PARITY.md). In short (Mekanism Core unless noted):
+Missing blocks and items per mod: [PARITY.md](PARITY.md). In short (Mekanism Core unless noted, as of 08.12.2026 after Wave 5):
 
-- **Systems:** radiation (Hazmat, Geiger Counter, Dosimeter, Radioactive Waste Barrel), modules (MekaSuit, Meka-Tool, Modification Station), QIO (Drive Array, Drives, Dashboard, Importer, Exporter, Redstone Adapter, Portable Dashboard).
-- **Multiblocks:** Thermal Evaporation Plant (only validator rules), Thermoelectric Boiler (casing, valve, Superheating Element, Pressure Disperser), SPS (casing, port, Supercharged Coil). Industrial Turbine and Fission/Fusion Reactor (Generators) are registered, but have no forming and no logic.
-- **Machines:** Antiprotonic Nucleosynthesizer, Laser, Laser Amplifier, Laser Tractor Beam, Industrial Alarm, Resistive Heater, Fuelwood Heater, Dimensional Stabilizer, Cardboard Box, Robit.
-- **Items:** Polonium/Plutonium/Antimatter pellets, Yellow Cake Uranium, Reprocessed Fissile Fragment, Dirty Netherite Scrap.
-- **Horizon limit:** Entities (Additions balloons, baby mobs, walkie-talkie; Robit) are mostly not a Horizon limit since the check of 07.12.2026, only not built ([HORIZON_REQUESTS.md](HORIZON_REQUESTS.md), request 5).
-
-- **Multiblocks:** Thermal Evaporation Plant (only validator rules), Thermoelectric Boiler (casing, valve, Superheating Element, Pressure Disperser). (SPS: built in Wave 5.) Industrial Turbine and Fission/Fusion Reactor (Generators) are registered, but have no forming and no logic.
-- **Machines:** Laser, Laser Amplifier, Laser Tractor Beam, Logistical Sorter, Industrial Alarm, Resistive Heater, Fuelwood Heater, Dimensional Stabilizer, Cardboard Box, Robit.
-- **Items:** Configuration Card, Network Reader, Yellow Cake Uranium, Dirty Netherite Scrap. (Pellets and the Reprocessed Fissile Fragment exist since Wave 5.)
-- **Horizon limit:** Chargepad. Entities (Additions balloons, baby mobs, walkie-talkie; Robit) are mostly not a Horizon limit since the check of 07.12.2026, only not built ([HORIZON_REQUESTS.md](HORIZON_REQUESTS.md), request 5).
+- **Machines and blocks:** Industrial Alarm, Resistive Heater, Fuelwood Heater, Dimensional Stabilizer, Cardboard Box, Modification Station.
+- **Gear and items:** MekaSuit, Meka-Tool, modules and module base, Upgrade item (`mekanism:upgrade`), Robit, Dirty Netherite Scrap. The Portable QIO Dashboard window on an item is missing.
+- **Additions:** balloons and baby mob spawn eggs (entities not built, see [sessions/w5-entities-paxel.md](sessions/w5-entities-paxel.md)).
+- **Built, but not tested in game:** Thermal Evaporation Plant, Thermoelectric Boiler (heated coolant not ported), Industrial Turbine and Fission Reactor (Wave 4), Fusion Reactor, Lasers, SPS, pellets and antimatter, Logistical Sorter, Chargepad, Configuration Card, Network Reader (Wave 5). Notes: [TODO.md](../TODO.md) and `sessions/w4-*.md`, `sessions/w5-*.md`.
+- **Horizon limit:** entities (balloons, baby mobs, Robit) are mostly not a Horizon limit since the check of 07.12.2026, only not built ([HORIZON_REQUESTS.md](HORIZON_REQUESTS.md), request 5).
 
 Current status: [TODO.md](../TODO.md).
 

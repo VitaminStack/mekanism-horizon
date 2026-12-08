@@ -56,6 +56,7 @@ Built, compiles, not tested in game; design, NBT, gaps and in-game checklist (wi
 - `content/mekanism/horizon-mod.toml` pins `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` (`nightly-2026-12-06-11cd443`) instead of GitLab `8a268c6`: the launcher (0.2.109-mirror.5) installs only that Nightly, built off the old GitHub history, and GitLab `8a268c6` has no installable build. The ported code compiles unchanged against its SDK.
 - Built for instance `horizon` with `horizon-launcher native-build <package> --instance horizon --version nightly-2026-12-06-11cd443` (`native-11cd443-5a5dfd29e7c6`, 146 s). `--server-output` does not work on Windows for this SDK (server engine only for Linux). Not tested in game.
 - `scripts/Install-Horizon-Tool.ps1` still installs `cargo-horizon-mod` from GitLab `8a268c6` (11cd4438 is not on GitLab).
+- Wave 5 integration (`test/wave5-acceptance`) builds for the same instance (`native-11cd443-962d5485604a`, 110 s). Porting progress refreshed: parity 12,124 of 13,069 entries done (93 %), `TODO.md` header and pin note, "Not yet ported" in `docs/KNOWN_ISSUES.md`. Not tested in game.
 
 ### Wave 4: vanilla recipes (M05, M11)
 Built, compiles at `8a268c6`, not tested in game; details and in-game checklist in `docs/sessions/w4-vanilla-recipes.md`.
