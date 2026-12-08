@@ -113,31 +113,33 @@ pub(super) fn energy_buffer(k: Kind) -> ModEnergyBuffer {
     }
 }
 
-/// Amplifiers that give a redstone signal now, and its strength (`block_signal` sees only a state).
-static SIGNALS: Mutex<BTreeMap<[i32; 3], i32>> = Mutex::new(BTreeMap::new());
+/// Amplifiers that give a redstone signal now, by dimension and position, and its strength
+/// (`block_signal` sees only a state). An entry goes when the block at its place changes (`forget`).
+static SIGNALS: Mutex<BTreeMap<(String, [i32; 3]), i32>> = Mutex::new(BTreeMap::new());
 
 fn set_signal(host: &mut dyn ServerHost, pos: [i32; 3], level: i32) {
+    let dimension = host.dimension().to_owned();
     let old = {
         let mut map = SIGNALS.lock().unwrap_or_else(|e| e.into_inner());
-        if level > 0 { map.insert(pos, level) } else { map.remove(&pos) }
+        let k = (dimension.clone(), pos);
+        if level > 0 { map.insert(k, level) } else { map.remove(&k) }
     };
     if old.unwrap_or(0) != level {
-        let dimension = host.dimension().to_owned();
         host.update_signal_neighbors(&dimension, pos);
     }
 }
 
 /// An amplifier's weak signal on every side (`TileEntityLaserAmplifier.getRedstoneLevel`); its block
 /// state must still be an amplifier's (`active` is a property of the laser blocks).
-pub fn signal(level: &dyn mod_api::LevelHost, pos: [i32; 3], state: mod_api::BlockState) -> Option<i32> {
-    let s = *SIGNALS.lock().unwrap_or_else(|e| e.into_inner()).get(&pos)?;
+pub fn signal(level: &dyn mod_api::LevelHost, dimension: &str, pos: [i32; 3], state: mod_api::BlockState) -> Option<i32> {
+    let s = *SIGNALS.lock().unwrap_or_else(|e| e.into_inner()).get(&(dimension.to_owned(), pos))?;
     level.state_with_property(state, "active", "true").or(level.state_with_property(state, "active", "false"))?;
     Some(s)
 }
 
-/// A broken amplifier gives no signal.
-pub(super) fn forget(pos: [i32; 3]) {
-    SIGNALS.lock().unwrap_or_else(|e| e.into_inner()).remove(&pos);
+/// An amplifier that was broken, blown up or replaced gives no signal.
+pub(super) fn forget(dimension: &str, pos: [i32; 3]) {
+    SIGNALS.lock().unwrap_or_else(|e| e.into_inner()).remove(&(dimension.to_owned(), pos));
 }
 
 /// Adds `stack` to the tractor beam's slots (onto matching stacks first, then into empty slots); what

@@ -792,14 +792,15 @@ impl BlockPart for MekBlock {
     /// An emitting QIO Redstone Adapter gives a weak signal of 15 on every side (API 38).
     fn block_signal(&self, level: &dyn LevelHost, event: &mut BlockSignalEvent) {
         let pos = [event.pos.x, event.pos.y, event.pos.z];
+        let dimension = event.dimension.key().id();
         if !event.direct && (qios::emitting(level, pos, event.state)
             || fissions::emitting(level, pos, event.state)
-            || fusions::emitting(level, pos, event.state)) {
+            || fusions::emitting(level, dimension, pos, event.state)) {
             event.signal = 15;
         }
         // A Laser Amplifier's signal follows its output mode.
         if !event.direct {
-            if let Some(s) = lasers::signal(level, pos, event.state) {
+            if let Some(s) = lasers::signal(level, dimension, pos, event.state) {
                 event.signal = event.signal.max(s);
             }
         }
@@ -1580,6 +1581,13 @@ impl Hooks for MekanismMod {
     fn block_changed(&self, level: &dyn LevelHost, event: &mut mod_api::BlockChangedEvent) {
         sideconfigs::block_changed([event.pos.x, event.pos.y, event.pos.z], event.old.block() != event.new.block());
         transmitters::block_changed([event.pos.x, event.pos.y, event.pos.z], event.old.block() != event.new.block());
+        // A changed block (broken, blown up, replaced) is no amplifier or fusion logic adapter that emits.
+        if event.old.block() != event.new.block() {
+            let pos = [event.pos.x, event.pos.y, event.pos.z];
+            let dimension = event.dimension.key().id();
+            lasers::forget(dimension, pos);
+            fusions::forget(dimension, pos);
+        }
         let Some(old) = level.state_block(event.old).filter(|b| b.starts_with("mekanism")) else { return };
         if level.state_block(event.new) == Some(old) {
             return;

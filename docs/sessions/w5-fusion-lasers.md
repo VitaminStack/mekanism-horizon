@@ -108,6 +108,15 @@ is air. The controller is the master and holds the reactor state (`mekanism_mb_f
   `set_remaining_fire_ticks`, `HostBlockStates::destroy_speed`, `level.pop_resource`) and `ScreenEvent.block` in
   `lib.rs` were checked against the `8a268c6` SDK only, not the pinned Nightly `11cd443`.
 
+## Review fix (Wave 5 review)
+
+The Laser Amplifier's signal table (`lasers.rs` `SIGNALS`) and the fusion logic adapters' emit set (`fusions.rs`
+`EMITTING`) were keyed by position only and cleared only on a player's break. Now both are keyed by dimension and
+position, and `lib.rs` `block_changed` drops the entry whenever the block at that place changes (break, explosion,
+`/setblock`, replacement). Before, an amplifier at P in the Overworld made an active block at P in the Nether emit,
+and a blown-up amplifier or adapter left a stale entry. (`fissions.rs` `EMITTING` has the same pattern; not changed
+here.)
+
 ## In-game checklist
 
 1. Craft or give `mekanism:laser`, `laser_amplifier`, `laser_tractor_beam`; place facing each of the six ways. A

@@ -152,9 +152,9 @@ pub(super) fn validated(nbt: &mut Compound) {
     write_reactor(nbt, &r);
 }
 
-/// A logic adapter was broken: it emits no more.
-pub(super) fn forget(pos: Pos) {
-    EMITTING.lock().unwrap_or_else(|e| e.into_inner()).remove(&pos);
+/// A logic adapter was broken, blown up or replaced: it emits no more.
+pub(super) fn forget(dimension: &str, pos: Pos) {
+    EMITTING.lock().unwrap_or_else(|e| e.into_inner()).remove(&(dimension.to_owned(), pos));
 }
 
 fn logic(nbt: &Compound) -> (Logic, bool) {
@@ -290,7 +290,8 @@ pub(super) fn set_emitting(host: &mut dyn ServerHost, pos: Pos, on: bool) {
     let want = if on { "true" } else { "false" };
     {
         let mut set = EMITTING.lock().unwrap_or_else(|e| e.into_inner());
-        if on { set.insert(pos); } else { set.remove(&pos); }
+        let k = (host.dimension().to_owned(), pos);
+        if on { set.insert(k); } else { set.remove(&k); }
     }
     if host.block(pos) != f::LOGIC_ADAPTER || host.block_property(pos, "active").as_deref() == Some(want) {
         return;
@@ -300,13 +301,14 @@ pub(super) fn set_emitting(host: &mut dyn ServerHost, pos: Pos, on: bool) {
     host.update_signal_neighbors(&dimension, pos);
 }
 
-/// Logic adapters that emit now (as `fissions::EMITTING`).
-static EMITTING: Mutex<BTreeSet<Pos>> = Mutex::new(BTreeSet::new());
+/// Logic adapters that emit now, by dimension and position (as `fissions::EMITTING`). An entry goes when
+/// the block at its place changes (`forget`).
+static EMITTING: Mutex<BTreeSet<(String, Pos)>> = Mutex::new(BTreeSet::new());
 
 /// An emitting logic adapter gives a weak signal of 15 on every side (`getRedstoneLevel`).
-pub fn emitting(level: &dyn mod_api::LevelHost, pos: Pos, state: mod_api::BlockState) -> bool {
+pub fn emitting(level: &dyn mod_api::LevelHost, dimension: &str, pos: Pos, state: mod_api::BlockState) -> bool {
     level.state_with_property(state, "active", "true") == Some(state)
-        && EMITTING.lock().unwrap_or_else(|e| e.into_inner()).contains(&pos)
+        && EMITTING.lock().unwrap_or_else(|e| e.into_inner()).contains(&(dimension.to_owned(), pos))
 }
 
 /// The reactor a member at `pos` belongs to, changed by `change` (no-op when it is not formed).

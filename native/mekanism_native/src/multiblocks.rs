@@ -267,7 +267,7 @@ pub(super) fn broken(host: &mut dyn ServerHost, pos: Pos, block: &str) {
         fissions::forget(pos);
     }
     if block == fusion::LOGIC_ADAPTER {
-        fusions::forget(pos);
+        fusions::forget(host.dimension(), pos);
     }
     let Some(def) = find(block) else { return };
     let Some(entity) = host.mod_block_entity(pos) else { return };
