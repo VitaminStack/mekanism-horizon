@@ -181,7 +181,13 @@ pub trait HostExt {
     /// A copy of the mod block entity at `pos` (none for the one ticking now, as before).
     fn mod_block_entity(&self, pos: [i32; 3]) -> Option<ModBlockEntity> {
         let host = self.h();
-        let be = host.block_entity(level_in_place(host)?, pos)?;
+        self.mod_block_entity_in(host.dimension(), pos)
+    }
+    /// `mod_block_entity` in the loaded level `dimension` (for hooks whose level in place is not
+    /// the one they act on, such as a menu click).
+    fn mod_block_entity_in(&self, dimension: &str, pos: [i32; 3]) -> Option<ModBlockEntity> {
+        let host = self.h();
+        let be = host.block_entity(host.level(dimension)?, pos)?;
         read_fields(host, be)
     }
     fn default_state(&self, block: &str) -> Option<BlockState> {
@@ -315,8 +321,18 @@ pub trait ServerExt {
     /// changed: the saved compound, then the item slots, then the menu data slots (the new API reloads
     /// the entity on a compound write, which empties its data slots, so they are put back after it).
     fn change_mod_block_entity(&mut self, pos: [i32; 3], change: &mut dyn FnMut(&mut ModBlockEntity)) -> bool {
+        let dimension = self.s().dimension();
+        self.change_mod_block_entity_in(dimension, pos, change)
+    }
+    /// `change_mod_block_entity` in the loaded level `dimension`.
+    fn change_mod_block_entity_in(
+        &mut self,
+        dimension: &str,
+        pos: [i32; 3],
+        change: &mut dyn FnMut(&mut ModBlockEntity),
+    ) -> bool {
         let host = self.s();
-        let Some(level) = level_in_place(&*host) else { return false };
+        let Some(level) = host.level(dimension) else { return false };
         let Some(be) = host.block_entity(level, pos) else { return false };
         let Some(before) = read_fields(&*host, be) else { return false };
         let mut after = before.clone();
@@ -745,6 +761,8 @@ pub struct CustomDataEnergy {
     capacity: u32,
     max_insert: u32,
     max_extract: u32,
+    /// Capacity and rate read from the stack's own custom data (the Meka gear's Energy Units).
+    rule: Option<fn(&Compound) -> (i32, i32)>,
 }
 
 pub const ITEM_ENERGY_KEY: &str = "horizon_energy";
@@ -757,7 +775,27 @@ impl CustomDataEnergy {
             capacity: capacity.max(0) as u32,
             max_insert: max_insert.max(0) as u32,
             max_extract: max_extract.max(0) as u32,
+            rule: None,
         })
+    }
+
+    /// A handler whose capacity and rate (in and out) `rule` reads from the stack's custom data.
+    pub fn with_rule(place: mod_api::ItemPlace, rule: fn(&Compound) -> (i32, i32)) -> Option<Self> {
+        let mut h = Self::new(place, 0, 0, 0)?;
+        h.rule = Some(rule);
+        Some(h)
+    }
+
+    /// `(capacity, max_insert, max_extract)` for the stack as it is now.
+    fn limits(&self, data: &Compound) -> (u32, u32, u32) {
+        match self.rule {
+            Some(rule) => {
+                let (capacity, rate) = rule(data);
+                let (capacity, rate) = (capacity.max(0) as u32, rate.max(0) as u32);
+                (capacity, rate, rate)
+            }
+            None => (self.capacity, self.max_insert, self.max_extract),
+        }
     }
 
     fn data(&self, host: &mut dyn ServerHost) -> Compound {
@@ -781,19 +819,21 @@ impl mod_api::EnergyHandler for CustomDataEnergy {
             _ => 0,
         }
     }
-    fn capacity(&self, _: &mut dyn ServerHost) -> u32 {
-        self.capacity
+    fn capacity(&self, host: &mut dyn ServerHost) -> u32 {
+        self.limits(&self.data(host)).0
     }
     fn insert(&self, host: &mut dyn ServerHost, tx: &mod_api::Transaction, amount: u32) -> u32 {
         let held = self.amount(host);
-        match amount.min(self.max_insert).min(self.capacity.saturating_sub(held)) {
+        let (capacity, max_insert, _) = self.limits(&self.data(host));
+        match amount.min(max_insert).min(capacity.saturating_sub(held)) {
             0 => 0,
             went => self.rewrite(host, tx, held + went, went),
         }
     }
     fn extract(&self, host: &mut dyn ServerHost, tx: &mod_api::Transaction, amount: u32) -> u32 {
         let held = self.amount(host);
-        match amount.min(self.max_extract).min(held) {
+        let max_extract = self.limits(&self.data(host)).2;
+        match amount.min(max_extract).min(held) {
             0 => 0,
             came => self.rewrite(host, tx, held - came, came),
         }

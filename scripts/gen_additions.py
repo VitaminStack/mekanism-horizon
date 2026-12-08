@@ -130,6 +130,13 @@ def main(up):
     items = ['walkie_talkie']
     dump(OUT / f'data/{NS}/horizon/item/walkie_talkie.json',
          {'template': 'minecraft:iron_ingot', 'rarity': 'common', 'max_stack_size': 1})
+    # ItemBalloon (AdditionsItems.BALLOONS, one per EnumColor): a plain item (stack 64); launching and latching
+    # are the `mekanism` package's (native/mekanism_native/src/balloon.rs), the entity `mekanismadditions:balloon`
+    # its native general entity type (docs/sessions/w6-additions-fold.md).
+    balloons = [f'{c}_balloon' for c in colors]
+    for b in balloons:
+        dump(OUT / f'data/{NS}/horizon/item/{b}.json', {'template': 'minecraft:iron_ingot', 'rarity': 'common'})
+    items += balloons
     ids_set = {f'{NS}:{i}' for i in ids + items}
 
     # --- loot tables (copied verbatim) ---
@@ -236,7 +243,33 @@ def main(up):
          {'model': {'type': 'minecraft:select', 'property': 'minecraft:custom_model_data', 'index': 0,
                     'cases': cases, 'fallback': walkie['fallback']}})
 
-    # --- recipes: every recipe whose Mekanism item ids are registered (balloons, walkie-talkie are not) ---
+    # --- Balloons: item definitions (constant colour tint per item) and models as upstream; the entity draws
+    # `item/balloon_latched` / `item/balloon_free` in the same tint (AdditionsModelCache, BalloonRenderer).
+    for b in balloons:
+        dump(OUT / f'assets/{NS}/items/{b}.json', load(gen / f'assets/mekanismadditions/items/{b}.json'))
+    for f in (res / 'models/item').glob('balloon_*.json'):
+        dump(OUT / f'assets/{NS}/models/item/{f.name}', load(f))
+    # The pop sound (AdditionsSounds.POP, `mekanismadditions:entity.balloon.pop`).
+    dump(OUT / f'assets/{NS}/sounds.json', load(gen / 'assets/mekanismadditions/sounds.json'))
+    (OUT / f'assets/{NS}/sounds').mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(res / 'sounds/pop.ogg', OUT / f'assets/{NS}/sounds/pop.ogg')
+    for f in (res / 'textures/entity').glob('balloon*.png'):
+        dst = OUT / f'assets/{NS}/textures/entity/{f.name}'
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(f, dst)
+    # The entity: a content living type on the parrot template (balloon.rs: a native general entity is not sent to
+    # clients at Horizon 8a268c6). Upstream `EntityBalloon` is a plain `Entity` with no health: 1 here (a parrot
+    # has 6), though every hit is cancelled and pops it; no shadow (`BalloonRenderer` keeps the renderer's 0).
+    dump(OUT / f'data/{NS}/horizon/entity_type/balloon.json',
+         {'template': 'minecraft:parrot', 'shadow_radius': 0.0, 'attributes': {'minecraft:max_health': 1.0}})
+    # `AdditionsTags.DamageTypes.BALLOON_INVULNERABLE`; `#neoforge:is_magic` made optional (no NeoForge tags here) and
+    # its vanilla members added. balloon.rs does not read the tag: it checks the same members.
+    dump(OUT / f'data/{NS}/tags/damage_type/balloon_invulnerable.json',
+         {'replace': False, 'values': ['#minecraft:is_fall', {'id': '#neoforge:is_magic', 'required': False},
+                                       'minecraft:magic', 'minecraft:indirect_magic', 'minecraft:drown',
+                                       'minecraft:fly_into_wall']})
+
+    # --- recipes: every recipe whose Mekanism item ids are registered ---
     # Recolour recipes use NeoForge's `difference` ingredient (resolved by Horizon's crafting loader);
     # painting / pigment_extracting recipes belong to Mekanism's native machines. Chemical ids (pigments) are not items.
     skipped, n = [], 0
@@ -259,23 +292,29 @@ def main(up):
         dst.write_text(text, encoding='utf-8')
         n += 1
 
-    # --- tags (own, minecraft and c namespaces; only registered ids, skip `remove`-only tags) ---
+    # --- tags (own, minecraft and c namespaces; only registered ids) ---
+    # W6 content parity: Horizon's tag loader reads NeoForge's `remove` too (the plastic fence gates leave
+    # `minecraft:mineable/axe`), so `remove`-only tags are kept.
     tags = 0
+
+    def ours(values):
+        values = [v for v in values if not isinstance(v, str) or v.startswith('#')
+                  or not v.startswith(f'{NS}:') or v in ids_set]
+        # drop a Mekanism-namespace item that is not ours (balloons, walkie-talkie, spawn eggs)
+        return [v for v in values if not (isinstance(v, str) and v.startswith('mekanismadditions:')
+                                          and v not in ids_set)]
     for d in (NS, 'minecraft', 'c'):
         for kind in ('block', 'item'):
             tag_dir = gen / 'data' / d / 'tags' / kind
             if not tag_dir.is_dir():
                 continue
             for src in tag_dir.rglob('*.json'):
-                values = load(src).get('values', [])
-                values = [v for v in values if not isinstance(v, str) or v.startswith('#')
-                          or not v.startswith(f'{NS}:') or v in ids_set]
-                # drop a Mekanism-namespace item that is not ours (balloons, walkie-talkie, spawn eggs)
-                values = [v for v in values if not (isinstance(v, str) and v.startswith('mekanismadditions:')
-                                                    and v not in ids_set)]
-                if not values:
+                up_tag = load(src)
+                values, remove = ours(up_tag.get('values', [])), ours(up_tag.get('remove', []))
+                if not values and not remove:
                     continue
-                dump(OUT / f'data/{d}/tags/{kind}' / src.relative_to(tag_dir), {'replace': False, 'values': values})
+                dump(OUT / f'data/{d}/tags/{kind}' / src.relative_to(tag_dir),
+                     {'replace': False, 'values': values, **({'remove': remove} if remove else {})})
                 tags += 1
 
     # --- names: every upstream key (blocks, items, tags, entities, tooltips, config), also for what is not ported yet ---
@@ -284,10 +323,9 @@ def main(up):
         dump(OUT / f'assets/{NS}/lang/{lang}.json', dict(sorted(load(src).items())))
 
     shutil.copyfile(up / 'LICENSE', OUT / 'LICENSE-MEKANISM')
-    (OUT / 'horizon-mod.toml').write_text(
-        'id = "mekanismadditions"\nname = "Mekanism Additions Horizon (Prototype)"\nversion = "0.1.0"\n'
-        'description = "Unofficial experimental port of Mekanism: Additions (plastic blocks, glow panels, Obsidian TNT, Walkie-Talkie)."\n'
-        'authors = ["VitaminStack"]\napi = "0.2"\nside = "both"\ncapabilities = ["registries"]\n', encoding='utf-8')
+    # No manifest: the namespace ships in the native package `mekanism` (scripts/package_layout.py,
+    # docs/sessions/w6-additions-fold.md).
+    (OUT / 'horizon-mod.toml').unlink(missing_ok=True)
     print(f'blocks {len(ids)}, items {len(items)}, recipes {n}, tags {tags}, models {len(made)}')
     for rel, missing in skipped[:0]:
         print('  skipped', rel, missing)

@@ -3,7 +3,7 @@
     python scripts/assemble_mekanism.py           # prints the assembled folder
 
 Copies `content/mekanism` (manifest, assets, data), the `assets/` and `data/` of the other namespaces of
-the package (`content/mekanismgenerators`), and the native crate (`Cargo.toml`, `src/`). Files two parts
+the package (`content/mekanismgenerators`, `content/mekanismadditions`), and the native crate (`Cargo.toml`, `src/`). Files two parts
 both have must be equal, except tag files (`data/<ns>/tags/**.json`), whose `values` are merged in order
 (both must leave `replace` off). The output folder is emptied first, apart from `.horizon/` and `target/`,
 which the launcher and `cargo horizon-mod` keep there.
@@ -30,6 +30,10 @@ def merge_tag(path, rel, extra):
     values = list(have.get('values', []))
     values += [v for v in add.get('values', []) if v not in values]
     have['values'] = values
+    remove = list(have.get('remove', []))
+    remove += [v for v in add.get('remove', []) if v not in remove]
+    if remove:
+        have['remove'] = remove
     path.write_text(json.dumps(have, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
 
 

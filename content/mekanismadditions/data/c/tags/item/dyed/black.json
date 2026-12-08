@@ -1,6 +1,7 @@
 {
   "replace": false,
   "values": [
+    "mekanismadditions:black_balloon",
     "mekanismadditions:black_plastic_slab",
     "mekanismadditions:black_plastic_glow_slab",
     "mekanismadditions:black_plastic_transparent_slab",

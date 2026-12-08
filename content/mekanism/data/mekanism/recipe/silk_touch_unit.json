@@ -1,0 +1,33 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "#": "#c:storage_blocks/refined_glowstone",
+    "A": "#c:alloys/elite",
+    "D": "minecraft:diamond_pickaxe",
+    "H": "#c:pellets/polonium",
+    "P": "mekanism:module_base"
+  },
+  "pattern": [
+    "A#A",
+    "DPD",
+    "HHH"
+  ],
+  "result": {
+    "components": {
+      "minecraft:rarity": "rare",
+      "minecraft:custom_data": {
+        "mekanism_module": "mekanism:silk_touch_unit"
+      },
+      "minecraft:custom_model_data": {
+        "strings": [
+          "silk_touch_unit"
+        ]
+      },
+      "minecraft:item_name": {
+        "translate": "module.mekanism.silk_touch_unit"
+      }
+    },
+    "id": "mekanism:module"
+  }
+}

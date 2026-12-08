@@ -1,0 +1,32 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "key": {
+    "#": "mekanism:laser",
+    "H": "mekanism:hdpe_sheet",
+    "M": "mekanism:pigment_mixer",
+    "O": "mekanism:painting_machine",
+    "P": "mekanism:module_base"
+  },
+  "pattern": [
+    "M#M",
+    "OPO",
+    "HHH"
+  ],
+  "result": {
+    "components": {
+      "minecraft:rarity": "uncommon",
+      "minecraft:custom_data": {
+        "mekanism_module": "mekanism:color_modulation_unit"
+      },
+      "minecraft:custom_model_data": {
+        "strings": [
+          "color_modulation_unit"
+        ]
+      },
+      "minecraft:item_name": {
+        "translate": "module.mekanism.color_modulation_unit"
+      }
+    },
+    "id": "mekanism:module"
+  }
+}

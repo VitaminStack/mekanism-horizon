@@ -1,6 +1,6 @@
 # Known Issues
 
-As of 08.12.2026 (after Wave 5; last in-game acceptance: wave 1, 18.11.2026), version 0.2.0 (content mods `mekanismtools` and `mekanismadditions` 0.1.0). Collected from the blocker notes in [TODO.md](../TODO.md), [TOOLS.md](TOOLS.md), [ADDITIONS.md](ADDITIONS.md), [TESTLOG.md](TESTLOG.md) and the wave 1 session notes in [sessions/](sessions/). Content coverage against upstream: [PARITY.md](PARITY.md). Details and reasons are listed there. "Horizon limit" means: Horizon's content path or native hook API (`fdc87ae`, API 411) does not offer it.
+As of 08.12.2026 (after Wave 5; last in-game acceptance: wave 1, 18.11.2026), version 0.2.0 (content mod `mekanismtools` 0.1.0; `mekanismadditions` ships in the native package since Wave 6). Collected from the blocker notes in [TODO.md](../TODO.md), [TOOLS.md](TOOLS.md), [ADDITIONS.md](ADDITIONS.md), [TESTLOG.md](TESTLOG.md) and the wave 1 session notes in [sessions/](sessions/). Content coverage against upstream: [PARITY.md](PARITY.md). Details and reasons are listed there. "Horizon limit" means: Horizon's content path or native hook API (`fdc87ae`, API 411) does not offer it.
 
 ## General
 
@@ -67,7 +67,7 @@ These apply to all of the following: Metallurgic Infuser, Enrichment Chamber, Cr
 - **Hopper on the Bin:** a hopper sees two slots (input and a window of up to one stack). Whether a hopper below empties it fast enough is not measured.
 - **Personal Chest/Barrel security.** The owner is the placer's UUID in the block entity NBT. It is checked on right-click and on break; private unless the owner's Security Desk sets another mode (see the Seismic Vibrator and Security Desk section). Explosions, pistons and mods that read block entities directly bypass it. Operators are always allowed.
 - **No custom look in the menu:** it uses `minecraft:generic_9x6`, without a Mekanism texture.
-- **Chargepad** (Wave 5, not tested in game): charges through Horizon's item energy capability at the player's slots (the old blocker is gone). It takes energy on every side (upstream: back and bottom only; Horizon's energy faces are per block type), charges no Robits and no Curios slots, and has no active light or particles.
+- **Chargepad** (Wave 5, not tested in game): charges through Horizon's item energy capability at the player's slots (the old blocker is gone). It takes energy on every side (upstream: back and bottom only; Horizon's energy faces are per block type), charges no Curios slots, and has no active light or particles. Robits on it are charged since Wave 6.
 - **Logistical Sorter** (Wave 5, not tested in game, [sessions/w5-logistics.md](sessions/w5-logistics.md)): filter text comes from the item on the cursor (no text entry in Horizon's mod screens), so there are no wildcards; item filters compare ids only (fuzzy and exact match alike); min/max change by one per click; colours are stored but do nothing (transporters carry no colour); 26.3 has no material filter; items a transporter cannot deliver do not return to the sorter; no sound; a transporter shows no arm toward the sorter; settings are not kept on the item when the sorter is broken; at most 16 filters.
 - **Configuration Card** (Wave 5, not tested in game): copies side config, eject, redstone mode and the filters/settings of the Sorter, Oredictionificator and Digital Miner. Not copied: frequencies, QIO filters, upgrades. A paste onto a running Digital Miner does not restart its scan. Machine-to-factory pastes are allowed, but factories read no side config or redstone mode yet.
 - **Network Reader** (Wave 5, not tested in game): a network is the connected run of transmitters of one kind (arms of the block states), summed per block, since the port has no shared networks yet; no throughput and no needed amount, at most 4,096 blocks.
@@ -81,7 +81,7 @@ See the table in [TOOLS.md](TOOLS.md). In short:
 - **Paxel recipe** starts undamaged. It does not average the durability of the ingredients.
 - **Shield** shows the vanilla model instead of the Mekanism texture (Horizon's special model renderers draw only JSON models).
 - **Durability tooltip** ("HP", Wave 5) is appended at the end of the tooltip. **Mob spawn equipment** (Wave 5) is never enchanted, and its rolls are not drawn from the level's random (seeded by a copy of its state and the spawn position).
-- **Armor trims** have no Mekanism palettes; no advancements.
+- **Armor trims**: Mekanism's trim materials and palettes ship since Wave 6 (not tested in game, [sessions/w6-content-parity.md](sessions/w6-content-parity.md)); no advancements.
 - Pending tests: shield blocking, spear, horse/nautilus armor, anvil repair, enchanting, restart, multiplayer.
 
 ## Additions (`mekanismadditions`)
@@ -101,13 +101,13 @@ Pressurized Reaction Chamber, Isotopic Centrifuge and Solar Neutron Activator ar
 
 ## Not yet ported
 
-Missing blocks and items per mod: [PARITY.md](PARITY.md). In short (Mekanism Core unless noted, as of 08.12.2026 after Wave 5):
+Missing blocks and items per mod: [PARITY.md](PARITY.md). In short (Mekanism Core unless noted, as of 08.12.2026 after Wave 6):
 
-- **Machines and blocks:** Industrial Alarm, Resistive Heater, Fuelwood Heater, Dimensional Stabilizer, Cardboard Box, Modification Station.
-- **Gear and items:** MekaSuit, Meka-Tool, modules and module base, Upgrade item (`mekanism:upgrade`), Robit, Dirty Netherite Scrap. The Portable QIO Dashboard window on an item is missing.
-- **Additions:** balloons and baby mob spawn eggs (entities not built, see [sessions/w5-entities-paxel.md](sessions/w5-entities-paxel.md)).
-- **Built, but not tested in game:** Thermal Evaporation Plant, Thermoelectric Boiler (heated coolant not ported), Industrial Turbine and Fission Reactor (Wave 4), Fusion Reactor, Lasers, SPS, pellets and antimatter, Logistical Sorter, Chargepad, Configuration Card, Network Reader (Wave 5). Notes: [TODO.md](../TODO.md) and `sessions/w4-*.md`, `sessions/w5-*.md`.
-- **Horizon limit:** entities (balloons, baby mobs, Robit) are mostly not a Horizon limit since the check of 07.12.2026, only not built ([HORIZON_REQUESTS.md](HORIZON_REQUESTS.md), request 5).
+- **Machines and blocks:** none missing in Mekanism Core since Wave 6 ([PARITY.md](PARITY.md) lists what is left per category).
+- **Gear and items:** Upgrade item entry (`mekanism:upgrade`). The Robit (Wave 6, not tested in game) is a cat-template living type: no crafting or repair window, only the base skin drawn, cat sounds and cat habits stay ([sessions/w6-robit-qio.md](sessions/w6-robit-qio.md)). The Portable QIO Dashboard (Wave 6) is a chest menu, not the Dashboard screen.
+- **Additions:** balloons (Wave 6, [sessions/w6-additions-fold.md](sessions/w6-additions-fold.md)) are a content living type on the parrot template, as the Robit: drawn by an entity renderer, popped by a hit. Gaps: the parrot's hit box (0.5 x 0.9 instead of 0.4 x 0.45), its own behaviour switched off only through `NoAI`/`NoGravity`/`Silent` in the summon data (not tested in game), free balloons' motion is not saved (a reload restarts it at 0.04 up), the renderer draws the default colour for a frame before the synced colour arrives, and the latched balloon is drawn at the balloon's position (upstream adds the latched entity's interpolated offset). Baby mobs and their spawn eggs are not registered (no stand-in; upstream values only, `baby_logic.rs`).
+- **Built, but not tested in game:** Thermal Evaporation Plant, Thermoelectric Boiler (heated coolant not ported), Industrial Turbine and Fission Reactor (Wave 4), Fusion Reactor, Lasers, SPS, pellets and antimatter, Logistical Sorter, Chargepad, Configuration Card, Network Reader (Wave 5), Resistive and Fuelwood Heater, Industrial Alarm, Dimensional Stabilizer, Cardboard Box, Modification Station, Meka-Tool, MekaSuit, Robit, Portable QIO Dashboard (Wave 6). Notes: [TODO.md](../TODO.md) and `sessions/w4-*.md`, `sessions/w5-*.md`, `sessions/w6-*.md`.
+- **Horizon limit:** general entity types are not synced, drawn or moved on clients at the pin; the Robit works around it with a cat-template living type ([HORIZON_REQUESTS.md](HORIZON_REQUESTS.md), request 5).
 
 Current status: [TODO.md](../TODO.md).
 
@@ -119,7 +119,8 @@ Open a GitHub issue with the Horizon build (commit/nightly), native build name, 
 
 Details and feasibility per item: [ITEM_HOOKS.md](ITEM_HOOKS.md).
 
-- **Not registered**: Hazmat, MekaSuit, Meka-Tool, Geiger Counter, Dosimeter, Portable QIO Dashboard. A craftable item without a function would be fake. Reasons: missing systems (radiation, modules, QIO). The HDPE-Reinforced Elytra is registered since Wave 3 (plain elytra, [sessions/w3-hdpe-plastic.md](sessions/w3-hdpe-plastic.md)). The Crafting Formula works since Wave 4 (encode, invalid mark, sneak-use clear; not tested in game).
+- **Items:** The HDPE-Reinforced Elytra is registered since Wave 3 (plain elytra, [sessions/w3-hdpe-plastic.md](sessions/w3-hdpe-plastic.md)). The Crafting Formula works since Wave 4 (encode, invalid mark, sneak-use clear; not tested in game). The Portable QIO Dashboard is registered since Wave 6 (chest-menu window, not tested in game).
+- **Wave 6 modules** ([sessions/w6-modules-meka.md](sessions/w6-modules-meka.md)): Modification Station, Meka-Tool and MekaSuit built, not tested in game. Every module type has its effect (follow-up, §3b there) except Color Modulation, which the station refuses (no worn MekaSuit look to colour, [HORIZON_REQUESTS.md](HORIZON_REQUESTS.md) §9, and no colour input at the station), and the Hydrostatic Repulsor's swim boost (no swim speed attribute, §10). Partial: Shearing (mobs only), Farming (vanilla transforms), Gravitational flight is taken from survival players without a powered unit (the grant is saved, the mod's list is not), Dosimeter/Geiger on the action bar, boost key fixed to left Control. Mode-change key is sneak + use on the Meka-Tool only, no Module Tweaker, no worn MekaSuit model, the Meka-Tool shows the Disassembler model.
 - **Wave 1 gear** ([sessions/m11-gear.md](sessions/m11-gear.md)): Flamethrower, Free Runners and Scuba are accepted in game. The Flamethrower is a hitscan cone instead of a flame entity, Heat mode acts like Combat. Jetpack, Armored Jetpack and Armored Free Runners are built but not accepted in game. No armor model on the body, no key binding for modes (sneak + right-click instead), the Scuba Tank is on by default.
 - **Electric Bow** (Wave 4, not tested in game, [sessions/w4-bow-tnt-hooks.md](sessions/w4-bow-tnt-hooks.md)): shoots plain `minecraft:arrow` only (no spectral or tipped arrows), no bow enchantments (Power, Punch, Infinity, Multishot, Piercing), no random spread, the shooter's own motion is not added. A sneak + right-click (fire mode) may still show a short draw on the client. The energy of a shot is paid at the next tick of the held slot.
 - **Atomic Disassembler**: only the modes Normal and Vein Mining (sneak plus right-click). Slow, Fast and Off are missing. The mining speed is a fixed component. Energy only charges through Horizon's cubes and tablet logic, with no charging slot in the item. Without energy it mines nothing.

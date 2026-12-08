@@ -62,6 +62,12 @@
     "mekanism:laser_tractor_beam",
     "mekanism:antiprotonic_nucleosynthesizer",
     "mekanism:chargepad",
-    "mekanism:logistical_sorter"
+    "mekanism:logistical_sorter",
+    "#mekanism:heaters",
+    "mekanism:cardboard_box",
+    "mekanism:industrial_alarm",
+    "mekanism:dimensional_stabilizer",
+
+    "mekanism:modification_station"
   ]
 }

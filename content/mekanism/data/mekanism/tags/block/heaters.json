@@ -1,0 +1,7 @@
+{
+  "replace": false,
+  "values": [
+    "mekanism:fuelwood_heater",
+    "mekanism:resistive_heater"
+  ]
+}

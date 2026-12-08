@@ -1,7 +1,8 @@
 # Run from any current directory: .\scripts\Build-Content.ps1
-# Builds the content-only mods (mekanismtools and mekanismadditions; the list is in scripts/package_layout.py)
+# Builds the content-only mods (mekanismtools; the list is in scripts/package_layout.py)
 # and installs them into horizon-mods/. The native + content package mekanism is built by
-# scripts/Build-Native.ps1. It is assembled from content/mekanism, content/mekanismgenerators and
+# scripts/Build-Native.ps1. It is assembled from content/mekanism, content/mekanismgenerators,
+# content/mekanismadditions and
 # native/mekanism_native by scripts/assemble_mekanism.py.
 $ErrorActionPreference = 'Stop'
 # Horizon Launcher on Windows
@@ -29,13 +30,14 @@ New-Item -ItemType Directory -Force -Path $ModFolder | Out-Null
 $Python = (Get-Command python -ErrorAction Stop).Source
 # Only the content-only mods go to horizon-mods/. The mekanism package carries native code: the launcher
 # builds it and installs it into horizon-native-mods/ (scripts/Build-Native.ps1). A copy in horizon-mods/
-# would claim the namespaces mekanism and mekanismgenerators a second time.
+# would claim the namespaces mekanism, mekanismgenerators and mekanismadditions a second time.
 $Packages = [ordered]@{}
 foreach ($Mod in (& $Python -c "import sys; sys.path.insert(0, r'$Root\scripts'); import package_layout as p; print(' '.join(p.CONTENT_MODS))").Split(' ')) {
     $Packages[$Mod] = Join-Path $Root "content\$Mod"
 }
-# The content packages mekanism and mekanismgenerators from before Horizon 8a268c6 clash with the native package.
-foreach ($Old in 'mekanism.hmod', 'mekanismgenerators.hmod') {
+# The content packages mekanism and mekanismgenerators from before Horizon 8a268c6, and mekanismadditions from
+# before Wave 6, clash with the native package, which owns their namespaces now.
+foreach ($Old in 'mekanism.hmod', 'mekanismgenerators.hmod', 'mekanismadditions.hmod') {
     Remove-Item -LiteralPath (Join-Path $ModFolder $Old) -ErrorAction SilentlyContinue
 }
 

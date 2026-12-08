@@ -1,0 +1,31 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "key": {
+    "#": "mekanism:teleportation_core",
+    "A": "#c:alloys/ultimate",
+    "H": "#c:pellets/antimatter",
+    "P": "mekanism:module_base"
+  },
+  "pattern": [
+    "A#A",
+    "APA",
+    "HHH"
+  ],
+  "result": {
+    "components": {
+      "minecraft:rarity": "epic",
+      "minecraft:custom_data": {
+        "mekanism_module": "mekanism:teleportation_unit"
+      },
+      "minecraft:custom_model_data": {
+        "strings": [
+          "teleportation_unit"
+        ]
+      },
+      "minecraft:item_name": {
+        "translate": "module.mekanism.teleportation_unit"
+      }
+    },
+    "id": "mekanism:module"
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "#": "#c:storage_blocks/refined_glowstone",
+    "A": "#c:alloys/elite",
+    "D": "#c:storage_blocks/diamond",
+    "H": "#c:pellets/polonium",
+    "P": "mekanism:module_base"
+  },
+  "pattern": [
+    "A#A",
+    "DPD",
+    "HHH"
+  ],
+  "result": {
+    "components": {
+      "minecraft:rarity": "rare",
+      "minecraft:custom_data": {
+        "mekanism_module": "mekanism:fortune_unit"
+      },
+      "minecraft:custom_model_data": {
+        "strings": [
+          "fortune_unit"
+        ]
+      },
+      "minecraft:item_name": {
+        "translate": "module.mekanism.fortune_unit"
+      }
+    },
+    "id": "mekanism:module"
+  }
+}

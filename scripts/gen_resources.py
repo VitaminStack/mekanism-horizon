@@ -41,8 +41,19 @@ def put(rel, obj, ns=NS):
     path.write_text(json.dumps(obj, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
 
 
+# W6 content parity: armor trim materials (`MekanismTrimMaterials`; `trimMaterial(...)` on the ingots, the
+# fluorite gem and the pellets in `PrimaryResource`, `MiscResource`, `MekanismItems`). The item carries
+# `minecraft:provides_trim_material`; the `trim_material` files and their palettes come from import_upstream.py.
+TRIM_MATERIALS = {**{f'ingot_{m}': m for m in ('osmium', 'tin', 'lead', 'uranium', 'bronze', 'steel',
+                                                'refined_obsidian', 'refined_glowstone')},
+                  'fluorite_gem': 'fluorite',
+                  **{f'pellet_{m}': m for m in ('antimatter', 'plutonium', 'polonium')}}
+
+
 def item(id_, template='minecraft:iron_ingot', stack=64, ns=NS, components=None, rarity='common'):
     registry[ns]['items'].append(id_)
+    if ns == NS and id_ in TRIM_MATERIALS:
+        components = {**(components or {}), 'minecraft:provides_trim_material': f'{NS}:{TRIM_MATERIALS[id_]}'}
     put(f'data/{ns}/horizon/item/{id_}.json', {'template': template, 'rarity': rarity, 'max_stack_size': stack,
                                                **({'components': components} if components else {})}, ns)
 
@@ -779,7 +790,28 @@ for qid, (qslots, qdata) in QIO_MENUS.items():
                                                     'default_state': {'facing': 'north', 'active': 'false'}})
     SPECIAL_IDS.append(qid)
     put(f'data/{NS}/horizon/menu/{qid}.json', {'slots': qslots, 'data_slots': qdata, 'results': []})
+# Wave 6 (native/.../qio_portable.rs): the Portable QIO Dashboard (`ItemPortableQIODashboard`: stacksTo 1,
+# Rarity.RARE). Its window is a mod chest menu (`open_menu`), so it declares no menu type.
+item('portable_qio_dashboard', stack=1, rarity='rare')
 # --- end M08 QIO ---
+# --- Wave 6 Robit (native/.../robit.rs, robits.rs; session w6-robit-qio). `ItemRobit`: stacksTo 1, Rarity.RARE.
+# The entity is a content living type on the cat template (tameable: follows and teleports to its owner, sits; a
+# native general entity is neither sent to clients nor movable at 8a268c6). `EntityRobit.getDefaultAttributes`:
+# max health 1, movement speed 0.3. Its menu is a mod chest menu (no menu type).
+item('robit', stack=1, rarity='rare')
+put(f'data/{NS}/horizon/entity_type/robit.json', {
+    'template': 'minecraft:cat',
+    'attributes': {'minecraft:max_health': 1.0, 'minecraft:movement_speed': 0.3},
+})
+# Upstream draws the item and the entity with the special model type `mekanism:robit` (RenderRobitItem, RenderRobit)
+# over `mekanism:robit/robit` with the skin's entity texture. Here a plain model with the base skin's first texture;
+# the entity textures join the block atlas (import_upstream.py adds `entity/robit` to `assets/minecraft/atlases/blocks.json`).
+put(f'assets/{NS}/items/robit.json', {'model': {'type': 'minecraft:model', 'model': f'{NS}:item/robit'}})
+put(f'assets/{NS}/models/item/robit.json', {
+    'parent': f'{NS}:robit/robit',
+    'textures': {'robit': f'{NS}:entity/robit/robit', 'particle': f'{NS}:item/robit_particle'},
+})
+# --- end Wave 6 Robit ---
 # --- M08 Seismic Vibrator, Seismic Reader, Security Desk (native/.../seismics.rs, securities.rs) ---
 # Both blocks are two high (`AttributeHasBounding.ABOVE_ONLY`): the top is a `mekanism:bounding_block`, the
 # model reaches y 32. One hidden menu slot each; data = seismic.rs / security.rs DATA_LEN (2).
@@ -840,6 +872,116 @@ SPECIAL_IDS.append('chargepad')
 item('configuration_card', stack=1, rarity='uncommon')
 item('network_reader', stack=1, rarity='uncommon')
 # --- end Wave 5 logistics ---
+# --- Wave 6 heaters and utility blocks (native/.../heater.rs, heaters.rs, alarms.rs, stabilizer.rs, stabilizers.rs,
+# cardboard.rs, cardboards.rs). Resistive and Fuelwood Heater, Dimensional Stabilizer: BlockTile strength 3.5 / 16,
+# `active` while heating or loading; one menu slot (energy or fuel slot); data = heater.rs R_DATA_LEN 10 / F_DATA_LEN 7,
+# stabilizer.rs DATA_LEN 4. The stabilizer has no facing (`.without(AttributeStateFacing)`).
+ACTIVE_STATE = {'state_properties': {'active': {'type': 'boolean'}}, 'default_state': {'facing': 'north', 'active': 'false'}}
+for hid, hdata in (('resistive_heater', 10), ('fuelwood_heater', 7)):
+    block(hid, 'minecraft:barrel', 3.5, 16.0, extra=ACTIVE_STATE, occludes=hid == 'fuelwood_heater')
+    SPECIAL_IDS.append(hid)
+    put(f'data/{NS}/horizon/menu/{hid}.json', {'slots': 1, 'data_slots': hdata, 'results': []})
+block('dimensional_stabilizer', 'minecraft:barrel', 3.5, 16.0, extra=ACTIVE_STATE)
+SPECIAL_IDS.append('dimensional_stabilizer')
+put(f'data/{NS}/horizon/menu/dimensional_stabilizer.json', {'slots': 1, 'data_slots': 4, 'results': []})
+
+ALL_FACINGS = ['down', 'up', 'north', 'south', 'west', 'east']
+
+
+def alarm_boxes(facing):
+    """`BlockShapes.INDUSTRIAL_ALARM` (base and lamp, `rotateAllInitialDown`): the base against the block it hangs on."""
+    up = [(5, 0, 5, 11, 1, 11), (6, 1, 6, 10, 5, 10)]  # standing on the floor (facing up)
+    out = []
+    for x0, h0, z0, x1, h1, z1 in up:
+        lo, hi = {'up': (h0, h1), 'south': (h0, h1), 'east': (h0, h1)}.get(facing, (16 - h1, 16 - h0))
+        box = {'up': (x0, lo, z0, x1, hi, z1), 'down': (x0, lo, z0, x1, hi, z1),
+               'north': (x0, z0, lo, x1, z1, hi), 'south': (x0, z0, lo, x1, z1, hi),
+               'west': (lo, z0, x0, hi, z1, x1), 'east': (lo, z0, x0, hi, z1, x1)}[facing]
+        out.append([v / 16 for v in box])
+    return out
+
+
+# Industrial Alarm (`BlockIndustrialAlarm`): strength 2 / 2.4, no tool needed, faces the clicked face (six ways),
+# `active` while powered; no menu.
+ALARM_SHAPES = {'properties': ['facing'], 'values': {f: alarm_boxes(f) for f in ALL_FACINGS}}
+block('industrial_alarm', 'minecraft:iron_block', 2.0, 2.4, requires_tool=False, sounds=STONE, occludes=False, extra={
+    'state_properties': {'facing': {'type': 'enum', 'values': ALL_FACINGS}, 'active': {'type': 'boolean'}},
+    'default_state': {'facing': 'up', 'active': 'false'}, 'shapes': ALARM_SHAPES, 'collision_shapes': ALARM_SHAPES})
+SPECIAL_IDS.append('industrial_alarm')
+# Cardboard Box (`BlockCardboardBox`, `ItemBlockCardboardBox`): strength 0.5 / 0.6, no tool (stacks to 64 here, upstream 16:
+# a content block's item takes no stack size), `storage`
+# while it holds a block. No menu; the boxed block lives in its block entity (cardboards.rs).
+block('cardboard_box', 'minecraft:iron_block', 0.5, 0.6, requires_tool=False, sounds=STONE, extra={
+    'state_properties': {'storage': {'type': 'boolean'}}, 'default_state': {'storage': 'false'}})
+# --- end Wave 6 heaters and utility blocks ---
+
+# --- W6 modules (session w6-modules-meka; native/.../module.rs rules, modules.rs hooks) ---
+# Module Base and Module (`MekanismItems.MODULE_BASE`, `MODULE`: plain items). Upstream keeps a module's type in its
+# `mekanism:module_type` data component; here it is `custom_data.mekanism_module`, plus a `custom_model_data` string
+# (the type's path) that the item definition selects the texture by. import_upstream.py rewrites the module recipes
+# so; the Modification Station writes the same components on a module it takes out (`modules::module_stack`).
+item('module_base')
+item('module')
+MODULE_TYPES = [(NS, m) for m in (
+    'energy_unit', 'color_modulation_unit', 'laser_dissipation_unit', 'radiation_shielding_unit',
+    'excavation_escalation_unit', 'attack_amplification_unit', 'farming_unit', 'shearing_unit', 'silk_touch_unit',
+    'fortune_unit', 'blasting_unit', 'vein_mining_unit', 'teleportation_unit', 'electrolytic_breathing_unit',
+    'inhalation_purification_unit', 'vision_enhancement_unit', 'nutritional_injection_unit', 'dosimeter_unit',
+    'geiger_unit', 'jetpack_unit', 'charge_distribution_unit', 'gravitational_modulating_unit', 'elytra_unit',
+    'locomotive_boosting_unit', 'gyroscopic_stabilization_unit', 'hydrostatic_repulsor_unit', 'motorized_servo_unit',
+    'hydraulic_propulsion_unit', 'magnetic_attraction_unit', 'frost_walker_unit', 'soul_surfer_unit')] + [
+    (GEN, 'solar_recharging_unit'), (GEN, 'geothermal_generator_unit')]
+for mns, mpath in MODULE_TYPES:
+    put(f'assets/{NS}/models/item/module/{mpath}.json',
+        {'parent': 'minecraft:item/generated', 'textures': {'layer0': f'{mns}:item/module/{mpath}'}})
+put(f'assets/{NS}/items/module.json', {'model': {
+    'type': 'minecraft:select', 'property': 'minecraft:custom_model_data', 'index': 0,
+    'cases': [{'when': mpath, 'model': {'type': 'minecraft:model', 'model': f'{NS}:item/module/{mpath}'}}
+              for _, mpath in MODULE_TYPES],
+    'fallback': {'type': 'minecraft:model', 'model': f'{NS}:item/module/generic_unit'}}})
+put(f'assets/{NS}/models/item/module/generic_unit.json',
+    {'parent': 'minecraft:item/generated', 'textures': {'layer0': f'{NS}:item/module/generic_unit'}})
+FIRE_PROOF = {'types': '#minecraft:is_fire'}
+# Meka-Tool (`ItemMekaTool`: stack 1, epic, fire resistant): no durability (stick template), every pickaxe/axe/shovel/
+# hoe block drops (upstream: every block but `#mekanism:incorrect_for_meka_tool`, which is empty), base speed 4
+# (`mekaToolBaseEfficiency`; the native mod scales it by the Excavation Escalation Unit and the energy), attack 4 and
+# speed -2.4 (`mekaToolBaseDamage`, `mekaToolAttackSpeed`; the native mod adds the Attack Amplification Unit).
+item('meka_tool', 'minecraft:stick', stack=1, rarity='epic', components={
+    'minecraft:damage_resistant': FIRE_PROOF,
+    'minecraft:attribute_modifiers': [
+        {'type': 'minecraft:attack_damage', 'amount': 4.0, 'id': 'minecraft:base_attack_damage',
+         'operation': 'add_value', 'slot': 'mainhand'},
+        {'type': 'minecraft:attack_speed', 'amount': -2.4, 'id': 'minecraft:base_attack_speed',
+         'operation': 'add_value', 'slot': 'mainhand'}],
+    'minecraft:tool': {'rules': [{'blocks': f'#minecraft:mineable/{tool}', 'correct_for_drops': True}
+                                 for tool in ('pickaxe', 'axe', 'shovel', 'hoe')],
+                       'default_mining_speed': 4.0, 'damage_per_block': 0},
+})
+# Upstream's Meka-Tool model is an OBJ (`neoforge:obj`); it shows the Atomic Disassembler's model here.
+put(f'assets/{NS}/items/meka_tool.json', {'model': {'type': 'minecraft:model', 'model': f'{NS}:item/atomic_disassembler'}})
+# MekaSuit (`ItemMekaSuitArmor`: stack 1, epic, fire resistant, netherite's armour: `MekanismStartupConfig` defaults
+# 3/8/6/3, toughness 3, knockback resistance 0.1). No durability; worn without a look (upstream draws an OBJ model).
+for piece, slot, points in (('helmet', 'head', 3), ('bodyarmor', 'chest', 8), ('pants', 'legs', 6), ('boots', 'feet', 3)):
+    mid = f'minecraft:armor.{slot}'
+    item(f'mekasuit_{piece}', 'minecraft:stick', stack=1, rarity='epic', components={
+        'minecraft:equippable': {'slot': slot},
+        'minecraft:damage_resistant': FIRE_PROOF,
+        'minecraft:attribute_modifiers': [
+            {'type': 'minecraft:armor', 'amount': float(points), 'id': mid, 'operation': 'add_value', 'slot': slot},
+            {'type': 'minecraft:armor_toughness', 'amount': 3.0, 'id': mid, 'operation': 'add_value', 'slot': slot},
+            {'type': 'minecraft:knockback_resistance', 'amount': 0.1, 'id': mid, 'operation': 'add_value',
+             'slot': slot}]})
+    # Upstream tints the second layer with `mekanism:color_modulation_unit`, unknown here: the plain model.
+    put(f'assets/{NS}/items/mekasuit_{piece}.json',
+        {'model': {'type': 'minecraft:model', 'model': f'{NS}:item/mekasuit_{piece}'}})
+# Modification Station (`BlockTileModel`, BlockTile strength 3.5 / 16): faces the placer horizontally, three bounding
+# blocks (above, right, right-above). Menu: module, container and energy slots; data = module.rs STATION_DATA.
+block('modification_station', 'minecraft:iron_block', 3.5, 16.0, sounds=STONE, occludes=False, extra={
+    'state_properties': {'facing': {'type': 'enum', 'values': ['north', 'south', 'east', 'west']}},
+    'default_state': {'facing': 'north'}})
+SPECIAL_IDS.append('modification_station')
+put(f'data/{NS}/horizon/menu/modification_station.json', {'slots': 3, 'data_slots': 22, 'results': []})
+# --- end W6 modules ---
 
 # Base tag for hand-written blocks; import_upstream.py merges Mekanism's own tags into it.
 put('data/minecraft/tags/block/mineable/pickaxe.json',
@@ -963,6 +1105,13 @@ block('supercharged_coil', 'minecraft:iron_block', 3.5, 16.0, sounds=STONE, occl
     'state_properties': {'facing': {'type': 'enum', 'values': ['down', 'up', 'north', 'south', 'west', 'east']}},
     'default_state': {'facing': 'up'}})
 # --- end W5 nuclear chain ---
+
+# --- W6 content parity (session w6-content-parity) ---
+# Dirty Netherite Scrap (`MekanismItems.DIRTY_NETHERITE_SCRAP`, `Properties::fireResistant`): the Crusher's
+# output from ancient debris, enriched into netherite scrap. Model, texture, name and its two
+# `processing/netherite` recipes are upstream's, brought by import_upstream.py.
+item('dirty_netherite_scrap', 'minecraft:netherite_scrap', components={'minecraft:damage_resistant': {'types': '#minecraft:is_fire'}})
+# --- end W6 content parity ---
 
 # Hand-written content stays declared too, so the importer covers it.
 for ns, reg in registry.items():

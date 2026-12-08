@@ -25,6 +25,10 @@ pub mod factory;
 #[path = "../../../native/mekanism_native/src/chargepad.rs"]
 pub mod chargepad;
 
+/// The Robit's values, energy and smelting (Wave 6).
+#[path = "../../../native/mekanism_native/src/robit.rs"]
+pub mod robit;
+
 #[path = "../../../native/mekanism_native/src/sorter.rs"]
 pub mod sorter;
 
@@ -63,6 +67,9 @@ pub mod transporter;
 /// Canteen, Gauge Dropper and Atomic Disassembler rules (M11).
 #[path = "../../../native/mekanism_native/src/gear.rs"]
 pub mod gear;
+/// Module system: Meka-Tool and MekaSuit modules (W6).
+#[path = "../../../native/mekanism_native/src/module.rs"]
+pub mod module;
 /// Bins (M08).
 #[path = "../../../native/mekanism_native/src/bin.rs"]
 pub mod bin;
@@ -275,3 +282,18 @@ pub mod sideconfig;
 /// Mekanism Tools' spawn equipment rolls (M12, `MobEquipmentHelper`).
 #[path = "../../../native/mekanism_native/src/mob_gear.rs"]
 pub mod mob_gear;
+#[path = "../../../native/mekanism_native/src/balloon_logic.rs"]
+pub mod balloon_logic;
+#[path = "../../../native/mekanism_native/src/baby_logic.rs"]
+pub mod baby_logic;
+
+
+/// Resistive and Fuelwood Heater rules and values (Wave 6).
+#[path = "../../../native/mekanism_native/src/heater.rs"]
+pub mod heater;
+/// Dimensional Stabilizer grid, usage and tickets diff (Wave 6).
+#[path = "../../../native/mekanism_native/src/stabilizer.rs"]
+pub mod stabilizer;
+/// Cardboard Box refusals (Wave 6).
+#[path = "../../../native/mekanism_native/src/cardboard.rs"]
+pub mod cardboard;

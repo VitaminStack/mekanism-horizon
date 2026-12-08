@@ -1,0 +1,32 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "#": "mekanism:geiger_counter",
+    "A": "#c:alloys/advanced",
+    "H": "mekanism:hdpe_sheet",
+    "P": "mekanism:module_base"
+  },
+  "pattern": [
+    "A#A",
+    "APA",
+    "HHH"
+  ],
+  "result": {
+    "components": {
+      "minecraft:rarity": "uncommon",
+      "minecraft:custom_data": {
+        "mekanism_module": "mekanism:geiger_unit"
+      },
+      "minecraft:custom_model_data": {
+        "strings": [
+          "geiger_unit"
+        ]
+      },
+      "minecraft:item_name": {
+        "translate": "module.mekanism.geiger_unit"
+      }
+    },
+    "id": "mekanism:module"
+  }
+}

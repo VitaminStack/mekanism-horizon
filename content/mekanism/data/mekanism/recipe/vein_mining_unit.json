@@ -1,0 +1,34 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "#": "minecraft:diamond_pickaxe",
+    "A": "#c:alloys/elite",
+    "H": "#c:pellets/polonium",
+    "P": "mekanism:module_base",
+    "s": "minecraft:diamond_shovel",
+    "x": "minecraft:diamond_axe"
+  },
+  "pattern": [
+    "A#A",
+    "xPs",
+    "HHH"
+  ],
+  "result": {
+    "components": {
+      "minecraft:rarity": "rare",
+      "minecraft:custom_data": {
+        "mekanism_module": "mekanism:vein_mining_unit"
+      },
+      "minecraft:custom_model_data": {
+        "strings": [
+          "vein_mining_unit"
+        ]
+      },
+      "minecraft:item_name": {
+        "translate": "module.mekanism.vein_mining_unit"
+      }
+    },
+    "id": "mekanism:module"
+  }
+}

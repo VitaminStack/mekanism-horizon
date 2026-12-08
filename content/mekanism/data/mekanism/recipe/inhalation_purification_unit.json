@@ -1,0 +1,33 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "#": "mekanism:hazmat_mask",
+    "A": "#c:alloys/elite",
+    "H": "#c:pellets/polonium",
+    "P": "mekanism:module_base",
+    "o": "mekanism:scuba_mask"
+  },
+  "pattern": [
+    "A#A",
+    "APA",
+    "HoH"
+  ],
+  "result": {
+    "components": {
+      "minecraft:rarity": "rare",
+      "minecraft:custom_data": {
+        "mekanism_module": "mekanism:inhalation_purification_unit"
+      },
+      "minecraft:custom_model_data": {
+        "strings": [
+          "inhalation_purification_unit"
+        ]
+      },
+      "minecraft:item_name": {
+        "translate": "module.mekanism.inhalation_purification_unit"
+      }
+    },
+    "id": "mekanism:module"
+  }
+}

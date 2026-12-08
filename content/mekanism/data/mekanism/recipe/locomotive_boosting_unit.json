@@ -1,0 +1,32 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "key": {
+    "#": "minecraft:diamond_leggings",
+    "A": "#c:alloys/elite",
+    "E": "mekanism:energy_tablet",
+    "H": "#c:pellets/polonium",
+    "P": "mekanism:module_base"
+  },
+  "pattern": [
+    "A#A",
+    "EPE",
+    "HHH"
+  ],
+  "result": {
+    "components": {
+      "minecraft:rarity": "rare",
+      "minecraft:custom_data": {
+        "mekanism_module": "mekanism:locomotive_boosting_unit"
+      },
+      "minecraft:custom_model_data": {
+        "strings": [
+          "locomotive_boosting_unit"
+        ]
+      },
+      "minecraft:item_name": {
+        "translate": "module.mekanism.locomotive_boosting_unit"
+      }
+    },
+    "id": "mekanism:module"
+  }
+}

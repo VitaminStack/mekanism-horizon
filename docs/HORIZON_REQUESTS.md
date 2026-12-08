@@ -10,7 +10,7 @@ Order: by how much of Mekanism one change unlocks.
 | 2 | Sides per block entity, position in the container hooks | Side configuration of all machines, Configurator modes, Rotary Condensentrator input/output by mode, Chemical Washer input check, Gas-Burning Generator front | none | **still missing** | solved: capabilities per `BlockSide` |
 | 3 | Mod fluids (fluid, world block, bucket) | 22 buckets and 22 fluid blocks of Mekanism and Generators, Fluidic Plenisher with Mekanism fluids | fluids only in tanks | **still missing** | solved: content `fluid/` with `world` |
 | 4 | Projectiles from mod items | Electric Bow | none (a hitscan shot would not be a bow) | **not needed**: possible with today's API | - |
-| 5 | Native entities | Robit, Balloons, baby mobs, spawn eggs, walkie-talkie network | none | **mostly not needed**: only to check again once an entity is built | - |
+| 5 | Native entities | Robit, Balloons, baby mobs, spawn eggs, walkie-talkie network | balloons on a parrot-template living type (Wave 6) | **partly needed**: the Robit (cat) and the balloon (parrot) are built on content living types (Wave 6); general entity types are unusable at the pin | **open**: general entities are not tracked to clients (no render, hit, interact); no monster templates for content types |
 | 6 | Explosion strength | Obsidian TNT radius 12 and fuse time | vanilla TNT behavior | **not needed**: possible with today's API | - |
 | 7 | Saved data per entity, block breaks without a player | Radiation doses of mobs, radiation from blocks broken by explosions or pistons | only players carry a dose; only player breaks let radiation out | **narrowed**: only the block entity's last NBT on removal is missing | solved: hook `pre_remove_side_effects` |
 
@@ -39,7 +39,7 @@ Per request:
 - **2** still missing. Faces are part of `ModContainer` and of the energy declaration per block type; no hook takes a position or block entity for them.
 - **3** still missing. `docs/native-mods.md` ("A mod's own fluids in tanks") says so itself: no source or flowing blocks of a mod's fluid, no buckets. Items can hold a mod fluid since API 147 (`native_item_fluid_tank`).
 - **4** not needed. In the trait: `use_duration` and `use_animation` (API 90: a mod item is used over time with the bow pose), `on_use_tick` and `release_using` (API 131: "a bow-like item shoots by its charge"), and `Host::summon(dimension, kind, pos, nbt)` (API 59) spawns `minecraft:arrow` with `Motion`, `Owner` and fire in its NBT. The earlier finding ("only `minecraft:bow`") holds only for vanilla's own draw and shot path.
-- **5** mostly not needed. In the trait: `register_goals` (own AI per mob), `mob_submit` and `Host::draw_model` (own model), `interact_entity` (right-click on an entity), `Host::attachments(Holder::Entity(id))` (saved data per entity), `Host::summon`, and `biome_modifier` `add_spawns` in content (`docs/mods.md`). The entity itself is still a content `entity_type` on a vanilla template. Whether that is enough for the Robit (inventory menu, follow and pick-up) shows only once it is built.
+- **5** mostly not needed. In the trait: `register_goals` (own AI per mob), `mob_submit` and `Host::draw_model` (own model), `interact_entity` (right-click on an entity), `Host::attachments(Holder::Entity(id))` (saved data per entity), `Host::summon`, and `biome_modifier` `add_spawns` in content (`docs/mods.md`). The entity itself is still a content `entity_type` on a vanilla template. Whether that is enough for the Robit (inventory menu, follow and pick-up) shows only once it is built. **Wave 6 (`docs/sessions/w6-robit-qio.md`):** the Robit works on the cat template with `entity_tick_post`, `entity_interact`, entity attachments, `summon`, `MobRef::move_to`, a chest menu and an entity renderer. Still missing: general entity types (`declare_general_entity`) at `8a268c6` are not sent to clients, not drawn, not pickable, do not move (`teleport_to` is a no-op in the same level) and have no health, name or capabilities; content living types cannot drop their template's goals or sounds; entity renderers have no host, so per-entity data (the Robit's skin) cannot reach the draw.
 - **6** not needed. `Host::summon("minecraft:tnt", pos, {fuse, explosion_power})`: primed TNT reads `explosion_power` from its NBT (`entity_nbt.rs:2509-2547`). `Host::explode` itself is not in the trait yet.
 - **7** narrowed. Saved data per entity exists (`Host::attachments(Holder::Entity(id))`). `block_changed` (in the trait) hears every `Level.setBlock` with the old and new state, explosions, pistons and `/setblock` included, but gets only a `LevelHost`, not the block entity's NBT. What remains to ask for: the last NBT of a mod block entity when it is removed for any reason.
 
@@ -101,6 +101,11 @@ A helper that matches a crafting grid (`match_crafting(grid) -> Option<ItemStack
 
 **Unlocks.** Robit, the Additions' balloons, baby mobs, spawn eggs and the walkie-talkie network. This is the largest request and the one with the least gain per effort.
 
+**Status after Wave 6 (2026-12-08, `8a268c6`, names checked in the `11cd4438` prebuilt API; [sessions/w6-additions-fold.md](sessions/w6-additions-fold.md)).** `mekanismadditions` is now a namespace of the native package, so its entity types can be declared. Two gaps remain, and these are what to ask for:
+
+- **Client tracking of general entity types** (the design's stage 5, `docs/design/mod-api/general-entity-types.md`). A `declare_general_entity` row ticks, saves and holds attachments on the server, but it is never sent to clients. As a result `register_entity_renderers` draws nothing for it, it cannot be picked, so `attack_entity` and `entity_interact` never fire for it, and projectiles do not hurt it. Typed `/summon` and selectors do not know general types either (`general.rs` `selector_target`). The balloon therefore does not use a general type: like the Robit it is a content living type, here on the parrot template, with the parrot's behaviour switched off per entity (`NoAI`, `NoGravity`, `Silent`) and drawn by an entity renderer. What the parrot leaves: its hit box (0.5 x 0.9, upstream 0.4 x 0.45) and a living entity's hurt path where upstream has a plain `Entity`. Asked, so that such entities need no living template: tracking with a spawn snapshot, renderer handoff, picking (`attack_entity`/`hurt` for general rows), an own hit box per general type, and the client's `/summon` parser.
+- **Monster templates for content `entity_type`**: `minecraft:creeper`, `skeleton`, `stray`, `bogged`, `parched`, `wither_skeleton`, `enderman` (with `attributes`, a dimension scale, and `declare_spawn_placement`). Alternatively, a native general type with category `Monster` on a vanilla mob class. This unlocks the seven `mekanismadditions:baby_*` types, their biome spawns (`biome_modifier` `add_spawns`, weight `ceil(adult * 0.05)`, group size `ceil(n * 0.5)`) and the spawn eggs. Upstream's values wait in `native/mekanism_native/src/baby_logic.rs`. No stand-in is built meanwhile (porting manager's decision of 2026-12-08): scaled vanilla mobs would not be upstream's entities.
+
 ## 6. Explosion strength
 
 **Problem.** A content block can only take over the `tnt` template: radius 4, fuse 80 ticks ([ADDITIONS.md](ADDITIONS.md)). Whether the host has a call to cause an explosion was not checked.
@@ -116,6 +121,39 @@ A helper that matches a crafting grid (`match_crafting(grid) -> Option<ItemStack
 **Proposal.** A saved, mod-owned compound per entity (read and write by entity id, like the block-entity NBT), and a server hook when a mod block entity is removed for any reason, with its last NBT.
 
 **Unlocks.** Radiation sickness for mobs (and the Dosimeter on a mob), radiation from waste barrels and tanks lost to explosions.
+
+## 8. Block hardness for native item rules
+
+**Problem.** The Meka-Tool's energy per block depends on the block's hardness (`ItemMekaTool.getDestroyEnergy`:
+half for blocks of hardness 0, as grass or torches). The native mod sees a block id and its state, not its
+destroy time ([sessions/w6-modules-meka.md](sessions/w6-modules-meka.md)).
+
+**Proposal.** A host read `block_hardness(state) -> f32` (vanilla `BlockState.getDestroySpeed`), both sides.
+
+**Unlocks.** Upstream's Meka-Tool and vein mining energy for soft blocks.
+
+**Answered.** `HostBlockStates::block_states(host).destroy_speed(state)` reads it (the lasers already used it); the
+Meka-Tool, its vein mining and the Blasting Unit use it since the W6 module follow-up.
+
+## 9. Custom worn armour models
+
+**Problem.** The MekaSuit is drawn with OBJ models and a tint from the Color Modulation Unit (`MekaSuitArmor`,
+`ColorModulationTint`). Horizon content has equipment assets (flat layer textures) only, no worn OBJ armour model,
+and upstream ships no flat MekaSuit layer texture ([sessions/w6-modules-meka.md](sessions/w6-modules-meka.md) §4).
+
+**Proposal.** A client part hook to draw a worn piece from a block/item model id, with a per-stack ARGB tint.
+
+**Unlocks.** The MekaSuit's look and the Color Modulation Unit (refused at the station until then).
+
+## 10. Swim speed attribute
+
+**Problem.** The Hydrostatic Repulsor Unit's `swim_boost` (4 units) adds NeoForge's `neoforge:swim_speed` attribute;
+vanilla has no swim speed attribute and Horizon adds none.
+
+**Proposal.** A `neoforge:swim_speed`-style attribute applied to swimming, or a living swim-speed hook like
+`living_speed`.
+
+**Unlocks.** The swim boost of the Hydrostatic Repulsor Unit.
 
 ## Not a Horizon limit
 

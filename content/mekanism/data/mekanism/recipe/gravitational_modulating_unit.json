@@ -1,0 +1,32 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "key": {
+    "#": "#c:nether_stars",
+    "A": "#c:alloys/ultimate",
+    "E": "mekanism:ultimate_induction_provider",
+    "H": "#c:pellets/antimatter",
+    "P": "mekanism:module_base"
+  },
+  "pattern": [
+    "A#A",
+    "EPE",
+    "HHH"
+  ],
+  "result": {
+    "components": {
+      "minecraft:rarity": "epic",
+      "minecraft:custom_data": {
+        "mekanism_module": "mekanism:gravitational_modulating_unit"
+      },
+      "minecraft:custom_model_data": {
+        "strings": [
+          "gravitational_modulating_unit"
+        ]
+      },
+      "minecraft:item_name": {
+        "translate": "module.mekanism.gravitational_modulating_unit"
+      }
+    },
+    "id": "mekanism:module"
+  }
+}

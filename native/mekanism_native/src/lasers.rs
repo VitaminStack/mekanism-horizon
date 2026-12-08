@@ -227,8 +227,21 @@ fn fire(host: &mut dyn ServerHost, pos: [i32; 3], k: Kind, firing: i32, nbt: &mu
                 continue;
             }
         }
-        let damage = laser::damage(remaining);
+        // Worn MekaSuit pieces with the Laser Dissipation Unit take a share of the beam and let
+        // another share through (`TileEntityBasicLaser`, `LaserDissipationHandler`).
+        let (dissipation, refraction) = super::modules::laser_shielding(&*host, e);
+        if dissipation > 0.0 {
+            remaining = (remaining as f32 * (1.0 - dissipation.min(1.0))) as i32;
+            if remaining <= 0 {
+                break;
+            }
+        }
+        let refracted = (remaining as f32 * refraction.min(1.0)) as i32;
+        let damage = laser::damage(remaining - refracted);
         if damage <= 0.0 {
+            if refracted > 0 {
+                continue;
+            }
             break;
         }
         if !e.fire_immune(&*host).unwrap_or(true) {

@@ -4,6 +4,19 @@
       "type": "minecraft:directory",
       "prefix": "mek_liquid/",
       "source": "mek_liquid"
+    },
+    {
+      "type": "minecraft:directory",
+      "source": "entity/robit",
+      "prefix": "entity/robit/"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "mekanismadditions:entity/balloon"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "mekanismadditions:entity/balloon_string"
     }
   ]
 }

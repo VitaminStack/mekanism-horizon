@@ -1,14 +1,16 @@
 id = "mekanism"
 name = "Mekanism Horizon (Prototype)"
 version = "0.3.0"
-description = "Unofficial experimental Mekanism port: Mekanism and Mekanism: Generators content with the native machine, energy and generator logic."
+description = "Unofficial experimental Mekanism port: Mekanism, Mekanism: Generators and Mekanism: Additions content with the native machine, energy, generator and entity logic."
 authors = ["VitaminStack"]
 api = "0.2"
 side = "both"
 capabilities = ["registries"]
 # Mekanism: Generators ships inside this package: its blocks' block entities are declared by the native
 # code, and a block entity type's save id must be in a namespace this mod owns (docs/sessions/w3-pin-move.md).
-namespaces = ["mekanismgenerators"]
+# Mekanism: Additions too since Wave 6: its entity types (balloon, baby mobs) are declared by the native code,
+# under the same rule (docs/sessions/w6-additions-fold.md). It replaces the old content mod `mekanismadditions`.
+namespaces = ["mekanismgenerators", "mekanismadditions"]
 
 # The native code (native/mekanism_native, merged in by scripts/assemble_mekanism.py), built by the launcher
 # against this Horizon commit. The only Horizon pin of the project.

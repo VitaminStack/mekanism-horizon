@@ -1,10 +1,48 @@
 # Changelog
 
-All notable changes, grouped by milestone from [TODO.md](TODO.md). Source: Git history and merged pull requests (#1 to #16). Known gaps: [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md). The format loosely follows [Keep a Changelog](https://keepachangelog.com/). There is no tagged release yet; the native + content package `mekanism` (with the `mekanismgenerators` namespace) is at 0.3.0, the content mods `mekanismtools` and `mekanismadditions` at 0.1.0.
+All notable changes, grouped by milestone from [TODO.md](TODO.md). Source: Git history and merged pull requests (#1 to #16). Known gaps: [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md). The format loosely follows [Keep a Changelog](https://keepachangelog.com/). There is no tagged release yet; the native + content package `mekanism` (with the `mekanismgenerators` namespace and, since Wave 6, `mekanismadditions`) is at 0.3.0, the content mod `mekanismtools` at 0.1.0.
 
 Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon `8a268c6` (2026-12-07; until 0.3.0 Nightly 2026-11-08 `fdc87ae`).
 
 ## [Unreleased] (as of 2026-12-08)
+
+### Wave 6: Mekanism Additions folded into the native package, balloons (M12)
+Built, compiles (`cargo check` against `8a268c6`; API names found in the `11cd4438` prebuilt `libmod_vocab.rmeta`), not tested in game; packaging, migration, values, gaps and in-game checklist in `docs/sessions/w6-additions-fold.md`.
+- **Packaging:** `mekanismadditions` is a namespace of the native package `mekanism` (`namespaces` in `content/mekanism/horizon-mod.toml`, `scripts/package_layout.py`), like `mekanismgenerators`; `content/mekanismadditions/horizon-mod.toml` is gone, the content stays in `content/mekanismadditions`. Only `mekanismtools` is still a content-only mod. CI assembles the package.
+- **Migration:** same ids; remove the old `mekanismadditions.hmod` (`Build-Content.ps1` does) and its `horizon-mods.txt` line, or Horizon refuses the namespace clash.
+- Balloons: 18 colour items with upstream models, 50 recipes (dye, recolour, painting) and the `mekanismadditions:balloons` tag; entity type `mekanismadditions:balloon`, a content living type on the parrot template (its AI, gravity and sounds off per entity) drawn by an entity renderer with upstream's balloon model in its colour (free balloons rise and pop at the build limit, sneak + use latches to a block, mob or player and lifts them, a hit or damage pops it with sound and dust; fall, magic, drowning and wall hits do not). Balloon textures join the block atlas (`import_upstream.py`). Native general entity types were tried first and dropped: Horizon does not send them to clients (not drawn, not hittable).
+- Baby mobs and spawn eggs stay blocked (no creeper/skeleton/enderman template); upstream values kept host-free in `baby_logic.rs` with tests. `docs/HORIZON_REQUESTS.md` request 5 updated.
+
+### Wave 6: content parity (M01, M13)
+Generated content only, not tested in game; imported entries, gap table (what stays missing and why) and in-game checklist in `docs/sessions/w6-content-parity.md`. Parity 12,124 -> 12,161 of 13,069 done, 0 regressions.
+- Dirty Netherite Scrap (`mekanism:dirty_netherite_scrap`, fire resistant) with its Crusher (ancient debris -> 3) and Enrichment Chamber (-> netherite scrap) recipes.
+- Armor trims: Mekanism's 12 trim materials (osmium, tin, lead, uranium, bronze, steel, refined obsidian, refined glowstone, fluorite, antimatter, plutonium, polonium) with their palettes; the ingots, the fluorite gem and the pellets provide them. Mekanism Tools armors keep upstream's lighter palette for their own material. The Hazmat Suit takes no trims (`remove` in `minecraft:trimmable_armor`).
+- Upgrade recipes use upstream's ids `mekanism:upgrade/<kind>` (were `upgrade_<kind>`); the upgrade item models use upstream's template `item/upgrade`.
+- Mekanism Additions plastic fence gates leave `minecraft:mineable/axe` (upstream `remove`); generators add their structure tags to `mekanism:structures`; the two `evaporating` recipes ship (the plant still uses its built-in values).
+- Generators: `import_upstream.py` and `gen_additions.py` keep NeoForge `remove` lists in tags; `assemble_mekanism.py` merges them.
+
+### Wave 6: heaters and utility blocks (M06, M08)
+Built, compiles (local check at `8a268c6`), not tested in game; values, gaps and in-game checklist in `docs/sessions/w6-heaters-utility.md`.
+- Resistive Heater (`heater.rs`, `heaters.rs`): turns 100 FE/t (adjustable up to 9,999,999) into heat at 0.6 efficiency; Fuelwood Heater burns furnace fuel at 400 heat per tick. Both keep `mekanism_heat` and give heat to Thermodynamic Conductors, the Heat Generator and a formed Thermoelectric Boiler.
+- Industrial Alarm (`alarms.rs`): faces the clicked face, active with a redstone signal, loops its sound.
+- Dimensional Stabilizer (`stabilizer.rs`, `stabilizers.rs`): 5x5 chunk grid GUI, 15 FE/t per chunk, holds chunks with Horizon chunk tickets (controller `mekanism:chunk_loader`).
+- Cardboard Box (`cardboard.rs`, `cardboards.rs`): picks up a block with its block entity data and puts it back; upstream blacklist plus position-bound Mekanism blocks refused.
+- Sounds `tile.machine.resistive_heater` and `tile.machine.industrial_alarm` imported.
+
+### Wave 6: module system, Modification Station, Meka-Tool, MekaSuit (M11)
+Built, compiles at `11cd4438`, rules unit-tested, not tested in game; values with upstream sources, gaps and in-game checklist in `docs/sessions/w6-modules-meka.md`.
+- Module system (`module.rs`): all 33 module types of Mekanism and Generators as one item `mekanism:module` (type in `custom_data`), Module Base; install rules (supported item, max count, exclusive flags, mode-change key), per-module enabled flag and config values bounded by the installed count; upstream recipes, textures and names.
+- Modification Station: 10 FE/t, installs a module stack every half second, a list to switch, configure and remove modules; three bounding blocks.
+- Meka-Tool: energy 16 M FE doubled per Energy Unit (capped at `i32::MAX`), Excavation Escalation speeds, Attack Amplification, Silk Touch, Fortune, Vein Mining (extended mode), Teleportation; sneak + use changes the active module's mode.
+- MekaSuit: netherite armour values, damage absorption for energy, Radiation Shielding, Motorized Servo, Gyroscopic Stabilization, Hydrostatic Repulsor, Soul Surfer, step assist, Frost Walker, Elytra Unit.
+- Module effects (follow-up, `suit.rs`, numbers in `module.rs`, built, not tested in game): Vision Enhancement (night vision), Nutritional Injection (helmet paste tank 128,000 mB), Electrolytic Breathing, Inhalation Purification (also magic damage), Solar Recharging, Jetpack Unit (the Jetpack's code, 24,000 mB hydrogen per unit, thrust multiplier), Charge Distribution, Gravitational Modulating (flight, boost), Dosimeter and Geiger (action bar), Locomotive Boosting, Geothermal Generator (also fire damage), Magnetic Attraction, Hydraulic Propulsion jump, Laser Dissipation; Meka-Tool Blasting, Farming, Shearing; block hardness read (half energy for soft blocks). Color Modulation is refused at the station with its reason (no worn MekaSuit look to colour, HORIZON_REQUESTS §9, and no colour input at the station); Hydrostatic swim boost needs a swim speed attribute (§10). Movement boosts run on the client, which tells the server on `mekanism:suit_use`.
+- Review fixes: block security and storage privacy checked before the Disassembler and Meka-Tool area breaks and for every vein or blasting block of both; damage absorption adds up the energy of several hits in one tick; no lock held across the slot rewrite.
+
+### Wave 6: Robit and Portable QIO Dashboard (M08, M11)
+Built, compiles (local check at `8a268c6`, names checked in the `11cd4438` SDK), not tested in game; values, gaps and in-game checklist in `docs/sessions/w6-robit-qio.md`.
+- Robit (`robit.rs`, `robits.rs`): content living type `mekanism:robit` on the cat template (follows and teleports to its owner, never attacks), drawn with its own model (base skin). Placed from its item on an idle Chargepad; 100,000 energy in an entity attachment, travel (`ceil(1.5 x distance)`) and hits (1,000 per point, `/kill` excepted) cost energy, out of energy it goes home; the Chargepad charges it (1,024 a tick). Drop pick-up (box grown by 1.5, walks to items within 10 blocks), 27-slot inventory, smelting (100 ticks at 5 a tick), window as 4-row chest menu (follow, pick-up, go home, energy, smelting), sneak + Configurator drops it as an item with energy, inventory, name and skin; home Chargepad gone: it drops. Not ported: crafting and repair windows, skin selection and other skins drawn, energy slot, security.
+- Portable QIO Dashboard (`qio_portable.rs`): item with upstream recipe; use opens a 6-row chest menu on its QIO frequency (pages of stored items, take a stack or one, store from the inventory, totals), sneak + use cycles public/private frequencies 1-16.
+- Importer: Robit models and 64 skin textures (block atlas source `entity/robit`), the Portable Dashboard's LED layer as a plain sprite; recipes `robit`, `portable_qio_dashboard` and `digital_miner` import now.
 
 ### Wave 5: Fusion Reactor and lasers (M10, M12)
 Built, compiles (local check at `8a268c6`), not tested in game; values, structure, gaps and in-game checklist in `docs/sessions/w5-fusion-lasers.md`.
@@ -51,6 +89,9 @@ Built, compiles, not tested in game; design, NBT, gaps and in-game checklist (wi
   - None also stops heat between conductors.
 - Cables reach other mods' blocks through Horizon's `ENERGY` capability, and pipes and tubes reach other mods' tanks through `FLUIDS`, both ways.
 - Removed: the per-block evening-out (`transmitter::distribute`, `push_plan`). Network members redraw their arms only after a change next to them instead of every tick.
+
+### In-game checklist for Waves 3 to 5 (2026-12-08)
+- `docs/INGAME_CHECKLIST_WAVE3-5.md`: one bundled checklist for two game sessions covering everything built since Wave 2 and not tested in game (pin smoke test, networks, sided I/O, Smelter/Assemblicator, mod fluids, Turbine, Fission, Fusion, lasers, SPS, nuclear chain, logistics incl. the Entangloporter chunk-unload re-test, gear, Tools/Additions, destructive checks), with `/give`/setup commands, expected values, TODO keys, TEST_MATRIX part 2 links and a report-back format. Wave 1/2 steps stay in `docs/INGAME_CHECKLIST_WAVE3.md` (outdated steps listed). Session-doc checklist headers now name Nightly `11cd443` instead of `8a268c6`; stale Reader and roof-gap steps fixed. Notes in `docs/sessions/w6-ingame-checklist.md`. Docs only.
 
 ### Wave 5 review fixes (2026-12-08)
 - Quantum Entangloporter: a member whose chunk unloads no longer hands its window to the pool. Horizon saves the chunk before `chunk_unload`, so the window was on disk and in the pool at once and existed twice after the reload (`entangloporter::unloaded`). The window now comes back with the chunk; while it is unloaded, the other members do not reach it. Not tested in game.

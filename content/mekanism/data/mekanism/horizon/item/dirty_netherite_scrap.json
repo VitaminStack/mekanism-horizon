@@ -1,0 +1,10 @@
+{
+  "template": "minecraft:netherite_scrap",
+  "rarity": "common",
+  "max_stack_size": 64,
+  "components": {
+    "minecraft:damage_resistant": {
+      "types": "#minecraft:is_fire"
+    }
+  }
+}

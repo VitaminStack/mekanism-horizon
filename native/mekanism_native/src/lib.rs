@@ -44,6 +44,11 @@
 //! a trait mod has no energy helper for other mods' blocks, so pushes reach
 //! only Mekanism blocks (docs/upstream/horizon-energy-host.md).
 
+#[allow(dead_code)] // the upstream values, not registered yet (baby_logic.rs)
+mod baby_logic;
+mod balloon;
+pub mod balloon_logic;
+mod alarms;
 mod assemblicator;
 mod assemblicators;
 mod bin;
@@ -51,6 +56,8 @@ mod boiler;
 mod boilers;
 mod bins;
 mod card;
+mod cardboard;
+mod cardboards;
 mod cards;
 mod chargepad;
 mod chargepads;
@@ -72,6 +79,8 @@ mod frequency;
 mod gear;
 mod generator;
 mod generators;
+mod heater;
+mod heaters;
 mod induction;
 mod inductions;
 mod infuser;
@@ -82,6 +91,9 @@ mod multiblocks;
 mod process;
 mod qio;
 mod qios;
+mod qio_portable;
+mod robit;
+mod robits;
 mod pump;
 mod pumps;
 mod radiation;
@@ -103,6 +115,8 @@ mod seismic;
 mod seismics;
 mod special;
 mod sps;
+mod stabilizer;
+mod stabilizers;
 mod spss;
 mod storage;
 mod storages;
@@ -129,6 +143,9 @@ mod obsidian_tnt;
 mod mektools;
 mod walkie;
 mod mob_gear;
+mod module;
+mod modules;
+mod suit;
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{LazyLock, Mutex};
@@ -224,6 +241,16 @@ enum Kind {
     Radiation(radiations::Block),
 }
 
+/// Whether the acting player may break the block at `pos`: only those its security lets in may break
+/// an owned block (`BlockMekanism.getDestroyProgress`), and private storage only its owner. Checked
+/// for the clicked block and for every block of an area break (vein mining, blasting).
+pub(crate) fn may_break(host: &mut dyn ServerHost, pos: [i32; 3]) -> bool {
+    if !securities::allowed(host, pos) {
+        return false;
+    }
+    !matches!(kind(&host.block(pos)), Some(Kind::Storage(_))) || storages::allowed(host, pos)
+}
+
 fn kind(block: &str) -> Option<Kind> {
     if let Some((capacity, rate)) = cube::tier(block) {
         return Some(Kind::Cube { capacity, rate });
@@ -284,6 +311,10 @@ fn kind(block: &str) -> Option<Kind> {
 /// blocks, the M08 special blocks and the personal storage (`Machine`/`Generator` add it; bins drop it
 /// with `.without(AttributeSecurity)`). Bins, transmitters and multiblock shells have none here.
 fn secured(block: &str) -> bool {
+    if matches!(kind(block), Some(Kind::Special(special::Block::Alarm | special::Block::CardboardBox))) {
+        // No `Attributes.SECURITY` upstream (`MekanismBlockTypes.INDUSTRIAL_ALARM`, `BlockCardboardBox`).
+        return false;
+    }
     matches!(
         kind(block),
         Some(Kind::Machine(_) | Kind::Factory(_) | Kind::Generator(_) | Kind::Pump { .. } | Kind::Teleporter
@@ -383,6 +414,10 @@ struct MekanismNative {
     gear: items::State,
     /// Worn and held powered gear: jetpack, runners, scuba, bow, flamethrower (`worn.rs`).
     worn: worn::State,
+    /// The Meka-Tool and MekaSuit (`modules.rs`).
+    modules: modules::State,
+    /// The MekaSuit's worn module effects (`suit.rs`).
+    suit: suit::State,
 }
 
 impl MekanismNative {
@@ -776,6 +811,12 @@ impl BlockPart for MekBlock {
             // Lasers face any of the six ways (`AttributeStateFacing` with `BlockStateProperties.FACING`).
             Kind::Special(special::Block::Laser(_)) => event.context.pitch,
             Kind::Special(special::Block::Sorter) => event.context.pitch,
+            // The Industrial Alarm faces the clicked face (`FacePlacementType.SELECTED_FACE`).
+            Kind::Special(special::Block::Alarm) => {
+                return level.state_with_property(event.state, "facing", alarms::facing_name(event.context.face)).map(Some);
+            }
+            // The Dimensional Stabilizer and the Cardboard Box have no facing.
+            Kind::Special(special::Block::Stabilizer | special::Block::CardboardBox) => return None,
             Kind::Machine(_) | Kind::Factory(_) | Kind::Generator(_) | Kind::Pump { .. } | Kind::Special(_) => 0.0,
             Kind::Tank(t) if t.family == tank::Family::Chemical => 0.0,
             Kind::Bin(_) => 0.0,
@@ -1044,6 +1085,14 @@ struct MekItem;
 #[mod_api::horizon_part]
 impl ItemPart for MekItem {
     fn tooltip(&self, host: &dyn ClientHost, event: &mut TooltipEvent<'_>) {
+        // Non-empty only for the Meka-Tool, the MekaSuit pieces and module items. `NATIVE.tooltip`
+        // has no arm for any of them (no gear, tank, bin or cube line), and `modules::tooltip`
+        // already writes their stored energy and tanks, so returning here loses no line.
+        let modules = modules::tooltip(event.stack);
+        if !modules.is_empty() {
+            event.lines.extend(modules);
+            return;
+        }
         NATIVE.tooltip(host, event);
     }
 
@@ -1053,14 +1102,21 @@ impl ItemPart for MekItem {
         matches!(NATIVE.use_item(host, event), Flow::Cancel).then_some(InteractionResult::Success)
     }
 
+    /// The Meka-Tool's Shearing Unit (W6, `modules.rs`).
+    fn item_interact_mob(&self, host: HostSide, event: &mut mod_api::ItemInteractMobEvent<'_>) -> Option<InteractionResult> {
+        modules::interact_mob(host, event)
+    }
+
     fn inventory_tick(&self, host: &mut dyn ServerHost, event: &mut InventoryTickEvent<'_>) {
         NATIVE.gear.inventory_tick(host, event);
         NATIVE.worn.inventory_tick(host, event);
+        NATIVE.modules.inventory_tick(host, event);
         teleporters::inventory_tick(host, event);
     }
 
     fn item_bar(&self, _host: &dyn ClientHost, event: &mut ItemBarEvent<'_>) {
         NATIVE.gear.bar(event);
+        modules::bar(event);
         teleporters::bar(event);
     }
 
@@ -1160,6 +1216,10 @@ impl MekanismNative {
                 return Flow::Cancel;
             }
         }
+        // The Cardboard Box takes a block or gives it back (`cardboards.rs`).
+        if cardboards::right_click(host, pos) {
+            return Flow::Cancel;
+        }
         match kind(&host.block(pos)) {
             // Bins have no screen: every click on one is the bin's.
             Some(Kind::Bin(t)) => {
@@ -1194,18 +1254,20 @@ impl MekanismNative {
 
     /// Remember what a cube or tank holds before a player breaks it, for its drop.
     fn break_block(&self, host: &mut dyn ServerHost, event: &mut BreakBlockEvent<'_>) -> Flow {
+        let pos = event.pos;
+        // Checked first: the Disassembler's and the Meka-Tool's area breaks below must not run for a
+        // block the player may not break.
+        if !may_break(host, pos) {
+            return Flow::Cancel;
+        }
         if matches!(self.gear.destroy_block(host, event), Flow::Cancel) {
             return Flow::Cancel;
         }
-        let pos = event.pos;
-        // Only those its security lets in may break an owned block (`BlockMekanism.getDestroyProgress`).
-        if !securities::allowed(host, pos) {
-            return Flow::Cancel;
-        }
+        self.modules.destroy_block(host, event);
         self.hums.lock().unwrap().remove(&(host.dimension().to_owned(), pos));
-        // Private storage cannot be broken by anyone else; a bin remembers its contents.
+        cardboards::broken(host, pos);
+        // A bin remembers its contents.
         match kind(&host.block(pos)) {
-            Some(Kind::Storage(_)) if !storages::allowed(host, pos) => return Flow::Cancel,
             Some(Kind::Bin(t)) => bins::broken(host, pos, t),
             Some(Kind::Teleporter) => teleporters::forget(host, pos),
             Some(Kind::Entangloporter) => entangloporter::broken(host, pos),
@@ -1267,6 +1329,7 @@ impl MekanismNative {
         let dimension = event.context.dimension.to_string();
         let place = (dimension.clone(), pos);
         bins::fill_drops(host, &dimension, pos, event.drops);
+        cardboards::fill_drops(host, &dimension, pos, event.drops);
         if let Some(contents) = self.broken_tanks.lock().unwrap().remove(&place) {
             tanks::fill_drops(host, event.drops, contents);
         }
@@ -1304,6 +1367,9 @@ impl MekanismNative {
             securities::stamp(host, pos);
         }
         multiblocks::placed(host, pos, &item);
+        if cardboards::place(host, pos, stack) {
+            return;
+        }
         if special::place_block(host, &item, pos) {
             return;
         }
@@ -1367,6 +1433,10 @@ impl MekanismNative {
             event.lines.extend(cards::tooltip(event.stack).map(|t| (t, 0xFF_AAAAAA)));
             return;
         }
+        if item == cardboard::BLOCK {
+            event.lines.extend(cardboards::tooltip(event.stack).map(|t| (Text::literal(t), 0xFF_AAAAAA)));
+            return;
+        }
         if let Some(t) = tank::tier_of(&item) {
             event.lines.push(tanks::tooltip(event.stack, t));
             return;
@@ -1386,6 +1456,10 @@ impl MekanismNative {
     }
 
     fn use_item(&self, host: &mut dyn ServerHost, event: &mut UseItemEvent<'_>) -> Flow {
+        // The Meka-Tool's mode change and Teleportation Unit (W6, `modules.rs`).
+        if matches!(self.modules.use_item(host, event.stack), Flow::Cancel) {
+            return Flow::Cancel;
+        }
         // Dosimeter and Geiger Counter (M10, `radiations.rs`).
         if matches!(radiations::use_item(host, event.stack), Flow::Cancel) {
             return Flow::Cancel;
@@ -1451,7 +1525,13 @@ impl Hooks for MekanismMod {
         for &item in content_ids::ITEMS {
             let key = r.item_key(item);
             r.item_part(key, MekItem);
-            if let Some((capacity, rate)) = item_energy(item) {
+            if let Some(rule) = modules::energy_rule(item) {
+                // Meka gear: capacity and rate follow the installed Energy Units (W6).
+                r.item_capability(&mod_api::ITEM_ENERGY, item, move |_host, place| {
+                    compat::CustomDataEnergy::with_rule(place.clone(), rule)
+                        .map(|h| Box::new(h) as Box<dyn mod_api::EnergyHandler>)
+                });
+            } else if let Some((capacity, rate)) = item_energy(item) {
                 r.item_capability(&mod_api::ITEM_ENERGY, item, move |_host, place| {
                     compat::CustomDataEnergy::new(place.clone(), capacity, rate, rate)
                         .map(|h| Box::new(h) as Box<dyn mod_api::EnergyHandler>)
@@ -1467,7 +1547,12 @@ impl Hooks for MekanismMod {
             }
         }
         r.menu_part(assemblicator::MENU, assemblicators::Menu);
+        r.menu_part(module::STATION, modules::Menu);
         worn::register(r);
+        suit::register(r);
+        balloon::register(r);
+
+        stabilizers::register(r);
     }
 
     /// Buckets on a fluid tank fill or empty it instead of opening its screen. The old hook ran on
@@ -1515,6 +1600,8 @@ impl Hooks for MekanismMod {
     fn standalone_models(&self, _context: &RegistrationContext, event: &mut StandaloneModelsEvent<'_>) {
         event.models.extend(generator::WIND_PARTS.iter().map(|(model, _, _)| (*model).to_owned()));
         event.models.push(generator::ADVANCED_SOLAR_TOP.to_owned());
+        event.models.push(robits::MODEL.to_owned());
+        event.models.extend(balloon::MODELS.iter().map(|m| (*m).to_owned()));
     }
 
     fn on_equip(&self, host: &mut dyn ServerHost, event: &mut OnEquipEvent<'_>) {
@@ -1545,6 +1632,8 @@ impl Hooks for MekanismMod {
     /// Transmitter networks are dropped with the world (`transmitters.rs`).
     fn server_stopping(&self, _host: &mut dyn ServerHost, _event: &mut mod_api::ServerStoppingEvent) {
         transmitters::server_stopping();
+        stabilizers::forget_all();
+        robits::server_stopping();
     }
 
     /// Transmitter networks next to a loaded chunk look for their acceptors again (`transmitters.rs`).
@@ -1564,6 +1653,7 @@ impl Hooks for MekanismMod {
         let HostSide::Server(host) = host else { return };
         teleporters::player_tick(host, event.player);
         NATIVE.worn.player_tick(host, event.player);
+        NATIVE.suit.player_tick(host, event.player);
         radiations::player_tick(host, event.player);
     }
 
@@ -1575,6 +1665,12 @@ impl Hooks for MekanismMod {
             transmitters::server_tick();
             NATIVE.gear.server_tick(host);
             obsidian_tnt::server_tick();
+            stabilizers::server_tick(host);
+            cardboards::server_tick();
+            let time = multiblocks::game_time(host);
+            qio_portable::server_tick(host, time);
+            robits::server_tick(host, time);
+            balloon::server_tick(host);
         }
     }
 
@@ -1599,6 +1695,10 @@ impl Hooks for MekanismMod {
         let pos = [event.pos.x, event.pos.y, event.pos.z];
         radiations::removing(dimension, pos);
         obsidian_tnt::removed(old, dimension, pos);
+        // A Dimensional Stabilizer's chunk tickets go with it (`stabilizers.rs`).
+        if old == stabilizer::BLOCK {
+            stabilizers::removed(dimension, pos);
+        }
     }
 
     fn tnt_primed(&self, host: &mut dyn ServerHost, event: &mut mod_api::TntPrimedEvent) -> Flow {
@@ -1608,12 +1708,61 @@ impl Hooks for MekanismMod {
 
     fn entity_join_level(&self, host: &mut dyn ServerHost, event: &mut mod_api::EntityJoinLevelEvent<'_>) -> Flow {
         obsidian_tnt::entity_join_level(host, event);
+        robits::entity_join_level(event);
         Flow::Continue
     }
 
+    /// A Robit gone (`robits.rs`): its in-memory entries go, ticks are no longer asked once none is left.
+    fn entity_leave_level(&self, _host: &mut dyn ServerHost, event: &mut mod_api::EntityLeaveLevelEvent<'_>) {
+        robits::entity_leave_level(event);
+    }
+
     /// Mekanism Tools' paxel as a shovel (`mektools.rs`).
-    fn use_item_on_block(&self, host: HostSide, event: &mut mod_api::UseItemOnBlockEvent<'_>) -> Flow {
-        if mektools::use_item_on_block(host, event) { Flow::Cancel } else { Flow::Continue }
+    /// Mekanism Additions' balloons: sneak + use on a block latches one there (`balloon.rs`).
+    /// And the Robit item on a Chargepad (`robits.rs`).
+    fn use_item_on_block(&self, mut host: HostSide, event: &mut mod_api::UseItemOnBlockEvent<'_>) -> Flow {
+        if robits::use_item_on_block(host.reborrow(), event)
+            || mektools::use_item_on_block(host.reborrow(), event)
+            || balloon::use_item_on_block(host, event)
+        {
+            Flow::Cancel
+        } else {
+            Flow::Continue
+        }
+    }
+
+    /// The Robit's click (`robits.rs`); Mekanism Additions' balloons: sneak + use on a mob latches
+    /// one to it (`balloon.rs`).
+    fn entity_interact(&self, mut host: HostSide, event: &mut mod_api::EntityInteractEvent<'_>) -> Option<InteractionResult> {
+        match robits::entity_interact(host.reborrow(), event) {
+            Some(result) => Some(result),
+            None => balloon::entity_interact(host, event),
+        }
+    }
+
+    /// Mekanism Additions' balloons: a hit pops the balloon (`balloon.rs`).
+    fn attack_entity(&self, _host: &mut dyn ServerHost, event: &mut mod_api::AttackEntityEvent<'_>) -> Flow {
+        if balloon::attack_entity(event) { Flow::Cancel } else { Flow::Continue }
+    }
+
+    /// The Robit (`robits.rs`): its tick and its window; the balloon's tick (`balloon.rs`).
+    fn entity_tick_listened(&self, _host: &mut dyn ServerHost, event: &mut mod_api::EntityTickListenedEvent) {
+        event.listened |= robits::listened() || balloon::listened();
+    }
+
+    fn entity_tick_post(&self, host: &mut dyn ServerHost, event: &mut mod_api::EntityTickPostEvent<'_>) {
+        robits::entity_tick_post(host, event);
+        balloon::entity_tick_post(host, event);
+    }
+
+    fn register_entity_renderers(&self, _context: &RegistrationContext, event: &mut mod_api::RegisterEntityRenderersEvent<'_>) {
+        event.renderers.register(robit::ENTITY.to_owned(), robits::renderer());
+        event.renderers.register(balloon_logic::ENTITY.to_owned(), balloon::renderer());
+    }
+
+    fn model_baking_completed(&self, host: &mut dyn ClientHost, _event: &mut mod_api::ModelBakingCompletedEvent) {
+        robits::model_baking_completed(host);
+        balloon::model_baking_completed(host);
     }
 
     /// Mekanism Tools' spawn equipment for zombies, skeletons and piglins (`mektools.rs`, `mob_gear.rs`).
@@ -1622,9 +1771,30 @@ impl Hooks for MekanismMod {
         Flow::Continue
     }
 
-    /// Mekanism Additions' Walkie-Talkie: on/off and channel (`walkie.rs`).
-    fn right_click_item(&self, host: HostSide, event: &mut mod_api::RightClickItemEvent<'_>) -> Flow {
-        if walkie::right_click_item(host, event) { Flow::Cancel } else { Flow::Continue }
+    /// Mekanism Additions' Walkie-Talkie: on/off and channel (`walkie.rs`); balloons let go (`balloon.rs`).
+    /// And the Portable QIO Dashboard (`qio_portable.rs`).
+    fn right_click_item(&self, mut host: HostSide, event: &mut mod_api::RightClickItemEvent<'_>) -> Flow {
+        if qio_portable::right_click_item(host.reborrow(), event)
+            || walkie::right_click_item(host.reborrow(), event)
+            || balloon::right_click_item(host, event)
+        {
+            Flow::Cancel
+        } else {
+            Flow::Continue
+        }
+    }
+
+    /// Clicks in the Portable QIO Dashboard's chest menu (`qio_portable.rs`).
+    /// And the Robit's (`robits.rs`).
+    fn menu_clicked(&self, host: &mut dyn ServerHost, event: &mut mod_api::MenuClickedEvent) {
+        if !robits::menu_clicked(host, event) {
+            qio_portable::menu_clicked(host, event);
+        }
+    }
+
+    fn menu_closed(&self, _host: &mut dyn ServerHost, event: &mut mod_api::MenuClosedEvent) {
+        qio_portable::menu_closed(event);
+        robits::menu_closed(event);
     }
 
     /// Mekanism Tools' "HP" durability line (`mektools.rs`) and the Walkie-Talkie's state (`walkie.rs`).
@@ -1639,7 +1809,22 @@ impl Hooks for MekanismMod {
 
     fn living_incoming_damage(&self, level: &mut dyn LevelRandomHost, event: &mut LivingIncomingDamageEvent<'_>) -> Flow {
         NATIVE.gear.damage(level, event);
+        NATIVE.modules.damage(event);
+        if robits::living_incoming_damage(event) | balloon::living_incoming_damage(event) { Flow::Cancel } else { Flow::Continue }
+    }
+
+    // Meka-Tool and MekaSuit (W6, `modules.rs`).
+    fn player_break_speed(&self, host: HostSide, event: &mut mod_api::PlayerBreakSpeedEvent) -> Flow {
+        NATIVE.modules.break_speed(host, event);
         Flow::Continue
+    }
+
+    fn item_attribute_modifier(&self, event: &mut mod_api::ItemAttributeModifierEvent<'_>) {
+        modules::attributes(event);
+    }
+
+    fn get_enchantment_level(&self, event: &mut mod_api::GetEnchantmentLevelEvent<'_>) {
+        modules::enchantments(event);
     }
 
     fn living_entity_use_item_start(&self, host: HostSide, event: &mut LivingEntityUseItemStartEvent<'_>) -> Flow {
@@ -1668,8 +1853,16 @@ impl Hooks for MekanismMod {
         NATIVE.worn.living_breathe(event);
     }
 
+    /// The local player's jump, for the Hydraulic Propulsion Unit (W6, `suit.rs`).
+    fn living_jump(&self, _context: &dyn LoopContext, event: &mut mod_api::LivingJumpEvent<'_>) {
+        NATIVE.suit.living_jump(event.entity);
+    }
+
     fn client_tick_post(&self, host: &mut dyn ClientHost, event: &mut ClientTickPostEvent) {
         NATIVE.worn.client_tick_post(host, event);
+        NATIVE.suit.client_tick(host);
+        robits::client_tick(host);
+        balloon::client_tick(host);
     }
 
     /// `/mekanism_security trust|untrust|list`: the Security Desk's trusted list (`securities.rs`).

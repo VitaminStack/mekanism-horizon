@@ -247,12 +247,21 @@ impl State {
         }
     }
 
+    /// Whether the player's last right click was on a block a moment ago: the in-air use the
+    /// client sends after it is not one of its own (`use_item` drops it).
+    pub(super) fn clicked_block(&self, uuid: u128) -> bool {
+        self.clicked.lock().unwrap().get(&uuid).is_some_and(|t| t.elapsed() < CLICK_SPAN)
+    }
+
     /// A right click on a block, before the block's own use. Returns whether it was used.
     pub fn right_click_block(&self, host: &mut dyn ServerHost, pos: [i32; 3], face: [i32; 3]) -> Flow {
         let Some(player) = host.acting_player() else { return Flow::Continue };
         let Some(held) = host.held_stack(player.uuid) else { return Flow::Continue };
         let item = compat::item_id(&*host, &held);
-        if matches!(item.as_str(), gear::DICTIONARY | gear::GAUGE_DROPPER | gear::CANTEEN) || super::worn::chemical_of(&item).is_some() {
+        if matches!(item.as_str(), gear::DICTIONARY | gear::GAUGE_DROPPER | gear::CANTEEN | super::module::MEKA_TOOL)
+            || super::worn::chemical_of(&item).is_some()
+            || super::modules::tank(&held).is_some()
+        {
             self.clicked.lock().unwrap().insert(player.uuid, Instant::now());
         }
         match item.as_str() {
@@ -266,6 +275,14 @@ impl State {
                 self.dropper(host, &held, pos, face, sneaking)
             }
             gear::CANTEEN => self.canteen_fill(host, &held, pos, face),
+            // The Meka-Tool's Farming Unit (W6, `modules.rs`).
+            super::module::MEKA_TOOL => super::modules::use_on_block(host, &held, pos, face),
+            // The MekaSuit's module tanks (W6): hydrogen for the Jetpack Unit, paste for the
+            // Nutritional Injection Unit, drawn the same way.
+            _ if super::modules::tank(&held).is_some() => match super::modules::tank(&held) {
+                Some((chemical, capacity)) => self.chemical_fill(host, &held, chemical, capacity, pos, face),
+                None => Flow::Continue,
+            },
             // A Hohlraum fills with D-T fuel from a tank holding it (upstream: in a chemical tank's slot).
             super::fusion::HOHLRAUM => {
                 self.chemical_fill(host, &held, super::fusion::FUEL, super::fusion::HOHLRAUM_CAPACITY as i32, pos, face)
@@ -485,8 +502,8 @@ impl State {
             let found = gear::vein(event.pos, limit, |p| host.block(p) == block);
             self.veining.store(true, Ordering::Relaxed);
             for p in &found {
-                // `false`: the drops spawn as for any break.
-                if host.destroy_block(*p, Some(&held), false).is_some() {
+                // `false`: the drops spawn as for any break. Each block is checked like the clicked one.
+                if crate::may_break(host, *p) && host.destroy_block(*p, Some(&held), false).is_some() {
                     spent += gear::MINE_COST;
                 }
             }

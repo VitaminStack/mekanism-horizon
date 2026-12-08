@@ -1,0 +1,34 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "key": {
+    "#": [
+      "mekanism:jetpack",
+      "mekanism:jetpack_armored"
+    ],
+    "A": "#c:alloys/elite",
+    "H": "#c:pellets/polonium",
+    "P": "mekanism:module_base"
+  },
+  "pattern": [
+    "A#A",
+    "APA",
+    "HHH"
+  ],
+  "result": {
+    "components": {
+      "minecraft:rarity": "rare",
+      "minecraft:custom_data": {
+        "mekanism_module": "mekanism:jetpack_unit"
+      },
+      "minecraft:custom_model_data": {
+        "strings": [
+          "jetpack_unit"
+        ]
+      },
+      "minecraft:item_name": {
+        "translate": "module.mekanism.jetpack_unit"
+      }
+    },
+    "id": "mekanism:module"
+  }
+}

@@ -151,7 +151,7 @@ fn worn_shielding(host: &dyn Host, uuid: u128) -> f64 {
     [EquipmentSlot::Head, EquipmentSlot::Chest, EquipmentSlot::Legs, EquipmentSlot::Feet]
         .into_iter()
         .filter_map(|slot| host.player_equipment(uuid, slot))
-        .map(|stack| rad::shielding(&compat::item_id(host, &stack)))
+        .map(|stack| rad::shielding(&compat::item_id(host, &stack)) + crate::modules::radiation_shielding(&stack))
         .sum()
 }
 
@@ -261,6 +261,27 @@ pub fn use_item(host: &mut dyn ServerHost, stack: &ItemStack) -> Flow {
         host.tell(p.uuid, line);
     }
     Flow::Cancel
+}
+
+/// The MekaSuit's Dosimeter Unit (the player's dose) and Geiger Unit (the level where they stand)
+/// as one action bar line, in the same units and colours as the hand-held readers.
+pub fn suit_readout(host: &mut dyn ServerHost, p: &compat::ServerPlayer, dose: bool, geiger: bool) -> Option<Text> {
+    let at = block_of(p.position);
+    let (d, level) = with(host, |s| (s.world.dose(p.uuid), s.world.level_at(&p.dimension, at).0));
+    let mut line: Option<Text> = None;
+    let mut add = |part: Text| {
+        line = Some(match line.take() {
+            Some(l) => l.append(colored("  ", 0xAAAAAA)).append(part),
+            None => part,
+        });
+    };
+    if dose {
+        add(exposure_line("Dose", rad::display(d, "Sv"), rad::severity_color(d)));
+    }
+    if geiger {
+        add(exposure_line("Radiation", rad::display(level, "Sv/h"), rad::severity_color(level)));
+    }
+    line
 }
 
 /// Every chemical tank of a block entity's `fluids` list (Horizon's layout, see `tanks::read_fluid`).

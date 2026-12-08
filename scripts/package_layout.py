@@ -3,6 +3,8 @@
 Since the move to Horizon 8a268c6 (docs/sessions/w3-pin-move.md) the native code and the content of the
 namespaces `mekanism` and `mekanismgenerators` ship as ONE native package with id `mekanism`: a block
 entity type's save id must be in a namespace its declaring mod owns, and no two mods may own one namespace.
+Since Wave 6 `mekanismadditions` ships in it too (docs/sessions/w6-additions-fold.md): its entity types
+(balloon, baby mobs) are declared by the native code, and an entity type's id must also be in an owned namespace.
 The sources stay split by namespace (`content/<ns>/`, which the generators write) plus the native crate;
 `scripts/assemble_mekanism.py` merges them into `PACKAGE_OUT`, the folder the launcher builds.
 """
@@ -14,12 +16,12 @@ CONTENT = ROOT / 'content'
 # The native + content package: its id, the namespace folders it is assembled from (the first holds
 # `horizon-mod.toml`), the native crate, and where the assembled folder goes.
 PACKAGE = 'mekanism'
-PACKAGE_NAMESPACES = ['mekanism', 'mekanismgenerators']
+PACKAGE_NAMESPACES = ['mekanism', 'mekanismgenerators', 'mekanismadditions']
 NATIVE = ROOT / 'native' / 'mekanism_native'
 PACKAGE_OUT = ROOT / 'target' / 'package' / PACKAGE
 
 # Content-only mods, each its own package built from its folder.
-CONTENT_MODS = ['mekanismtools', 'mekanismadditions']
+CONTENT_MODS = ['mekanismtools']
 
 
 def content_dir(ns):

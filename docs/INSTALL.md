@@ -1,6 +1,6 @@
 # Installation Guide (Windows)
 
-Mekanism Horizon consists of one **native package** `mekanism` (Rust machine logic plus the content of the namespaces `mekanism` and `mekanismgenerators`) and two **content mods** (`.hmod`, data only): `mekanismtools` and `mekanismadditions`.
+Mekanism Horizon consists of one **native package** `mekanism` (Rust machine logic plus the content of the namespaces `mekanism`, `mekanismgenerators` and `mekanismadditions`) and one **content mod** (`.hmod`, data only): `mekanismtools`.
 
 > Experimental prototype. Use it only in test worlds and back up worlds first. Known limitations: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
@@ -39,15 +39,16 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\Test-Content.
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\Build-Content.ps1"
 ```
 
-`Build-Content.ps1` builds the content-only mods, checks each package with `cargo horizon-mod check` and copies it to `<game folder>\horizon-mods\`. It also removes the old `mekanism.hmod` and `mekanismgenerators.hmod` (content packages before 0.3.0), which would clash with the native package:
+`Build-Content.ps1` builds the content-only mods, checks each package with `cargo horizon-mod check` and copies it to `<game folder>\horizon-mods\`. It also removes the old `mekanism.hmod` and `mekanismgenerators.hmod` (content packages before 0.3.0) and `mekanismadditions.hmod` (content mod before Wave 6), which would clash with the native package:
 
 | Mod | Content | Built by |
 |---|---|---|
-| `mekanism` | Core: ores, machines, Energy Cubes, chemistry, and the generators (namespace `mekanismgenerators`) | `Build-Native.ps1` (native package) |
+| `mekanism` | Core: ores, machines, Energy Cubes, chemistry, the generators (namespace `mekanismgenerators`) and the Additions: plastic blocks, Glow Panels, Obsidian TNT, Walkie-Talkie, balloons (namespace `mekanismadditions`) | `Build-Native.ps1` (native package) |
 | `mekanismtools` | Tools, armor, Paxel | `Build-Content.ps1` |
-| `mekanismadditions` | Plastic blocks, Glow Panels, Obsidian TNT | `Build-Content.ps1` |
 
-The `mekanism` package is assembled from `content/mekanism`, `content/mekanismgenerators` and `native/mekanism_native` into `target/package/mekanism` by `python scripts/assemble_mekanism.py` (paths in `scripts/package_layout.py`). The folders `content/mekanism` and `content/mekanismgenerators` alone are not buildable packages any more.
+The `mekanism` package is assembled from `content/mekanism`, `content/mekanismgenerators`, `content/mekanismadditions` and `native/mekanism_native` into `target/package/mekanism` by `python scripts/assemble_mekanism.py` (paths in `scripts/package_layout.py`). The folders `content/mekanism`, `content/mekanismgenerators` and `content/mekanismadditions` alone are not buildable packages any more.
+
+**Upgrading from the content mod `mekanismadditions` (before Wave 6).** Mekanism: Additions now ships inside the native package `mekanism`; the ids stay the same (`mekanismadditions:<color>_plastic`, `mekanismadditions:obsidian_tnt`, `mekanismadditions:walkie_talkie`, ...), so placed blocks and items in existing worlds keep working. Remove the old `mekanismadditions.hmod` from `<game folder>\horizon-mods\` (`Build-Content.ps1` does it) and drop its `mod.mekanismadditions:true` line from `horizon-mods.txt`: two mods may not own one namespace, so Horizon will not load both ("mods mekanism and mekanismadditions both use the namespace mekanismadditions; turn one of them off", `horizon-mod-package/src/content.rs` `clash`). Back up the world first, as for every update of this prototype.
 
 New mods start **off**. Enable them in `<game folder>\horizon-mods.txt` or in the launcher's mod list (line `mod.<id>:true`). Restart the game after registry changes.
 
