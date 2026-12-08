@@ -164,6 +164,8 @@ struct Member {
     modes: [Connection; 6],
     /// The block should redraw its arms.
     arms: bool,
+    /// The server tick it last ticked in, `None` before its first tick in this network.
+    last: Option<u64>,
 }
 
 #[derive(Clone, Debug)]
@@ -175,8 +177,9 @@ struct Net {
     fluid: Option<String>,
     /// The acceptors, found again after a change next to a member.
     targets: Option<Vec<Target>>,
-    /// The tick in which acceptors last refused part of a send.
-    saturated: Option<u64>,
+    /// The tick in which acceptors last refused part of a send, and the member that saw it. When
+    /// that member ticks again a new tick has begun, even if the tick counter stood still.
+    saturated: Option<(u64, Pos)>,
 }
 
 /// The networks of one dimension and one kind.
@@ -292,7 +295,13 @@ impl Networks {
                 if other.modes[cube::opposite(dir)] == Connection::None {
                     continue;
                 }
-                let held = other.fluid.clone().filter(|_| other.amount > 0);
+                // A member of another network holds that network's fluid, even when its own share is empty:
+                // taking it would only make that network take it back on its next tick.
+                let held = other
+                    .fluid
+                    .clone()
+                    .filter(|_| other.amount > 0)
+                    .or_else(|| self.network_of(q).and_then(|n| self.fluid(n)).map(str::to_owned));
                 match (&fluid, &held) {
                     (Some(a), Some(b)) if a != b => continue,
                     (None, Some(_)) => fluid = held,
@@ -314,7 +323,7 @@ impl Networks {
             let n = &nodes[p];
             capacity += n.capacity;
             stored += n.amount;
-            self.members.insert(*p, Member { net: id, capacity: n.capacity, amount: n.amount, modes: n.modes, arms: true });
+            self.members.insert(*p, Member { net: id, capacity: n.capacity, amount: n.amount, modes: n.modes, arms: true, last: None });
         }
         self.nets.insert(id, Net { members: order, capacity, stored, fluid, targets: None, saturated: None });
         id
@@ -376,6 +385,15 @@ impl Networks {
             None => self.form(pos, own.node.clone(), world),
         };
         self.set_mirror(pos, own.node.amount);
+        if let Some(m) = self.members.get_mut(&pos) {
+            m.last = Some(now);
+        }
+        // The member that saw the acceptors saturated ticks again: a new tick has begun.
+        if let Some(n) = self.nets.get_mut(&net) {
+            if n.saturated.is_some_and(|(_, p)| p == pos) {
+                n.saturated = None;
+            }
+        }
         if let (Some(n), Some(f)) = (self.nets.get_mut(&net), own.node.fluid.as_ref()) {
             n.fluid.get_or_insert_with(|| f.clone());
         }
@@ -405,7 +423,7 @@ impl Networks {
         }
 
         // Send the own share to the network's acceptors (`tickEmit`).
-        let saturated = self.nets.get(&net).is_some_and(|n| n.saturated == Some(now));
+        let saturated = self.nets.get(&net).is_some_and(|n| n.saturated.is_some_and(|(t, p)| t == now && p != pos));
         if own.node.amount > 0 && !saturated {
             if self.nets.get(&net).is_some_and(|n| n.targets.is_none()) {
                 let found = self.find_targets(net, world);
@@ -413,14 +431,21 @@ impl Networks {
                     n.targets = Some(found);
                 }
             }
-            let targets = self.nets.get(&net).and_then(|n| n.targets.clone()).unwrap_or_default();
+            // Only through members that tick: a member in a loaded chunk that does not tick (a border
+            // chunk) may be the next to leave, and a write next to a leaving chunk can be lost.
+            let targets: Vec<Target> = self
+                .nets
+                .get(&net)
+                .and_then(|n| n.targets.as_ref())
+                .map(|t| t.iter().filter(|t| self.ticking(t.member, now)).copied().collect())
+                .unwrap_or_default();
             if !targets.is_empty() {
                 let fluid = own.node.fluid.clone();
                 let amount = own.node.amount;
                 let sent = split(amount, targets.len(), &mut |i, a| world.emit(targets[i], fluid.as_deref(), a));
                 if sent < amount {
                     if let Some(n) = self.nets.get_mut(&net) {
-                        n.saturated = Some(now);
+                        n.saturated = Some((now, pos));
                     }
                 }
                 own.node.amount -= sent;
@@ -438,6 +463,11 @@ impl Networks {
         self.members.get_mut(&pos).is_some_and(|m| std::mem::take(&mut m.arms))
     }
 
+    /// Whether the member at `pos` ticked in this server tick or the one before.
+    fn ticking(&self, pos: Pos, now: u64) -> bool {
+        self.members.get(&pos).and_then(|m| m.last).is_some_and(|t| t + 1 >= now)
+    }
+
     fn spill(&mut self, net: u32, own: &mut Own, world: &mut dyn World) {
         let Some(n) = self.nets.get(&net) else { return };
         if n.members.len() < 2 || n.capacity <= 0 || own.node.amount <= 0 {
@@ -451,10 +481,12 @@ impl Networks {
         }
         // The emptiest members by fill ratio, below the level. Each may take up to its whole room,
         // so a few writes move a large excess; one filled past the level passes it on in its tick.
+        // Only members that tick: a share in one that does not would never be sent on.
+        let now = self.members.get(&own.pos).and_then(|m| m.last).unwrap_or(0);
         let mut below: Vec<(Pos, i64)> = n
             .members
             .iter()
-            .filter(|p| **p != own.pos)
+            .filter(|p| **p != own.pos && self.ticking(**p, now))
             .filter_map(|p| {
                 let m = &self.members[p];
                 (m.amount < level(m.capacity)).then_some((*p, m.capacity - m.amount))
@@ -630,7 +662,12 @@ mod tests {
         }
         w.sinks.insert([100, 0, 0], (1_000_000, 0));
         let mut reg = Networks::default();
+        // In the first tick the members not yet ticked are not used to reach acceptors; from the
+        // second, every member's share reaches the far acceptor in the same tick.
         w.tick(&mut reg, 1);
+        let first = w.sunk();
+        assert_eq!(first, 1_000, "only the last member, next to the acceptor, had ticked");
+        w.tick(&mut reg, 2);
         assert_eq!(w.sunk(), 100_000);
         assert_eq!(w.held(), 0);
     }
@@ -790,8 +827,70 @@ mod tests {
         w.cells.get_mut(&[0, 0, 0]).unwrap().node.amount = 1_000;
         w.cells.get_mut(&[2, 0, 0]).unwrap().node.modes[5] = Connection::Push;
         w.tick(&mut reg, 5);
+        w.tick(&mut reg, 6);
         assert_eq!(w.sinks[&[-1, 0, 0]].1, 0, "nothing goes out of a Pull side");
         assert!(w.sinks[&[3, 0, 0]].1 > 500, "a Push side sends");
+    }
+
+    #[test]
+    fn an_empty_pipe_between_two_fluids_does_not_flip_networks() {
+        // 5 mB water at one end, 20 empty pipes, then lava: the lava network never takes the empties
+        // from the water network, so neither is searched again each tick.
+        let mut w = Fake::default();
+        w.pipe([0, 0, 0], 2_000, "minecraft:water", 5);
+        for x in 1..21 {
+            w.pipe([x, 0, 0], 2_000, "minecraft:water", 0);
+        }
+        w.pipe([21, 0, 0], 2_000, "minecraft:lava", 2_000);
+        w.pipe([22, 0, 0], 2_000, "minecraft:lava", 2_000);
+        let mut reg = Networks::default();
+        w.tick(&mut reg, 0);
+        let ids = (reg.network_of([0, 0, 0]), reg.network_of([20, 0, 0]), reg.network_of([22, 0, 0]));
+        assert_eq!(ids.0, ids.1);
+        assert_ne!(ids.1, ids.2);
+        for now in 1..30 {
+            w.tick(&mut reg, now);
+            assert_eq!((reg.network_of([0, 0, 0]), reg.network_of([20, 0, 0]), reg.network_of([22, 0, 0])), ids, "tick {now}");
+        }
+        assert_eq!(w.cells[&[22, 0, 0]].node.amount + w.cells[&[21, 0, 0]].node.amount, 4_000);
+    }
+
+    #[test]
+    fn nothing_is_spilled_into_or_sent_through_members_that_do_not_tick() {
+        // Cables 0..10; 5..10 are in a loaded chunk that does not tick.
+        let mut w = Fake::default();
+        line(&mut w, 10, 8_000);
+        w.sinks.insert([10, 0, 0], (1_000_000, 0));
+        w.cells.get_mut(&[0, 0, 0]).unwrap().node.amount = 8_000;
+        let mut reg = Networks::default();
+        for now in 0..20 {
+            for x in 0..5 {
+                let pos = [x, 0, 0];
+                let mut own = Own { pos, node: w.cells[&pos].node.clone(), pull: 250 };
+                reg.tick_member(now, &mut own, &mut w);
+                w.cells.get_mut(&pos).unwrap().node = own.node;
+            }
+        }
+        assert!((5..10).all(|x| w.cells[&[x, 0, 0]].node.amount == 0), "no share sits in a member that does not tick");
+        assert_eq!(w.sunk(), 0, "the acceptor next to a member that does not tick gets nothing");
+        assert_eq!(w.held(), 8_000);
+    }
+
+    #[test]
+    fn saturation_ends_when_its_member_ticks_again_even_without_a_counter() {
+        let mut w = Fake::default();
+        line(&mut w, 3, 8_000);
+        for x in 0..3 {
+            w.cells.get_mut(&[x, 0, 0]).unwrap().node.amount = 1_000;
+        }
+        w.sinks.insert([-1, 0, 0], (100, 0));
+        let mut reg = Networks::default();
+        // The counter never moves.
+        w.tick(&mut reg, 7);
+        assert_eq!(w.sunk(), 100);
+        w.sinks.get_mut(&[-1, 0, 0]).unwrap().0 = 10_000;
+        w.tick(&mut reg, 7);
+        assert_eq!(w.sunk(), 3_000);
     }
 
     #[test]

@@ -10,11 +10,11 @@ Mechanical Pipes and Pressurized Tubes form networks as in Mekanism 26.3.
 
 | File | Role |
 |---|---|
-| `native/mekanism_native/src/network.rs` | New, host-free: registry (formation, merge, split), even split, per-member tick, connection modes. Tests in `logic/energy` (`network::tests`, 12). |
+| `native/mekanism_native/src/network.rs` | New, host-free: registry (formation, merge, split), even split, per-member tick, connection modes. Tests in `logic/energy` (`network::tests`, 15). |
 | `native/mekanism_native/src/transmitters.rs` | Glue: registry per dimension and kind, `network::World` over the host, arms, Configurator, conductor heat with modes. |
 | `native/mekanism_native/src/transmitter.rs` | Tier table and heat cell only; the old push logic and its tests are removed. |
 | `native/mekanism_native/src/compat.rs` | `has_energy`, `energy_insert`, `energy_extract` over Horizon's `ENERGY` capability. |
-| `native/mekanism_native/src/lib.rs` | One-line hooks: `mod network`, `server_tick`, `block_changed`, `chunk_load` (new), `chunk_unload`, `level_unload`; `give` refuses a cable's Push/None side. |
+| `native/mekanism_native/src/lib.rs` | One-line hooks: `mod network`, `server_tick`, `block_changed`, `chunk_load` (new), `chunk_unload`, `level_unload`, `server_stopping` (new); `give` refuses a cable's Push/None side. |
 | `native/mekanism_native/src/sideconfigs.rs` | The Configurator in a Configurate mode hands transmitters to `transmitters::configure`. |
 
 ## Upstream sources and how they map
@@ -61,14 +61,23 @@ never live only in memory between ticks:
   EmitUtils split. It keeps what they refused. Over one tick the network sends its whole buffer, as upstream.
   - Once the acceptors refused part of a send, the other members skip sending in that tick (saturation). This
     bounds block-entity writes on a backed-up network.
+  - The saturation ends when the member that saw it ticks again. It does not depend on the server tick
+    counter.
 - **Shared capacity.** A member above the network's fill level passes its excess to up to 4 of the emptiest
   members below the level, up to their room.
+  - Only members that ticked in this server tick or the one before take part, as spill targets and as the side
+    an acceptor is reached through.
+  - A member in a loaded chunk that does not tick (a border chunk) would never send a share on. It may also be
+    the next to unload, and a write next to a leaving chunk can be lost.
+  - So the first tick after a network forms reaches only the acceptors of the members that ticked already.
   - Energy or fluid that entered one transmitter spreads over the network.
   - The network holds the sum of its capacities.
 - **Formation.** A transmitter that is in no network searches its network breadth-first in its tick. The search
   goes through sides that are not None at either end. It takes only transmitters holding nothing or the
   network's fluid, and at most 16,384 members.
   - Members of other networks it reaches leave them. This is a merge.
+  - A member of another network counts as holding that network's fluid. So an empty pipe between water and lava
+    stays with its own network, and the networks do not take it from each other every tick.
   - Placing, breaking or replacing a block next to a member, or a mode change, dissolves the network. The next
     member to tick searches it again: split or merge.
   - A chunk unload dissolves the networks with members in it. A chunk load makes neighbouring networks find
@@ -121,7 +130,16 @@ a lower tier, is cut to the capacity on the first tick, as the old code did.
   - `fluid_filter` gets no position, so it cannot ask a pipe's mode.
 - **Ingress per insert** is the touched transmitter's free room (see Throughput), not the network's.
 - **Removed transmitter.** A broken transmitter's share goes with it. Its saved data is dropped with the block, as
-  the old per-block buffer was. Upstream splits by save shares in the same way.
+  the old per-block buffer was. In upstream, `DynamicNetwork.invalidate` makes each remaining transmitter take
+  back its save share (`takeShare`), and the old network's container, with the broken one's share, is dropped.
+  As far as read, that is the same result.
+- **Acceptor limits per insert.** Each member sends its own share separately. An acceptor's per-insert limit (an
+  Energy Cube's rate, another mod's `max_insert`) can therefore be met once per member in one tick, until the
+  acceptor is full or refuses (saturation). Upstream inserts once per tick.
+- **Fluid ingress.** An empty pipe accepts any fluid of its family, also one other than its network's. It then
+  leaves that network and forms its own. Upstream's network container refuses the other fluid at insert.
+- **Possible follow-up for side gating.** Register a `before_game` `ENERGY` provider per cable that reads
+  `mekanism_modes`, as `sideconfigs::register` does for machines and cubes.
 - **Not ported:**
   - the network's redstone mode;
   - network statistics and the Network Reader;
@@ -132,6 +150,8 @@ a lower tier, is cut to the capacity on the first tick, as the old code did.
   - The clicked face is the side, not upstream's sub-hitbox under the cursor.
   - The message is English text, not the lang key.
   - Only the four Configurate modes reach transmitters. Wrench and Rotate keep their old behaviour.
+- **A closing level or a stopping server drops all networks.** They are searched again from the shares, and
+  nothing is lost.
 - **Events reach all dimensions.**
   - Block, chunk-load and chunk-unload events dissolve or refresh networks in every dimension at those
     coordinates.
@@ -144,15 +164,18 @@ a lower tier, is cut to the capacity on the first tick, as the old code did.
   - They share `ConnectionType` (`transporter::Connection`) and the `mekanism_modes` key, but keep their own
     sneak + empty-hand mode switch.
 - **Not tested in game.**
-  - The local check used the SDK of `8a268c6`; the pin is `11cd4438`.
-  - `mod_api::ENERGY` and the `EnergyHandler` calls compiled.
+  - The local check used the SDK of `8a268c6`; the pin is `11cd4438`, whose SDK source is not staged locally
+    (only `sdk.json`).
+  - `mod_api::ENERGY` and the `EnergyHandler` calls compiled; Wave 4 `sideconfigs` already uses `ENERGY` at the pin.
+  - **New at the pin, check in the manager's build:** `Hooks::chunk_load` (`ChunkLoadEvent`) and
+    `Hooks::server_stopping` (`ServerStoppingEvent`).
 
 ## Checks
 
 | Check | Result |
 |---|---|
 | `cargo check` (`native/mekanism_native`, launcher Rust 1.99.1, SDK junction to `upstream/horizon` `8a268c6`) | 0 errors, 38 warnings (as before) |
-| `cargo test --manifest-path logic/energy/Cargo.toml` | 370 passed |
+| `cargo test --manifest-path logic/energy/Cargo.toml` | 373 passed |
 | `python scripts/validate_content.py` | OK |
 | `python scripts/parity.py --check` | 0 regressions |
 

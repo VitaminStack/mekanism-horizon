@@ -1475,7 +1475,7 @@ impl Hooks for MekanismMod {
 
     fn level_unload(&self, _host: &mut dyn ServerHost, event: &mut mod_api::LevelUnloadEvent<'_>) {
         sideconfigs::level_unloaded(event.dimension);
-        transmitters::level_unloaded(event.dimension);
+        transmitters::level_unloaded();
     }
 
     /// The server built its data tables (world open, `/reload`): recipe tables read them again.
@@ -1489,6 +1489,11 @@ impl Hooks for MekanismMod {
     fn chunk_unload(&self, host: &mut dyn ServerHost, event: &mut ChunkUnloadEvent<'_>) {
         entangloporter::unloaded(host, event.dimension, event.chunk);
         transmitters::chunk_unloaded(event.chunk);
+    }
+
+    /// Transmitter networks are dropped with the world (`transmitters.rs`).
+    fn server_stopping(&self, _host: &mut dyn ServerHost, _event: &mut mod_api::ServerStoppingEvent) {
+        transmitters::server_stopping();
     }
 
     /// Transmitter networks next to a loaded chunk look for their acceptors again (`transmitters.rs`).

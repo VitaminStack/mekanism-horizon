@@ -77,7 +77,9 @@ enum Event {
     Replaced([i32; 3]),
     ChunkLoaded([i32; 2]),
     ChunkUnloaded([i32; 2]),
-    LevelUnloaded(String),
+    /// A level closed, or the server stops: every network is dropped and searched again from the
+    /// shares (the events above may not have named this world's dimension alike either).
+    Reset,
 }
 
 fn apply(registry: &mut Registry, event: Event) {
@@ -85,7 +87,7 @@ fn apply(registry: &mut Registry, event: Event) {
         Event::Replaced(pos) => registry.values_mut().for_each(|nets| nets.block_replaced(pos)),
         Event::ChunkLoaded(chunk) => registry.values_mut().for_each(|nets| nets.chunk_loaded(chunk)),
         Event::ChunkUnloaded(chunk) => registry.values_mut().for_each(|nets| nets.chunk_unloaded(chunk)),
-        Event::LevelUnloaded(dim) => registry.retain(|(d, _), _| *d != dim),
+        Event::Reset => registry.clear(),
     }
 }
 
@@ -145,8 +147,13 @@ pub(super) fn chunk_unloaded(chunk: [i32; 2]) {
     post(Event::ChunkUnloaded(chunk));
 }
 
-pub(super) fn level_unloaded(dimension: &str) {
-    post(Event::LevelUnloaded(dimension.to_owned()));
+pub(super) fn level_unloaded() {
+    post(Event::Reset);
+}
+
+/// The server stops: nothing of this world may reach the next one opened.
+pub(super) fn server_stopping() {
+    post(Event::Reset);
 }
 
 fn direction(dir: usize) -> Direction {
@@ -363,7 +370,7 @@ impl network::World for HostWorld<'_> {
     fn spill(&mut self, to: [i32; 3], fluid: Option<&str>, amount: i64) -> i64 {
         let kind = self.tier.kind;
         let mut took = 0i64;
-        self.host.change_mod_block_entity(to, &mut |m| {
+        let written = self.host.change_mod_block_entity(to, &mut |m| {
             let Some(t) = transmitter::tier_of(&m.id).filter(|o| o.kind == kind) else { return };
             let mut node = node_of(t, &m.nbt);
             if node.amount > 0 && node.fluid.as_deref() != fluid {
@@ -376,7 +383,7 @@ impl network::World for HostWorld<'_> {
                 write_share(t, &mut m.nbt, &node);
             }
         });
-        took
+        if written { took } else { 0 }
     }
 }
 
