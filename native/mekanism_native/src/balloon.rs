@@ -133,8 +133,9 @@ static INIT: Mutex<BTreeMap<u32, Data>> = Mutex::new(BTreeMap::new());
 /// Each free balloon's motion for its next tick (`getDeltaMovement`); not saved (a reload starts at
 /// 0.04 up, where a free balloon's motion settles anyway).
 static MOTION: Mutex<BTreeMap<u32, [f64; 3]>> = Mutex::new(BTreeMap::new());
-/// Balloons hurt since the last server tick (`living_incoming_damage` has no host).
-static HURT: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+/// Balloons hit or hurt since the last server tick, popped there: `living_incoming_damage` has no host, and
+/// `attack_entity` runs with the attacking player's state swapped in (as the Robit defers its work).
+static HURT: Mutex<BTreeSet<u32>> = Mutex::new(BTreeSet::new());
 /// `minecraft:dust`, requested in `register`.
 static DUST: OnceLock<ParticleKey> = OnceLock::new();
 
@@ -335,6 +336,9 @@ pub fn server_tick(host: &mut dyn ServerHost) {
     let hurt = std::mem::take(&mut *lock(&HURT));
     for id in hurt {
         let Some(e) = host.entity(id) else { continue };
+        if !e.added_to_level(&*host) {
+            continue;
+        }
         let Some(pos) = e.position(&*host) else { continue };
         let d = data(host, id);
         pop(host, e, pos, d.color);
@@ -502,16 +506,15 @@ pub fn entity_interact(host: HostSide, event: &mut mod_api::EntityInteractEvent<
     Some(InteractionResult::SuccessServer)
 }
 
-/// `skipAttackInteraction`: a player's hit pops the balloon (no damage is dealt). True cancels the attack.
-pub fn attack_entity(host: &mut dyn ServerHost, event: &mut mod_api::AttackEntityEvent<'_>) -> bool {
+/// `skipAttackInteraction`: a player's hit pops the balloon (no damage is dealt), at the next server tick.
+/// True cancels the attack.
+pub fn attack_entity(event: &mut mod_api::AttackEntityEvent<'_>) -> bool {
     if event.kind != logic::ENTITY {
         return false;
     }
-    let Ok(id) = u32::try_from(event.entity) else { return false };
-    let Some(e) = host.entity(id) else { return false };
-    let pos = e.position(&*host).unwrap_or(event.pos);
-    let d = data(host, id);
-    pop(host, e, pos, d.color);
+    if let Ok(id) = u32::try_from(event.entity) {
+        lock(&HURT).insert(id);
+    }
     true
 }
 
@@ -524,7 +527,7 @@ pub fn living_incoming_damage(event: &mut mod_api::LivingIncomingDamageEvent<'_>
     }
     if !INVULNERABLE.contains(&&*event.source.damage_type) {
         if let Ok(id) = u32::try_from(event.entity) {
-            lock(&HURT).push(id);
+            lock(&HURT).insert(id);
         }
     }
     true

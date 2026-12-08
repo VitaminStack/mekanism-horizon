@@ -105,7 +105,7 @@ balloon (`Fail`): no taming with seeds, no lead, no name tag, no feeding cookies
 | `tick`, latched to a block | motion 0 | yes |
 | `tick`, latched to an entity | balloon at entity + `height + 0.8`; entity's vertical motion: `max(0.04, y * 1.015)` below the target, `min(-0.04, y * 1.015)` 0.1 above it, else 0, not for a flying player. The target is the first block with a collision top under the entity + 1, clamped when the balloon collides upward | `follow`, `lift`; a player's motion through `PlayerRef::set_velocity` (sent to their client), skipped while `abilities.flying` |
 | `tick`, free | `y = min(y * 1.02, 0.2)`, move; then `x, z *= 0.98` (`* 0.7` on ground), `y` back to 0.04: rises about 0.0408 blocks a tick | `free_motion`, moved by `teleport_to` |
-| `skipAttackInteraction` | a player's hit pops it, no damage | `attack_entity` (kind = balloon): pop, attack cancelled |
+| `skipAttackInteraction` | a player's hit pops it, no damage | `attack_entity` (kind = balloon): attack cancelled, pop at the next server tick (the hook runs with the attacker's state swapped in, as `as_guest_at` does; the Robit defers its work the same way) |
 | `hurtServer` | any damage pops it, except `balloon_invulnerable` (fall, stalagmite, magic, indirect magic, drown, fly into wall) | `living_incoming_damage`: damage cancelled, pop queued for the server tick (the hook has no host); `/kill` (`generic_kill`) goes through |
 | `pop` | sound `entity.balloon.pop` (1, 1), ten `DustParticleOptions(color, 1)` at the box centre `± 0.3`, `discard` | `pop`: sound played on the level (source `NEUTRAL`, so `Silent` does not mute it), no drop |
 | save + spawn data | `color`, `latched`, `latched_entity` (UUID) | attachment `mekanismadditions:balloon`, same keys, `latched_entity` as a UUID int array; `sync: true`, so the client knows colour and latch |
@@ -118,18 +118,21 @@ The renderer has no host, so it records the ids it draws; `client_tick` reads th
 
 - **Hit box** is the parrot's 0.5 x 0.9 at the position, not 0.4 x 0.45 raised by 0.275. The model is drawn as upstream
   draws it from the position, so the box and the drawn balloon may not line up exactly. To check in game.
-- **Parrot left-overs**, unverified in game: whether `NoAI`/`NoGravity`/`Silent` from the `summon` data hold in
-  Horizon for a content living type; whether a parrot's flapping, dancing to a jukebox or shoulder-riding shows up.
-  The parrot's own model is replaced by the balloon renderer (as the Robit replaces the cat).
-- **Death with `/kill`** goes through and may drop what the type's loot table gives. The type id
-  `mekanismadditions:balloon` has no loot table here, so nothing is expected.
+- **Parrot left-overs.** Checked in the source, not in game: the host `summon` loads its NBT as `/summon` does
+  (`game/modding/native_entities.rs`), `mob_from_nbt` reads `NoAI`, `NoGravity` and `Silent` for every mob
+  (`entity_nbt.rs`), the mob tick skips the AI step for `no_ai` (`mobs/ai.rs`) and gravity for `no_gravity`
+  (`mobs/living.rs`); `teleport_to` is `/tp` within the level (`native_entity_moves.rs`). Not checked: whether a
+  parrot's dancing to a jukebox or shoulder-riding still happens. The parrot's own model is replaced by the balloon
+  renderer (as the Robit replaces the cat).
+- **Death with `/kill`** goes through. A content type rolls its own table `mekanismadditions:entities/balloon`
+  (`mobs/drops.rs` `death_loot_table`), which does not exist, so nothing drops.
 - A free balloon's motion is kept in memory, not saved: after a reload it restarts at 0.04 up (where it settles anyway).
 - A new balloon is drawn in the default colour for one frame or two, until the client tick has read its synced data.
 - The latched balloon is drawn at the balloon entity's position; upstream adds the latched entity's interpolated offset
   (`latchedAdjustment`), so here it may lag a tick behind a fast mob. No string to the entity is drawn (upstream's
   model has the string in it, as here).
-- **`/summon mekanismadditions:balloon`** now works (a content type), but gives a parrot-like entity in the default
-  colour that rises free; its AI is on unless `{NoAI:1b,NoGravity:1b,Silent:1b}` is given.
+- **`/summon mekanismadditions:balloon`** should work, as for any content type (not checked); it gives a balloon in
+  the default colour that rises free, with the parrot's AI on unless `{NoAI:1b,NoGravity:1b,Silent:1b}` is given.
 - Movement is a teleport by the motion, without vanilla's `move` collision sliding: a block in the way stops the
   balloon. The target-elevation search only goes 64 blocks deep.
 - Main hand = right arm (the main-arm option is not read).
@@ -165,7 +168,8 @@ what to ask for.
 ## Checks
 
 - `python scripts/validate_content.py`: OK.
-- `python scripts/assemble_mekanism.py`: OK, Additions content in `target/package/mekanism`.
+- `python scripts/assemble_mekanism.py`: OK after the rebuild (one `assets/minecraft/atlases/blocks.json`, the balloon
+  entity type in `target/package/mekanism`).
 - `cargo check` (`target/check-native.sh`, against `8a268c6`): 0 errors, no warnings in the balloon files.
 - `cargo test -q --manifest-path logic/energy/Cargo.toml`: 474 passed (incl. 5 `balloon_logic`, 1 `baby_logic`).
 - `python scripts/parity.py --check`: 0 regressions; parity regenerated against `upstream/mek-ae01d09`.

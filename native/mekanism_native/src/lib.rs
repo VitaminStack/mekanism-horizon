@@ -1710,8 +1710,8 @@ impl Hooks for MekanismMod {
     }
 
     /// Mekanism Additions' balloons: a hit pops the balloon (`balloon.rs`).
-    fn attack_entity(&self, host: &mut dyn ServerHost, event: &mut mod_api::AttackEntityEvent<'_>) -> Flow {
-        if balloon::attack_entity(host, event) { Flow::Cancel } else { Flow::Continue }
+    fn attack_entity(&self, _host: &mut dyn ServerHost, event: &mut mod_api::AttackEntityEvent<'_>) -> Flow {
+        if balloon::attack_entity(event) { Flow::Cancel } else { Flow::Continue }
     }
 
     /// The Robit (`robits.rs`): its tick and its window; the balloon's tick (`balloon.rs`).
