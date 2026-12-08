@@ -2,7 +2,9 @@
 
 Wave 6, TODO M11 (MekaSuit, Meka-Tool, Modification Station, modules) and the two Generators modules of M10.
 Branch `claude/w6-modules-meka-281afe`, Horizon pin `11cd4438`. State: **built, compiles (`cargo check`,
-0 errors), the rules are unit-tested in `logic/energy` (15 tests in `module::tests`), not tested in game**.
+0 errors), the rules are unit-tested in `logic/energy` (20 tests in `module::tests`), not tested in game**.
+Follow-up (same branch, after merging `test/wave6-acceptance`): the module effects of §3b; every module type now
+either works or is refused at the station with its reason (§4).
 
 Upstream sources (Mekanism 26.3, `upstream/mekanism-26.3` at `5ec01ae1`; assets and datagen from
 `upstream/mek-ae01d09`):
@@ -92,19 +94,70 @@ models, there is no equipment texture).
   attributes, Frost Walker through the enchantment hook, Radiation Shielding Unit in `radiations::worn_shielding`,
   Elytra Unit adds `minecraft:glider` to the body armour while on.
 
+## 3b. Module effects (follow-up)
+
+Numbers in `module.rs` (tests `suit_numbers_match_upstream`, `jetpack_fuel_follows_the_mode`, `blasting_planes`,
+`farming_transforms`, `color_modulation_is_refused`); the worn effects in the new `suit.rs`, called from the armour
+slots' `inventory_tick` in `modules.rs`, which writes each piece's energy and paste change in one slot write.
+Creative and spectator players use no energy (`useAllEnergy` with a player not in playing mode).
+
+| Module | Effect here | Values (upstream source) |
+|---|---|---|
+| Vision Enhancement | hidden night vision (220 ticks, given again below 201) while on and powered; only night vision of at most 220 ticks this suit gave is taken away | 500 FE/t (`mekaSuitEnergyUsageVisionEnhancement`; `ClientTickHandler`: 220 ticks) |
+| Nutritional Injection | helmet paste tank; fills the food bar in survival/adventure | 50 mB + 20,000 FE per point, saturation 0.8 (`nutritionalPasteMBPerFood`, `mekaSuitEnergyUsageNutritionalInjection`, `nutritionalPasteSaturation`); tank 128,000 mB (`mekaSuitNutritionalMaxStorage`) |
+| Electrolytic Breathing | under water at eye level (2^n a tick) or in rain (half): air, and 2 mB hydrogen per unit into the chest's jetpack (Jetpack, Armored Jetpack, MekaSuit with Jetpack Unit) and, with `breathing.held`, the held hydrogen item | 2 x hydrogen's 2 FE/mB = 4 FE per unit (`chemical_attribute_fuel`, `ModuleElectrolyticBreathingUnit`) |
+| Inhalation Purification | effects of the chosen kinds (default harmful) run 9 ticks faster; magic damage (`minecraft:magic`, `indirect_magic`) absorbed | 40,000 FE per effect a tick (`mekaSuitEnergyUsagePotionTick`); magic ratio 1 at 1,000 FE a point (`mekaSuitMagicDamageRatio`, `mekaSuitEnergyUsageMagicReduce`) |
+| Solar Recharging | charges while the sun is seen from eye + 0.2 (the Solar Generator's sun check, climate table and sky darkening) | 500 x peak x brightness x units FE/t (`mekaSuitSolarRechargingRate`) |
+| Jetpack | the Jetpack's code (`worn.rs`): modes normal/hover/vector/disabled from `jetpack_mode`, thrust 0.15 per mB burnt, `ceil(mult)` mB a tick (`jetpack_mult`, `jetpack_mult.hover`); fall damage ends after a push; hydrogen drawn by clicking a hydrogen tank with the body armour | 24,000 mB per unit (`mekaSuitJetpackMaxStorage`); excess vented when a unit comes out |
+| Charge Distribution | up to 10,000 FE/t from the body armour into the held items, then the main inventory (`ITEM_ENERGY`); the worn MekaSuit pieces' energy evened out | `mekaSuitInventoryChargeRate` |
+| Gravitational Modulating | `may_fly` while the unit holds 1,000 FE (survival/adventure); 1,000 FE/t while flying; left Control while flying pushes forward by the speed boost for 4 x 1,000 FE/t | `mekaSuitEnergyUsageGravitationalModulation`, `BOOST_ENERGY_MULTIPLIER`, `SprintBoost` 0/0.05/0.1/0.25/0.5 |
+| Dosimeter, Geiger | the dose and the level where the player stands on the action bar, once a second | `ModuleDosimeterUnit`, `ModuleGeigerUnit` (HUD elements upstream) |
+| Locomotive Boosting | while sprinting (not gliding) the client pushes forward by the boost, a fifth in the air and in water; the server takes the energy | `clampToInt(100 x boost / 0.1)` FE/t (`mekaSuitEnergyUsageSprintBoost`) |
+| Geothermal Generator | charges in lava (counts as lava over the whole legs) or burning (at least 200 degrees); takes a share of fire damage for no energy | units x 10 x (1300 - 300) x height / leg height (`mekaSuitGeothermalChargingRate`, lava 1300 K); 0.8 x n/8 (`mekaSuitHeatDamageReductionRatio`) |
+| Magnetic Attraction | items without pick-up delay within 4 + range of the player's box fly to the player | range 0/1/3/5/10, `ceil(250 x range)` FE per item (`mekaSuitEnergyUsageItemAttraction`), motion `(min(diff, 1) - player motion) x 0.2` |
+| Hydraulic Propulsion jump | a jump with left Control held adds the boost upward (its square root while Locomotive Boosting runs) | 0/0.5/1/3/5, `ceil(1000 x boost / 0.1)` FE (`mekaSuitBaseJumpEnergyUsage`) |
+| Laser Dissipation | a laser beam hitting a wearer loses the summed dissipation and lets the refraction share through without damage | helmet 0.15/0.2, body 0.3/0.4, pants 0.1875/0.25, boots 0.1125/0.15 (`ItemMekaSuitArmor`) |
+| Blasting | breaks the plane around the mined block on the looked-at side (up/down: square; sides: one below to 2r - 1 above); blocks of hardness above 0, each at its destroy energy; not while sneaking | radius 0 to 4 (`IBlastingItem.findPositions`) |
+| Farming | strips logs/wood/stems/hyphae, makes dirt paths, tills farmland in a square (axe: the plane facing the side), keeps the log axis | diameter 1/3/5/7, 10 FE a block (`mekaToolEnergyUsageAxe/Shovel/Hoe`), order axe, shovel, hoe (`TOOL_FUNCTIONS`) |
+| Shearing | right click on a shearable mob shears it (`mob_shear`: sheep, mooshroom, snow golem, bogged, copper golem) | 10 FE (`mekaToolEnergyUsageShearEntity`) |
+
+The client owns a player's motion in Horizon (`entity_set_velocity` refuses players), so the Locomotive Boosting push,
+the Gravitational Modulating boost and the boosted jump are pushed by the client (`suit::State::client_tick`, reading
+its own worn stacks and abilities, both sides); the client tells the server of a boosted jump and of the flight boost
+on `mekanism:suit_use`, the server pays for sprinting itself.
+
+The Meka-Tool now reads block hardness (`HostBlockStates::destroy_speed`): blocks of hardness 0 cost half the destroy
+energy, as upstream; HORIZON_REQUESTS §8 is answered.
+
 ## 4. Gaps
 
-Modules that install, show and configure, but do nothing yet: Color Modulation (no tint, no worn model), Laser
-Dissipation (lasers do not ask), Farming, Shearing, Blasting, Electrolytic Breathing, Inhalation Purification,
-Vision Enhancement, Nutritional Injection, Dosimeter, Geiger, Jetpack, Charge Distribution, Gravitational Modulating,
-Locomotive Boosting, Magnetic Attraction, Hydrostatic Repulsor's swim boost, Hydraulic Propulsion's jump boost,
-Solar Recharging, Geothermal Generator. Not checked whether Horizon has the calls for all of them (effects, item
-entity search, flight); the Jetpack Unit could reuse `worn.rs` once its chest code takes a fuel tank on any item.
+Refused at the station (the module item's tooltip gives the reason, `module::unavailable`):
+
+- **Color Modulation**: the colour is for the worn MekaSuit, which Horizon cannot draw (upstream: OBJ armour models
+  with a tint, `MekaSuitArmor`; Horizon has no custom armour renderer, HORIZON_REQUESTS §9). The item icon tint alone
+  could use the vanilla `minecraft:dye` tint with `minecraft:dyed_color`, but the station has no colour input.
+
+Works only in part:
+
+- Hydrostatic Repulsor's `swim_boost` (4 units): Horizon has no swim speed attribute (NeoForge's `SWIM_SPEED`),
+  HORIZON_REQUESTS §10; the water movement part works.
+- Shearing: mobs only; shearing blocks (`SHEARS_TRIM`, `SHEARS_DIG`) and dispensers do not use the unit.
+- Farming: vanilla's transforms only (no copper scraping or waxing, no campfire dousing, no data-pack
+  `neoforge:block_transformer` entries).
+- Blasting: the vein of a blasted block is not followed (upstream vein-mines from every blasted block).
+- Gravitational Modulating: the flight is a game ability, saved with the player, while this mod's list of grants is
+  not; so a survival or adventure player who may fly without a powered unit loses the flight (also flight another mod
+  gave). No game event (`GRAVITY_MODULATE`) is sent.
+- Electrolytic Breathing: water is the block at eye level being `minecraft:water` (no waterlogged blocks, no fluid
+  height); hydrogen goes only into this mod's hydrogen items.
+- Geothermal Generator: Horizon tells "in lava", not the lava's height; other hot fluids do not count.
+- Inhalation Purification: Horizon cannot shorten an effect, so it is removed and given again 9 ticks shorter
+  (an absorption effect's hearts start over); the `mekanism:speed_up_blacklist` tag is not read.
+- Dosimeter, Geiger: action bar line instead of a HUD element; no decay timer.
+- Boost key: left Control (Mekanism's default), not rebindable; sprint is usually the same key.
 
 Deviations from upstream:
 
-- Block hardness is not known to the native mod: every block costs the full destroy energy (upstream halves it for
-  blocks of hardness 0), `docs/HORIZON_REQUESTS.md` §8.
 - Mode-change key: sneak + use in the air, Meka-Tool only (upstream: a key binding for every module container). No
   Module Tweaker screen (configs are set at the station).
 - Teleport: a stepped ray (0.25 blocks; water and lava pass), lands on top of the block at y + 1 (upstream y + 1.5),
@@ -119,7 +172,12 @@ Deviations from upstream:
 ## 5. Files
 
 - `native/mekanism_native/src/module.rs` (new): rules, station tick, menu packing (16-bit slots), tests.
-- `native/mekanism_native/src/modules.rs` (new): stack data, station, Meka-Tool, MekaSuit hooks.
+- `native/mekanism_native/src/modules.rs` (new): stack data, station, Meka-Tool, MekaSuit hooks; module tanks,
+  Blasting, Farming, Shearing, laser shielding.
+- `native/mekanism_native/src/suit.rs` (new, follow-up): the MekaSuit's worn module effects, client pushes,
+  `mekanism:suit_use` channel.
+- Follow-up also touched: `worn.rs` (Jetpack Unit, thrust byte), `gear.rs` (`jet_motion_at`), `items.rs` (tank
+  fills, Farming click), `lasers.rs` (dissipation), `radiations.rs` (`suit_readout`), `lib.rs` (hooks).
 - `native/mekanism_native/src/{lib,special,compat,items,radiations}.rs`: registration and dispatch;
   `CustomDataEnergy::with_rule`; `items::State::clicked_block`.
 - `logic/energy/src/lib.rs`: includes `module.rs`.
@@ -145,3 +203,25 @@ Deviations from upstream:
 10. MekaSuit: armour bar 20, toughness; a hit costs energy and takes less health; empty suit does not absorb.
 11. Motorized Servo (sneak speed), Hydraulic Propulsion step assist (walk up 1 block), Frost Walker on boots
     (water freezes), Radiation Shielding lowers the dose, Elytra Unit glides and the stack is not rewritten every tick.
+12. Color Modulation Unit: the station refuses it; the module's tooltip says why.
+13. Helmet: Vision Enhancement on (sneak + use is the Meka-Tool's only; switch it at the station): night vision
+    without icon, ends when switched off or the helmet comes off; energy drops 500 FE/t.
+14. Helmet with Nutritional Injection: click a tank of nutritional paste, tooltip shows paste; hungry in survival:
+    the food bar fills, paste and energy drop.
+15. Helmet with Electrolytic Breathing under water: air stays full; the jetpack in the chest slot gains hydrogen.
+16. Inhalation Purification: poison runs out about ten times faster; magic damage (Instant Damage potion) is taken
+    by the suit for energy.
+17. Solar Recharging in the sun at noon: the helmet charges; at night or under a roof not. Geothermal: stand in lava
+    or burn, the pants charge; fire damage lower.
+18. Body armour with Jetpack Unit: click a hydrogen tank to fill; fly in normal/hover/vector (station config), thrust
+    rises with the multiplier; removing the unit vents the excess.
+19. Charge Distribution: an empty Meka-Tool in hand charges from the body armour; worn pieces even out.
+20. Gravitational Modulating in survival: double-jump flight; energy drops while flying; left Control speeds up; take
+    the body armour off or run it empty: flight ends. Relog: no flight left without the unit.
+21. Dosimeter/Geiger: action bar line once a second near a radiation source.
+22. Locomotive Boosting: sprinting is faster, energy drops only while sprinting. Hydraulic Propulsion: jump with left
+    Control: higher jump, energy drops.
+23. Magnetic Attraction: dropped items within range fly to the player.
+24. A laser at a full suit with Laser Dissipation: much less damage.
+25. Meka-Tool: Blasting (3 x 3 and more, sides from one below), Farming (till/path/strip area, logs keep their
+    axis), Shearing a sheep (wool drops, 10 FE); grass and torches cost half the destroy energy.

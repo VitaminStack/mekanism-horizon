@@ -673,7 +673,7 @@ impl State {
         let m = read_data(&data);
         let mut energy = energy_in(&data);
         let base = m.destroy_energy_base();
-        let first = module::destroy_energy(base, 1.0);
+        let first = module::destroy_energy(base, hardness(&*host, &player.dimension, event.pos).unwrap_or(1.0));
         energy -= first.min(energy);
         // The Blasting Unit breaks the plane around the block on the side the player looks at
         // (`IBlastingItem.findPositions`), each at its destroy energy; not while sneaking, and only
@@ -708,7 +708,7 @@ impl State {
                 let found = module::vein_positions(event.pos, ore, extended, |p| host.block(p) == block);
                 self.veining.store(true, Ordering::Relaxed);
                 for (p, dist) in found.into_iter().skip(1) {
-                    let cost = module::vein_energy(base, 1.0, dist, ore);
+                    let cost = module::vein_energy(base, hardness(&*host, &player.dimension, p).unwrap_or(1.0), dist, ore);
                     if cost > energy {
                         continue;
                     }
