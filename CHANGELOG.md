@@ -6,6 +6,12 @@ Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon `8a268c6` (2026-12-07; unti
 
 ## [Unreleased] (as of 2026-12-08)
 
+### Wave 6: Robit and Portable QIO Dashboard (M08, M11)
+Built, compiles (local check at `8a268c6`, names checked in the `11cd4438` SDK), not tested in game; values, gaps and in-game checklist in `docs/sessions/w6-robit-qio.md`.
+- Robit (`robit.rs`, `robits.rs`): content living type `mekanism:robit` on the cat template (follows and teleports to its owner, never attacks), drawn with its own model (base skin). Placed from its item on an idle Chargepad; 100,000 energy in an entity attachment, travel (`ceil(1.5 x distance)`) and hits (1,000 per point, `/kill` excepted) cost energy, out of energy it goes home; the Chargepad charges it (1,024 a tick). Drop pick-up (box grown by 1.5, walks to items within 10 blocks), 27-slot inventory, smelting (100 ticks at 5 a tick), window as 4-row chest menu (follow, pick-up, go home, energy, smelting), sneak + Configurator drops it as an item with energy, inventory, name and skin; home Chargepad gone: it drops. Not ported: crafting and repair windows, skin selection and other skins drawn, energy slot, security.
+- Portable QIO Dashboard (`qio_portable.rs`): item with upstream recipe; use opens a 6-row chest menu on its QIO frequency (pages of stored items, take a stack or one, store from the inventory, totals), sneak + use cycles public/private frequencies 1-16.
+- Importer: Robit models and 64 skin textures (block atlas source `entity/robit`), the Portable Dashboard's LED layer as a plain sprite; recipes `robit`, `portable_qio_dashboard` and `digital_miner` import now.
+
 ### Wave 5: Fusion Reactor and lasers (M10, M12)
 Built, compiles (local check at `8a268c6`), not tested in game; values, structure, gaps and in-game checklist in `docs/sessions/w5-fusion-lasers.md`.
 - Fusion Reactor (`fusion.rs`, `fusions.rs`): fixed 5x5x5 structure (frame grid, controller top middle, glass/ports/logic adapter/Laser Focus Matrix on casing places) formed through the multiblock framework; plasma and casing temperature model, D-T fuel injection from deuterium and tritium, Hohlraum ignition from the controller's slot, laser heating, passive energy and water-cooled steam; ports (input/output by screen button), logic adapter modes with redstone out, screens with injection rate buttons; state kept in the controller's NBT.

@@ -181,7 +181,13 @@ pub trait HostExt {
     /// A copy of the mod block entity at `pos` (none for the one ticking now, as before).
     fn mod_block_entity(&self, pos: [i32; 3]) -> Option<ModBlockEntity> {
         let host = self.h();
-        let be = host.block_entity(level_in_place(host)?, pos)?;
+        self.mod_block_entity_in(host.dimension(), pos)
+    }
+    /// `mod_block_entity` in the loaded level `dimension` (for hooks whose level in place is not
+    /// the one they act on, such as a menu click).
+    fn mod_block_entity_in(&self, dimension: &str, pos: [i32; 3]) -> Option<ModBlockEntity> {
+        let host = self.h();
+        let be = host.block_entity(host.level(dimension)?, pos)?;
         read_fields(host, be)
     }
     fn default_state(&self, block: &str) -> Option<BlockState> {
@@ -315,8 +321,18 @@ pub trait ServerExt {
     /// changed: the saved compound, then the item slots, then the menu data slots (the new API reloads
     /// the entity on a compound write, which empties its data slots, so they are put back after it).
     fn change_mod_block_entity(&mut self, pos: [i32; 3], change: &mut dyn FnMut(&mut ModBlockEntity)) -> bool {
+        let dimension = self.s().dimension();
+        self.change_mod_block_entity_in(dimension, pos, change)
+    }
+    /// `change_mod_block_entity` in the loaded level `dimension`.
+    fn change_mod_block_entity_in(
+        &mut self,
+        dimension: &str,
+        pos: [i32; 3],
+        change: &mut dyn FnMut(&mut ModBlockEntity),
+    ) -> bool {
         let host = self.s();
-        let Some(level) = level_in_place(&*host) else { return false };
+        let Some(level) = host.level(dimension) else { return false };
         let Some(be) = host.block_entity(level, pos) else { return false };
         let Some(before) = read_fields(&*host, be) else { return false };
         let mut after = before.clone();

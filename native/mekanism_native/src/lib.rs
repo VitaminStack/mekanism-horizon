@@ -82,6 +82,9 @@ mod multiblocks;
 mod process;
 mod qio;
 mod qios;
+mod qio_portable;
+mod robit;
+mod robits;
 mod pump;
 mod pumps;
 mod radiation;
@@ -1515,6 +1518,7 @@ impl Hooks for MekanismMod {
     fn standalone_models(&self, _context: &RegistrationContext, event: &mut StandaloneModelsEvent<'_>) {
         event.models.extend(generator::WIND_PARTS.iter().map(|(model, _, _)| (*model).to_owned()));
         event.models.push(generator::ADVANCED_SOLAR_TOP.to_owned());
+        event.models.push(robits::MODEL.to_owned());
     }
 
     fn on_equip(&self, host: &mut dyn ServerHost, event: &mut OnEquipEvent<'_>) {
@@ -1575,6 +1579,9 @@ impl Hooks for MekanismMod {
             transmitters::server_tick();
             NATIVE.gear.server_tick(host);
             obsidian_tnt::server_tick();
+            let time = multiblocks::game_time(host);
+            qio_portable::server_tick(host, time);
+            robits::server_tick(host, time);
         }
     }
 
@@ -1612,8 +1619,34 @@ impl Hooks for MekanismMod {
     }
 
     /// Mekanism Tools' paxel as a shovel (`mektools.rs`).
-    fn use_item_on_block(&self, host: HostSide, event: &mut mod_api::UseItemOnBlockEvent<'_>) -> Flow {
-        if mektools::use_item_on_block(host, event) { Flow::Cancel } else { Flow::Continue }
+    /// And the Robit item on a Chargepad (`robits.rs`).
+    fn use_item_on_block(&self, mut host: HostSide, event: &mut mod_api::UseItemOnBlockEvent<'_>) -> Flow {
+        if robits::use_item_on_block(host.reborrow(), event) || mektools::use_item_on_block(host, event) {
+            Flow::Cancel
+        } else {
+            Flow::Continue
+        }
+    }
+
+    /// The Robit (`robits.rs`): its tick, its click, its window.
+    fn entity_tick_listened(&self, _host: &mut dyn ServerHost, event: &mut mod_api::EntityTickListenedEvent) {
+        event.listened |= robits::listened();
+    }
+
+    fn entity_tick_post(&self, host: &mut dyn ServerHost, event: &mut mod_api::EntityTickPostEvent<'_>) {
+        robits::entity_tick_post(host, event);
+    }
+
+    fn entity_interact(&self, host: HostSide, event: &mut mod_api::EntityInteractEvent<'_>) -> Option<InteractionResult> {
+        robits::entity_interact(host, event)
+    }
+
+    fn register_entity_renderers(&self, _context: &RegistrationContext, event: &mut mod_api::RegisterEntityRenderersEvent<'_>) {
+        event.renderers.register(robit::ENTITY.to_owned(), robits::renderer());
+    }
+
+    fn model_baking_completed(&self, host: &mut dyn ClientHost, _event: &mut mod_api::ModelBakingCompletedEvent) {
+        robits::model_baking_completed(host);
     }
 
     /// Mekanism Tools' spawn equipment for zombies, skeletons and piglins (`mektools.rs`, `mob_gear.rs`).
@@ -1623,8 +1656,26 @@ impl Hooks for MekanismMod {
     }
 
     /// Mekanism Additions' Walkie-Talkie: on/off and channel (`walkie.rs`).
-    fn right_click_item(&self, host: HostSide, event: &mut mod_api::RightClickItemEvent<'_>) -> Flow {
-        if walkie::right_click_item(host, event) { Flow::Cancel } else { Flow::Continue }
+    /// And the Portable QIO Dashboard (`qio_portable.rs`).
+    fn right_click_item(&self, mut host: HostSide, event: &mut mod_api::RightClickItemEvent<'_>) -> Flow {
+        if qio_portable::right_click_item(host.reborrow(), event) || walkie::right_click_item(host, event) {
+            Flow::Cancel
+        } else {
+            Flow::Continue
+        }
+    }
+
+    /// Clicks in the Portable QIO Dashboard's chest menu (`qio_portable.rs`).
+    /// And the Robit's (`robits.rs`).
+    fn menu_clicked(&self, host: &mut dyn ServerHost, event: &mut mod_api::MenuClickedEvent) {
+        if !robits::menu_clicked(host, event) {
+            qio_portable::menu_clicked(host, event);
+        }
+    }
+
+    fn menu_closed(&self, _host: &mut dyn ServerHost, event: &mut mod_api::MenuClosedEvent) {
+        qio_portable::menu_closed(event);
+        robits::menu_closed(event);
     }
 
     /// Mekanism Tools' "HP" durability line (`mektools.rs`) and the Walkie-Talkie's state (`walkie.rs`).
@@ -1639,7 +1690,7 @@ impl Hooks for MekanismMod {
 
     fn living_incoming_damage(&self, level: &mut dyn LevelRandomHost, event: &mut LivingIncomingDamageEvent<'_>) -> Flow {
         NATIVE.gear.damage(level, event);
-        Flow::Continue
+        if robits::living_incoming_damage(event) { Flow::Cancel } else { Flow::Continue }
     }
 
     fn living_entity_use_item_start(&self, host: HostSide, event: &mut LivingEntityUseItemStartEvent<'_>) -> Flow {
@@ -1670,6 +1721,7 @@ impl Hooks for MekanismMod {
 
     fn client_tick_post(&self, host: &mut dyn ClientHost, event: &mut ClientTickPostEvent) {
         NATIVE.worn.client_tick_post(host, event);
+        robits::client_tick(host);
     }
 
     /// `/mekanism_security trust|untrust|list`: the Security Desk's trusted list (`securities.rs`).

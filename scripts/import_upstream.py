@@ -57,6 +57,9 @@ ITEM_SKIP = {f'{NS}:{t}_fluid_tank' for t in ('basic', 'advanced', 'elite', 'ult
 STATE_RENAMES = {f'{NS}:boiler_valve': {'mode=input': 'active=false', 'mode=output_steam': 'active=true'}}
 # The Seismic Vibrator's item definition is written by gen_resources.py (upstream's model is a neoforge:composite).
 ITEM_SKIP |= {f'{NS}:seismic_vibrator'}
+# The Robit's item definition and item model are written by gen_resources.py (upstream's is the special model
+# type `mekanism:robit`, session w6-robit-qio).
+ITEM_SKIP |= {f'{NS}:robit'}
 REF = re.compile(r'"(#?)(mekanism|mekanismgenerators):([a-z0-9_/.]+)"')
 # Mekanism machine recipe types whose machine exists here.
 MACHINE_RECIPES = {'mekanism:metallurgic_infusing', 'mekanism:chemical_conversion', 'mekanism:enriching',
@@ -517,6 +520,9 @@ def main(up):
                 print(f'  missing fluid sprite mek_liquid/{name}')
     atlas = json.loads((gen[NS] / 'assets/minecraft/atlases/blocks.json').read_text(encoding='utf-8'))
     atlas['sources'] = [src for src in atlas['sources'] if src.get('source') == 'mek_liquid']
+    # Wave 6 (session w6-robit-qio): the Robit's skins, drawn by its item model and entity renderer from this atlas
+    # (upstream has its own atlas `mekanism:entity/robit`, `atlases/entity/robit.json`).
+    atlas['sources'].append({'type': 'minecraft:directory', 'source': 'entity/robit', 'prefix': 'entity/robit/'})
     dst = content(NS) / 'assets/minecraft/atlases/blocks.json'
     dst.parent.mkdir(parents=True, exist_ok=True)
     dst.write_text(json.dumps(atlas, indent=2) + '\n', encoding='utf-8')
@@ -568,6 +574,15 @@ def main(up):
                 if axis in variant:
                     variant[axis] %= 360
         f.write_text(json.dumps(state, indent=2) + '\n', encoding='utf-8')
+    # Wave 6 (session w6-robit-qio): the Robit (gen_resources.py writes its item definition and item model: upstream's is the special model
+    # type `mekanism:robit`): its two models (base and Allay skin), every skin texture and the particle.
+    # Before the QIO loops below: they reuse the name `model` for a dict.
+    for name in ('robit', 'robit_allay'):
+        model(f'{NS}:robit/{name}')
+    copy_asset(NS, 'textures/item/robit_particle.png')
+    for root in asset_roots[NS]:
+        for tex_file in sorted((root / 'textures/entity/robit').glob("*.png")):
+            copy_asset(NS, f'textures/entity/robit/{tex_file.name}')
     # QIO item definitions: `mekanism:qio_drive_item` and the `mekanism:color_component` tint are
     # Mekanism's own; keep the plain model.
     for f in (content('mekanism') / 'assets/mekanism/items').glob('qio_*.json'):
@@ -575,6 +590,24 @@ def main(up):
         if model.get('type') != 'minecraft:model' or 'tints' in model:
             plain = {'type': 'minecraft:model', 'model': model.get('model')}
             f.write_text(json.dumps({'model': plain}, indent=2) + '\n', encoding='utf-8')
+    # Wave 6 (session w6-robit-qio): the Portable QIO Dashboard's definition tints its LED with
+    # `mekanism:color_component` and its model gives the LED layer as a NeoForge sprite object
+    # (`neoforge_data.light_emission`); both are Mekanism's/NeoForge's own: plain model, plain sprite.
+    textures_extra = set()
+    for f in (content('mekanism') / 'assets/mekanism/items').glob('portable_qio_dashboard.json'):
+        model = json.loads(f.read_text(encoding='utf-8')).get('model', {})
+        f.write_text(json.dumps({'model': {'type': 'minecraft:model', 'model': model.get('model')}}, indent=2) + '\n',
+                     encoding='utf-8')
+    for f in (content('mekanism') / 'assets/mekanism/models/item').glob('portable_qio_dashboard.json'):
+        data = json.loads(f.read_text(encoding='utf-8'))
+        for k, v in list(data.get('textures', {}).items()):
+            if isinstance(v, dict) and 'sprite' in v:
+                data['textures'][k] = v['sprite']
+                textures_extra.add(v['sprite'])
+        f.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8')
+    for tex in sorted(textures_extra):
+        ns, path = split(tex)
+        copy_asset(ns, f'textures/{path}.png')
     # --- end M08 ---
     # --- M10 radiation (session m10-radiation): the Hazmat Suit's worn look (an `equipment` asset and its
     # layer textures), and the lines the radiation damage type and the Dosimeter/Geiger Counter use.

@@ -7,7 +7,9 @@
 //! other mod's item that answers that capability. One item per player per tick (the first that
 //! takes energy, main inventory, then armour, then the off hand), at most `PER_ENTITY` each.
 //!
-//! Not ported: Robits (no Robit entity), Curios slots, the redstone particles and the
+//! Robits on the pad are charged too (`robits::charge_on_pad`, Wave 6), after the players.
+//!
+//! Not ported: Curios slots, the redstone particles and the
 //! `ACTIVE_LIGHT` light level (the block has no `active` state).
 
 use mod_api::{HostTransaction, ItemPlace, ModEnergyBuffer, ServerHost};
@@ -17,7 +19,7 @@ use crate::compat::{BlockEntityTickEvent, ServerExt};
 use crate::{read_energy, write_int, ENERGY, SOUND_BLOCKS};
 
 /// Whether it charged on its last tick (`getActive`), for the click sounds.
-const ACTIVE: &str = "mekanism_active";
+pub(super) const ACTIVE: &str = "mekanism_active";
 
 /// `MachineEnergyContainer.input`: takes energy (upstream: back and bottom only; Horizon's faces
 /// are per block type, so every side) and gives none.
@@ -63,6 +65,10 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) 
                 active = true;
             }
         }
+    }
+    // `CHARGE_PREDICATE`: Robits too (`robits.rs`).
+    if stored > 0 && super::robits::charge_on_pad(host, pos, &mut stored) {
+        active = true;
     }
     write_int(&mut event.entity.nbt, ENERGY, stored);
     let was = read_energy(&event.entity.nbt, ACTIVE) != 0;

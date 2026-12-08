@@ -208,26 +208,33 @@ fn drive_stack(host: &dyn Host, drive: &Drive) -> Option<ItemStack> {
     host.item_from_snbt(&text)
 }
 
-struct Net {
-    /// Where each drive of `net` sits: the array and its slot.
+pub(super) struct Net {
+    /// Where each drive of `net` sits: the array and its slot, in `dimension`.
     at: Vec<([i32; 3], usize)>,
-    net: Network,
+    dimension: String,
+    pub(super) net: Network,
     before: Network,
 }
 
 /// The network of the frequency `nbt` is bound to, if it is bound to an existing one.
 fn open(host: &mut dyn ServerHost, nbt: &Compound) -> Option<Net> {
     let id = tp::bound(nbt, FKind::Qio)?;
+    let dimension = host.dimension();
+    open_in(host, &id, dimension)
+}
+
+/// The network of frequency `id` as seen from the loaded level `dimension`, if the frequency exists.
+pub(super) fn open_in(host: &mut dyn ServerHost, id: &Identity, dimension: &str) -> Option<Net> {
+    let id = id.clone();
     let members = tp::with(host, |s, now| {
         s.registry.get(&id)?;
         Some(s.registry.active(&id, now, tp::ACTIVE_MS))
     })?;
-    let dimension = host.dimension().to_owned();
     let mut net = Network::default();
     let mut at = Vec::new();
     for m in members.into_iter().filter(|m| m.dimension == dimension) {
         // The registry lags behind a broken or rebound array: check the block itself.
-        let Some(e) = host.mod_block_entity(m.pos) else { continue };
+        let Some(e) = host.mod_block_entity_in(dimension, m.pos) else { continue };
         if e.id != DRIVE_ARRAY || !tp::bound(&e.nbt, FKind::Qio).is_some_and(|b| same(&b, &id)) {
             continue;
         }
@@ -238,11 +245,11 @@ fn open(host: &mut dyn ServerHost, nbt: &Compound) -> Option<Net> {
             at.push((m.pos, slot));
         }
     }
-    Some(Net { at, before: net.clone(), net })
+    Some(Net { at, dimension: dimension.to_owned(), before: net.clone(), net })
 }
 
 /// Writes back every drive that changed.
-fn store(host: &mut dyn ServerHost, n: &Net) {
+pub(super) fn store(host: &mut dyn ServerHost, n: &Net) {
     for (i, drive) in n.net.drives.iter().enumerate() {
         if *drive == n.before.drives[i] {
             continue;
@@ -250,7 +257,7 @@ fn store(host: &mut dyn ServerHost, n: &Net) {
         let Some(stack) = drive_stack(host, drive) else { continue };
         let (pos, slot) = n.at[i];
         // `stack` is a stack of `drive.tier.item`.
-        host.change_mod_block_entity(pos, &mut |m| {
+        host.change_mod_block_entity_in(&n.dimension, pos, &mut |m| {
             let holds = m.items.get(slot).and_then(|s| s.as_ref()).is_some_and(|s| s.same_item(&stack));
             if holds {
                 m.items[slot] = Some(stack.clone());
@@ -260,7 +267,7 @@ fn store(host: &mut dyn ServerHost, n: &Net) {
 }
 
 /// Puts `stack` into the network; what did not fit.
-fn absorb(host: &dyn Host, n: &mut Net, stack: ItemStack) -> Option<ItemStack> {
+pub(super) fn absorb(host: &dyn Host, n: &mut Net, stack: ItemStack) -> Option<ItemStack> {
     let Some(id) = plain_kind(host, &stack) else { return Some(stack) };
     let put = n.net.insert(&id, u64::from(stack.count())) as u32;
     stack.shrink(put)
