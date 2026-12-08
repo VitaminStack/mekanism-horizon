@@ -266,8 +266,12 @@ impl State {
                 self.dropper(host, &held, pos, face, sneaking)
             }
             gear::CANTEEN => self.canteen_fill(host, &held, pos, face),
+            // A Hohlraum fills with D-T fuel from a tank holding it (upstream: in a chemical tank's slot).
+            super::fusion::HOHLRAUM => {
+                self.chemical_fill(host, &held, super::fusion::FUEL, super::fusion::HOHLRAUM_CAPACITY as i32, pos, face)
+            }
             item => match super::worn::chemical_of(item) {
-                Some(chemical) => self.chemical_fill(host, &held, chemical, pos, face),
+                Some(chemical) => self.chemical_fill(host, &held, chemical, gear::CHEMICAL_CAPACITY, pos, face),
                 None => Flow::Continue,
             },
         }
@@ -397,7 +401,7 @@ impl State {
 
     /// A jetpack, scuba tank or flamethrower on a tank holding its chemical draws a bucket of it
     /// per click (Mekanism fills them from a Chemical Tank's item slot or a Rotary Condensentrator).
-    fn chemical_fill(&self, host: &mut dyn ServerHost, held: &ItemStack, chemical: &'static str, pos: [i32; 3], face: [i32; 3]) -> Flow {
+    fn chemical_fill(&self, host: &mut dyn ServerHost, held: &ItemStack, chemical: &'static str, capacity: i32, pos: [i32; 3], face: [i32; 3]) -> Flow {
         let face = dir_of(face);
         let dimension = host.dimension().to_owned();
         let Some(tanks) = host.fluid_tanks(&dimension, pos, face) else { return Flow::Continue };
@@ -405,7 +409,7 @@ impl State {
             return Flow::Continue;
         }
         let have = fluid_of(held);
-        let step = 1_000.min(gear::CHEMICAL_CAPACITY - have.1);
+        let step = 1_000.min(capacity - have.1);
         if step > 0 && have.0.as_deref().is_none_or(|f| f == chemical) {
             if let Some((fluid, n)) = host.fluid_extract(&dimension, pos, face, step) {
                 if fluid == chemical && n > 0 {

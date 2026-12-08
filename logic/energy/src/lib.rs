@@ -98,6 +98,11 @@ pub mod turbine;
 /// Fission Reactor simulation logic (M10), not wired to Horizon yet.
 #[path = "../../../native/mekanism_native/src/fission.rs"]
 pub mod fission;
+// Fusion Reactor and lasers (Wave 5): structure check, plasma model, laser rules.
+#[path = "../../../native/mekanism_native/src/fusion.rs"]
+pub mod fusion;
+#[path = "../../../native/mekanism_native/src/laser.rs"]
+pub mod laser;
 /// Frequency registry and shared buffers (M08).
 #[path = "../../../native/mekanism_native/src/frequency.rs"]
 pub mod frequency;

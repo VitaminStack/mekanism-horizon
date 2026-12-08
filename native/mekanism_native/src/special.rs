@@ -9,7 +9,7 @@ use crate::compat::{
     BlockEntityTickEvent, ContainerAcceptsEvent, HostExt, MenuButtonEvent, NativeScreen, ScreenDrawEvent, ServerExt,
 };
 
-use crate::{assemblicator, assemblicators, generator, generators, miner, miners, oredicts, qios, securities, security, seismic, seismics};
+use crate::{assemblicator, assemblicators, generator, generators, laser, lasers, miner, miners, oredicts, qios, securities, security, seismic, seismics};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Block {
@@ -21,6 +21,8 @@ pub enum Block {
     SecurityDesk,
     /// The Formulaic Assemblicator (`assemblicators.rs`).
     Assemblicator,
+    /// A Laser, Laser Amplifier or Laser Tractor Beam (`lasers.rs`).
+    Laser(laser::Kind),
 }
 
 pub const OREDICTIONIFICATOR: &str = "mekanism:oredictionificator";
@@ -32,7 +34,7 @@ pub fn find(block: &str) -> Option<Block> {
         seismic::BLOCK => Some(Block::SeismicVibrator),
         security::DESK => Some(Block::SecurityDesk),
         assemblicator::BLOCK => Some(Block::Assemblicator),
-        _ => qios::find(block).map(Block::Qio),
+        _ => qios::find(block).map(Block::Qio).or_else(|| laser::find(block).map(Block::Laser)),
     }
 }
 
@@ -44,6 +46,7 @@ pub fn container(b: Block) -> ModContainer {
         Block::SeismicVibrator => seismics::container(),
         Block::SecurityDesk => securities::container(),
         Block::Assemblicator => assemblicators::container(),
+        Block::Laser(k) => lasers::container(k),
     }
 }
 
@@ -55,6 +58,7 @@ pub fn energy_buffer(b: Block) -> Option<ModEnergyBuffer> {
         Block::Qio(_) => None,
         Block::SeismicVibrator => Some(seismics::energy_buffer()),
         Block::Assemblicator => Some(assemblicators::energy_buffer()),
+        Block::Laser(k) => Some(lasers::energy_buffer(k)),
     }
 }
 
@@ -66,6 +70,7 @@ pub fn screen(b: Block) -> NativeScreen {
         Block::SeismicVibrator => seismics::screen(),
         Block::SecurityDesk => securities::screen(),
         Block::Assemblicator => assemblicators::screen(),
+        Block::Laser(k) => lasers::screen(k),
     }
 }
 
@@ -77,6 +82,7 @@ pub fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent, b: Block) {
         Block::SeismicVibrator => seismics::draw(host, event),
         Block::SecurityDesk => securities::draw(host, event),
         Block::Assemblicator => assemblicators::draw(host, event),
+        Block::Laser(k) => lasers::draw(host, event, k),
     }
 }
 
@@ -88,6 +94,7 @@ pub fn click(b: Block, at: [f32; 2], right: bool) -> Option<i32> {
         Block::SeismicVibrator => None,
         Block::SecurityDesk => securities::click(at),
         Block::Assemblicator => assemblicators::click(at),
+        Block::Laser(k) => lasers::click(k, at),
     }
 }
 
@@ -99,6 +106,7 @@ pub fn button(host: &mut dyn ServerHost, event: &mut MenuButtonEvent, b: Block) 
         Block::SeismicVibrator => {}
         Block::SecurityDesk => securities::button(host, event),
         Block::Assemblicator => assemblicators::button(host, event),
+        Block::Laser(k) => lasers::button(event, k),
     }
 }
 
@@ -110,13 +118,14 @@ pub fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, b: Bloc
         Block::SeismicVibrator => seismics::tick(host, event),
         Block::SecurityDesk => securities::tick(host, event),
         Block::Assemblicator => assemblicators::tick(host, event),
+        Block::Laser(k) => lasers::tick(host, event, k),
     }
 }
 
 pub fn accepts(event: &ContainerAcceptsEvent<'_>, b: Block) -> Flow {
     match b {
         Block::Oredictionificator => oredicts::accepts(event),
-        Block::DigitalMiner | Block::SeismicVibrator | Block::SecurityDesk => Flow::Continue,
+        Block::DigitalMiner | Block::SeismicVibrator | Block::SecurityDesk | Block::Laser(_) => Flow::Continue,
         Block::Qio(p) => qios::accepts(event, p),
         Block::Assemblicator => if assemblicators::accepts(event) { Flow::Continue } else { Flow::Cancel },
     }
@@ -138,6 +147,7 @@ pub fn place_block(host: &mut dyn ServerHost, item: &str, pos: [i32; 3]) -> bool
 /// Breaking a multiblock's main or bounding block; whether it was one of M08's.
 pub fn destroy_block(host: &mut dyn ServerHost, pos: [i32; 3]) -> bool {
     qios::destroy(host, pos);
+    lasers::forget(pos);
     miners::destroy(host, pos) || destroy_tall(host, pos)
 }
 

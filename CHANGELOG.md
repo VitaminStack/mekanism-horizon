@@ -6,6 +6,12 @@ Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon `8a268c6` (2026-12-07; unti
 
 ## [Unreleased] (as of 2026-12-08)
 
+### Wave 5: Fusion Reactor and lasers (M10, M12)
+Built, compiles (local check at `8a268c6`), not tested in game; values, structure, gaps and in-game checklist in `docs/sessions/w5-fusion-lasers.md`.
+- Fusion Reactor (`fusion.rs`, `fusions.rs`): fixed 5x5x5 structure (frame grid, controller top middle, glass/ports/logic adapter/Laser Focus Matrix on casing places) formed through the multiblock framework; plasma and casing temperature model, D-T fuel injection from deuterium and tritium, Hohlraum ignition from the controller's slot, laser heating, passive energy and water-cooled steam; ports (input/output by screen button), logic adapter modes with redstone out, screens with injection rate buttons; state kept in the controller's NBT.
+- Laser, Laser Amplifier, Laser Tractor Beam (`laser.rs`, `lasers.rs`): new blocks with upstream recipes; beam along the facing hurts and ignites entities (damage type `mekanism:laser`), digs blocks by hardness, feeds receptors (amplifier, tractor beam, Laser Focus Matrix); amplifier thresholds, delay, redstone control and output modes; tractor beam keeps drops and hit items in 27 slots.
+- A Hohlraum fills with D-T fuel by right click on a tank holding it.
+
 ### Horizon pin moved to the installable Nightly (2026-12-08)
 - `content/mekanism/horizon-mod.toml` pins `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` (`nightly-2026-12-06-11cd443`) instead of GitLab `8a268c6`: the launcher (0.2.109-mirror.5) installs only that Nightly, built off the old GitHub history, and GitLab `8a268c6` has no installable build. The ported code compiles unchanged against its SDK.
 - Built for instance `horizon` with `horizon-launcher native-build <package> --instance horizon --version nightly-2026-12-06-11cd443` (`native-11cd443-5a5dfd29e7c6`, 146 s). `--server-output` does not work on Windows for this SDK (server engine only for Linux). Not tested in game.

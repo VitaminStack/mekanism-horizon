@@ -376,9 +376,17 @@ FISSION_DATA_SLOTS = 41
 block('fission_reactor_casing', 'minecraft:barrel', 5.0, 9.0, sounds=STONE, ns=GEN, extra={
     'state_properties': {'formed': {'type': 'boolean'}}, 'default_state': {'facing': 'north', 'formed': 'false'}})
 put(f'data/{GEN}/horizon/menu/fission_reactor_casing.json', {'slots': 1, 'data_slots': FISSION_DATA_SLOTS, 'results': [0]}, GEN)
-block('fusion_reactor_frame', 'minecraft:iron_block', 5.0, 9.0, sounds=STONE, ns=GEN)
+# Fusion Reactor (M10/M12, native/.../fusion.rs, fusions.rs): the frame and the Laser Focus Matrix are members with a
+# block entity, so barrel template, `formed` and a menu (data = fusion.rs DATA_LEN 33); reactor glass needs none. The
+# controller, port and logic adapter come from scripts/import_generator_extras.py.
+FUSION_DATA_SLOTS = 33
+block('fusion_reactor_frame', 'minecraft:barrel', 5.0, 9.0, sounds=STONE, ns=GEN, extra={
+    'state_properties': {'formed': {'type': 'boolean'}}, 'default_state': {'facing': 'north', 'formed': 'false'}})
+put(f'data/{GEN}/horizon/menu/fusion_reactor_frame.json', {'slots': 1, 'data_slots': FUSION_DATA_SLOTS, 'results': [0]}, GEN)
 block('reactor_glass', 'minecraft:glass', 5.0, 9.0, ns=GEN, occludes=False)
-block('laser_focus_matrix', 'minecraft:glass', 3.5, 4.8, ns=GEN, occludes=False)
+block('laser_focus_matrix', 'minecraft:barrel', 3.5, 4.8, ns=GEN, occludes=False, extra={
+    'state_properties': {'formed': {'type': 'boolean'}}, 'default_state': {'facing': 'north', 'formed': 'false'}})
+put(f'data/{GEN}/horizon/menu/laser_focus_matrix.json', {'slots': 1, 'data_slots': FUSION_DATA_SLOTS, 'results': [0]}, GEN)
 # Turbine Rotor: its Turbine Blades (0..2) are the block state `blades` (upstream keeps them in the rotor's block
 # entity, which this port does not give it); the native mod sets it on right click. The loot drops them
 # (upstream `preRemoveSideEffects` pops them).
@@ -780,6 +788,16 @@ block('security_desk', 'minecraft:barrel', 3.5, 16.0, extra=MACHINE_STATE, occlu
 SPECIAL_IDS.append('security_desk')
 put(f'data/{NS}/horizon/menu/security_desk.json', {'slots': 1, 'data_slots': 2, 'results': []})
 item('seismic_reader', stack=1)
+# --- M10 lasers (native/.../laser.rs, lasers.rs): six-way `facing` (the barrel's), `active` while firing. The Laser
+# has no screen (one hidden slot, no menu); the amplifier's menu data = laser.rs AMPLIFIER_DATA_LEN 7, the tractor
+# beam's 27 output slots and TRACTOR_DATA_LEN 2. BlockTile strength 3.5 / 16.
+LASER_STATE = {'state_properties': {'active': {'type': 'boolean'}}, 'default_state': {'facing': 'north', 'active': 'false'}}
+for lid, lmenu in (('laser', None), ('laser_amplifier', (1, 7)), ('laser_tractor_beam', (27, 2))):
+    block(lid, 'minecraft:barrel', 3.5, 16.0, extra=LASER_STATE, occludes=False)
+    SPECIAL_IDS.append(lid)
+    if lmenu:
+        put(f'data/{NS}/horizon/menu/{lid}.json', {'slots': lmenu[0], 'data_slots': lmenu[1], 'results': []})
+# --- end M10 lasers ---
 # Upstream's vibrator item model is a `neoforge:composite` (body + shaft); the item shows the block model instead
 # (import_upstream.py skips the upstream item definition).
 put(f'assets/{NS}/items/seismic_vibrator.json', {'model': {'type': 'minecraft:model', 'model': f'{NS}:block/seismic_vibrator'}})
@@ -872,6 +890,9 @@ put(f'data/{NS}/damage_type/radiation.json',
     {'exhaustion': 0.0, 'message_id': 'mekanism.radiation', 'scaling': 'when_caused_by_living_non_player'})
 for tag in ('bypasses_armor', 'bypasses_effects', 'bypasses_enchantments', 'always_hurts_ender_dragons'):
     put(f'data/minecraft/tags/damage_type/{tag}.json', {'values': [f'{NS}:radiation']})
+# The laser damage type (`MekanismDamageTypes.LASER`, M10 lasers); import_upstream.py merges its vanilla tags.
+put(f'data/{NS}/damage_type/laser.json',
+    {'exhaustion': 0.1, 'message_id': 'mekanism.laser', 'scaling': 'when_caused_by_living_non_player'})
 # Pushes nuclear waste into neighbouring tanks (native `radiation::DEBUG_SOURCE`), for testing radiation until a
 # machine here makes a radioactive chemical (not in Mekanism).
 block('debug_radioactive_source', 'minecraft:iron_block', 1.0, 1.0, requires_tool=False)
