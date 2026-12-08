@@ -10,9 +10,7 @@ use crate::compat::{
     BlockEntityTickEvent, ContainerAcceptsEvent, HostExt, MenuButtonEvent, NativeScreen, ScreenDrawEvent, ServerExt,
 };
 
-use crate::{alarms, assemblicator, assemblicators, cardboards, chargepad, chargepads, generator, generators, heater, heaters, laser, lasers, miner, miners, oredicts, qios, securities, security, seismic, seismics, sorter, sorters, stabilizer, stabilizers};
-
-use crate::{module, modules, assemblicator, assemblicators, chargepad, chargepads, generator, generators, laser, lasers, miner, miners, oredicts, qios, securities, security, seismic, seismics, sorter, sorters};
+use crate::{alarms, assemblicator, assemblicators, cardboards, chargepad, chargepads, generator, generators, heater, heaters, laser, lasers, miner, miners, module, modules, oredicts, qios, securities, security, seismic, seismics, sorter, sorters, stabilizer, stabilizers};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Block {
