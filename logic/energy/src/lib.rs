@@ -25,6 +25,10 @@ pub mod factory;
 #[path = "../../../native/mekanism_native/src/chargepad.rs"]
 pub mod chargepad;
 
+/// The Robit's values, energy and smelting (Wave 6).
+#[path = "../../../native/mekanism_native/src/robit.rs"]
+pub mod robit;
+
 #[path = "../../../native/mekanism_native/src/sorter.rs"]
 pub mod sorter;
 

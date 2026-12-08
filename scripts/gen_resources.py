@@ -790,7 +790,28 @@ for qid, (qslots, qdata) in QIO_MENUS.items():
                                                     'default_state': {'facing': 'north', 'active': 'false'}})
     SPECIAL_IDS.append(qid)
     put(f'data/{NS}/horizon/menu/{qid}.json', {'slots': qslots, 'data_slots': qdata, 'results': []})
+# Wave 6 (native/.../qio_portable.rs): the Portable QIO Dashboard (`ItemPortableQIODashboard`: stacksTo 1,
+# Rarity.RARE). Its window is a mod chest menu (`open_menu`), so it declares no menu type.
+item('portable_qio_dashboard', stack=1, rarity='rare')
 # --- end M08 QIO ---
+# --- Wave 6 Robit (native/.../robit.rs, robits.rs; session w6-robit-qio). `ItemRobit`: stacksTo 1, Rarity.RARE.
+# The entity is a content living type on the cat template (tameable: follows and teleports to its owner, sits; a
+# native general entity is neither sent to clients nor movable at 8a268c6). `EntityRobit.getDefaultAttributes`:
+# max health 1, movement speed 0.3. Its menu is a mod chest menu (no menu type).
+item('robit', stack=1, rarity='rare')
+put(f'data/{NS}/horizon/entity_type/robit.json', {
+    'template': 'minecraft:cat',
+    'attributes': {'minecraft:max_health': 1.0, 'minecraft:movement_speed': 0.3},
+})
+# Upstream draws the item and the entity with the special model type `mekanism:robit` (RenderRobitItem, RenderRobit)
+# over `mekanism:robit/robit` with the skin's entity texture. Here a plain model with the base skin's first texture;
+# the entity textures join the block atlas (import_upstream.py adds `entity/robit` to `assets/minecraft/atlases/blocks.json`).
+put(f'assets/{NS}/items/robit.json', {'model': {'type': 'minecraft:model', 'model': f'{NS}:item/robit'}})
+put(f'assets/{NS}/models/item/robit.json', {
+    'parent': f'{NS}:robit/robit',
+    'textures': {'robit': f'{NS}:entity/robit/robit', 'particle': f'{NS}:item/robit_particle'},
+})
+# --- end Wave 6 Robit ---
 # --- M08 Seismic Vibrator, Seismic Reader, Security Desk (native/.../seismics.rs, securities.rs) ---
 # Both blocks are two high (`AttributeHasBounding.ABOVE_ONLY`): the top is a `mekanism:bounding_block`, the
 # model reaches y 32. One hidden menu slot each; data = seismic.rs / security.rs DATA_LEN (2).

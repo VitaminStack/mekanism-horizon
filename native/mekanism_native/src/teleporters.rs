@@ -47,8 +47,8 @@ const PUBLIC: &str = "mekanism_freq_public";
 const OWNER: &str = "mekanism_freq_owner";
 const SEL_CHANNEL: &str = "mekanism_sel_channel";
 const SEL_PUBLIC: &str = "mekanism_sel_public";
-const ITEM_CHANNEL: &str = "mekanism_channel";
-const ITEM_PUBLIC: &str = "mekanism_public";
+pub(super) const ITEM_CHANNEL: &str = "mekanism_channel";
+pub(super) const ITEM_PUBLIC: &str = "mekanism_public";
 const CUSTOM_DATA: &str = "minecraft:custom_data";
 
 const FOLDER: &str = "mekanism_horizon";
@@ -509,7 +509,7 @@ pub(super) fn inventory_tick(host: &mut dyn ServerHost, event: &mut InventoryTic
 }
 
 /// The item's channel and mode.
-fn item_choice(stack: &ItemStack) -> Choice {
+pub(super) fn item_choice(stack: &ItemStack) -> Choice {
     let Some(d) = compat::custom_data(stack) else { return Choice::default() };
     let d = &d;
     let channel = read_energy(d, ITEM_CHANNEL);
@@ -523,7 +523,7 @@ fn item_energy(stack: &ItemStack) -> i32 {
     compat::custom_data(stack).map_or(0, |d| read_energy(&d, ITEM_ENERGY))
 }
 
-fn mode_name(public: bool) -> &'static str {
+pub(super) fn mode_name(public: bool) -> &'static str {
     if public { "public" } else { "private" }
 }
 

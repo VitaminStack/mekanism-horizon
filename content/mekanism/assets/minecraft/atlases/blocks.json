@@ -4,6 +4,11 @@
       "type": "minecraft:directory",
       "prefix": "mek_liquid/",
       "source": "mek_liquid"
+    },
+    {
+      "type": "minecraft:directory",
+      "source": "entity/robit",
+      "prefix": "entity/robit/"
     }
   ]
 }
