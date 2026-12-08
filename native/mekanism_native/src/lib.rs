@@ -84,6 +84,7 @@ mod pump;
 mod pumps;
 mod radiation;
 mod radiations;
+mod readers;
 mod miner;
 mod miners;
 mod oredict;
@@ -1115,6 +1116,9 @@ impl MekanismNative {
             }
             // Here, not in `use_item_on`: that runs after the block's own use, which opens the screen.
             if item == CONFIGURATOR && sideconfigs::use_on(host, pos, face) {
+                return Flow::Cancel;
+            }
+            if item == readers::ITEM && matches!(readers::use_on(host, pos), Flow::Cancel) {
                 return Flow::Cancel;
             }
         }
