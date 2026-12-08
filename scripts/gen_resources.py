@@ -849,6 +849,11 @@ for hid, slot in (('hazmat_mask', 'head'), ('hazmat_gown', 'chest'), ('hazmat_pa
 block('radioactive_waste_barrel', 'minecraft:iron_block', 3.5, 16.0, occludes=False, extra={
     'state_properties': {'facing': {'type': 'enum', 'values': ['north', 'south', 'east', 'west']}},
     'default_state': {'facing': 'north'}})
+# Nuclear fuel chain (M10): Yellow Cake Uranium (Enrichment Chamber from uranium ingots) is the Chemical Oxidizer's
+# input for uranium oxide; upstream's recipes `processing/uranium/yellow_cake_uranium` and `.../uranium_oxide` are
+# imported once the item exists. Uranium oxide + hydrofluoric acid make uranium hexafluoride (Chemical Infuser), the
+# Isotopic Centrifuge makes fissile fuel from it; those recipes were already here.
+item('yellow_cake_uranium', 'minecraft:sugar')
 # The radiation damage type (`MekanismDamageTypes.RADIATION`) and its vanilla tags, as upstream's datagen has them.
 put(f'data/{NS}/damage_type/radiation.json',
     {'exhaustion': 0.0, 'message_id': 'mekanism.radiation', 'scaling': 'when_caused_by_living_non_player'})

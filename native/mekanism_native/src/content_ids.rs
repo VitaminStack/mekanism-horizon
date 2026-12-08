@@ -504,6 +504,7 @@ pub const ITEMS: &[&str] = &[
     "mekanism:upgrade_stone_generator",
     "mekanism:upgrade_xp_containment",
     "mekanism:uranium_ore",
+    "mekanism:yellow_cake_uranium",
     "mekanismgenerators:advanced_solar_generator",
     "mekanismgenerators:bio_generator",
     "mekanismgenerators:control_rod_assembly",

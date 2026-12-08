@@ -135,7 +135,8 @@
       "upgrade_muffling",
       "upgrade_speed",
       "upgrade_stone_generator",
-      "upgrade_xp_containment"
+      "upgrade_xp_containment",
+      "yellow_cake_uranium"
     ],
     "blocks": [
       "advanced_bin",
