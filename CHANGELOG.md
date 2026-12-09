@@ -6,6 +6,12 @@ Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon `8a268c6` (2026-12-07; unti
 
 ## [Unreleased] (as of 2026-12-09)
 
+### Wave 8: transporter path cache, strict input colours (M08)
+Built, `cargo check` and `cargo test --lib` pass (local, Horizon `11cd443`), not tested in game; details, gaps and in-game checklist in `docs/sessions/w8-logistics-2.md`.
+- Logistical Transporters cache their routes per dimension (`transporter::PathCache`, upstream `PathfinderCache`); the cache is dropped on every block replacement, chunk load/unload, transporter side or colour change and strict input change; routes through Diversion Transporters are never cached.
+- Machine strict input (`TileComponentEjector.strictInput`/`inputColors`): a new "Input" row on the machine's I/O panel sets a colour per side and the strict toggle; a Logistical Transporter only delivers a stack to a machine side whose colour matches (or is unset). Menu files get 3 more data entries (`sideconfig::STRICT_LEN`).
+- Bin: upstream has no side config or redstone control (`createBin` removes redstone, no `withSideConfig`), so nothing to port; items with components stay refused (host item calls work by item id).
+
 ### Wave 7: content parity (M13)
 Built, not tested in game; values, gaps and checklist in `docs/sessions/w7-content-parity.md`.
 - `scripts/parity.py` refuses a checkout that is not its own git root (it had recorded local commits as "Upstream"); `docs/PARITY.md` pinned to `ae01d09`.
