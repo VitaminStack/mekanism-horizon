@@ -181,6 +181,19 @@ struct Net {
     /// The tick in which acceptors last refused part of a send, and the member that saw it. When
     /// that member ticks again a new tick has begun, even if the tick counter stood still.
     saturated: Option<(u64, Pos)>,
+    /// A heat network: the server tick its round last ran in (`HeatNetwork.onUpdate`).
+    round: Option<u64>,
+    /// A heat network's statistics of its last round.
+    heat: Option<HeatStats>,
+}
+
+/// What `HeatNetwork` keeps of its last update: the Kelvin moved to acceptors that are no conductor
+/// (`heatTransferred`), the Kelvin lost to the air (`heatLost`) and the mean temperature (`meanTemp`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HeatStats {
+    pub transferred: f64,
+    pub lost: f64,
+    pub mean: f64,
 }
 
 /// The networks of one dimension and one kind.
@@ -326,7 +339,7 @@ impl Networks {
             stored += n.amount;
             self.members.insert(*p, Member { net: id, capacity: n.capacity, amount: n.amount, modes: n.modes, arms: true, last: None });
         }
-        self.nets.insert(id, Net { members: order, capacity, stored, fluid, targets: None, saturated: None });
+        self.nets.insert(id, Net { members: order, capacity, stored, fluid, targets: None, saturated: None, round: None, heat: None });
         id
     }
 
@@ -462,6 +475,50 @@ impl Networks {
         self.spill(net, own, world);
         self.set_mirror(pos, own.node.amount);
         self.members.get_mut(&pos).is_some_and(|m| std::mem::take(&mut m.arms))
+    }
+
+    /// One tick of the conductor at `pos` (modes `modes`): it joins or finds its heat network, and
+    /// when it is the first of that network to tick in `now` it gets the members that take part in
+    /// this round (those that ticked in this or the last server tick, in the order the search found
+    /// them, itself included) to run `HeatNetwork.onUpdate` on. The others get `None`. The second
+    /// value is whether the block should redraw its arms.
+    pub fn heat_tick(&mut self, now: u64, pos: Pos, modes: [Connection; 6], world: &mut dyn World) -> (Option<Vec<Pos>>, bool) {
+        if let Some(m) = self.members.get(&pos) {
+            if m.modes != modes {
+                let net = m.net;
+                self.dissolve(net);
+            }
+        }
+        let net = match self.network_of(pos) {
+            Some(net) => net,
+            None => self.form(pos, Node { capacity: 0, amount: 0, fluid: None, modes }, world),
+        };
+        if let Some(m) = self.members.get_mut(&pos) {
+            m.last = Some(now);
+        }
+        let arms = self.members.get_mut(&pos).is_some_and(|m| std::mem::take(&mut m.arms));
+        let Some(n) = self.nets.get(&net) else { return (None, arms) };
+        if n.round == Some(now) {
+            return (None, arms);
+        }
+        let round: Vec<Pos> = n.members.iter().copied().filter(|p| *p == pos || self.ticking(*p, now)).collect();
+        if let Some(n) = self.nets.get_mut(&net) {
+            n.round = Some(now);
+        }
+        (Some(round), arms)
+    }
+
+    /// Records the statistics of the heat round just run by a member at `pos`.
+    pub fn set_heat_stats(&mut self, pos: Pos, stats: HeatStats) {
+        if let Some(net) = self.network_of(pos) {
+            if let Some(n) = self.nets.get_mut(&net) {
+                n.heat = Some(stats);
+            }
+        }
+    }
+
+    pub fn heat_stats(&self, pos: Pos) -> Option<HeatStats> {
+        self.network_of(pos).and_then(|net| self.nets.get(&net)).and_then(|n| n.heat)
     }
 
     /// Whether the member at `pos` ticked in this server tick or the one before.
@@ -901,5 +958,65 @@ mod tests {
         assert_eq!(modes_from_bytes(&[]), ALL_NORMAL);
         assert!(sends(Connection::Push) && !sends(Connection::Pull) && !sends(Connection::None));
         assert!(accepts(Connection::Pull) && !accepts(Connection::Push) && accepts(Connection::Normal));
+    }
+
+    fn heat_line(f: &mut Fake, from: Pos, len: i32) -> Vec<Pos> {
+        let mut out = Vec::new();
+        for i in 0..len {
+            let p = [from[0] + i, from[1], from[2]];
+            f.cable(p, 0, 0);
+            out.push(p);
+        }
+        out
+    }
+
+    #[test]
+    fn a_heat_network_runs_one_round_per_tick_with_its_ticking_members() {
+        let mut f = Fake::default();
+        let line = heat_line(&mut f, [0, 0, 0], 4);
+        let mut reg = Networks::default();
+        // The first to tick runs the round; the rest of the same tick do not. Only members that
+        // ticked this or the last tick take part: in the first tick that is the runner alone.
+        let (round, arms) = reg.heat_tick(1, line[0], ALL_NORMAL, &mut f);
+        assert_eq!(round, Some(vec![line[0]]));
+        assert!(arms);
+        for p in &line[1..] {
+            assert_eq!(reg.heat_tick(1, *p, ALL_NORMAL, &mut f).0, None);
+        }
+        // Next tick: all four ticked in the tick before, in the search's order.
+        let (round, arms) = reg.heat_tick(2, line[2], ALL_NORMAL, &mut f);
+        assert_eq!(round.map(|r| r.len()), Some(4));
+        assert!(!arms);
+        assert_eq!(reg.heat_tick(2, line[0], ALL_NORMAL, &mut f).0, None);
+        assert_eq!(reg.network_count(), 1);
+    }
+
+    #[test]
+    fn heat_networks_merge_split_and_keep_statistics() {
+        let mut f = Fake::default();
+        let line = heat_line(&mut f, [0, 0, 0], 3);
+        let mut reg = Networks::default();
+        reg.heat_tick(1, line[0], ALL_NORMAL, &mut f);
+        let stats = HeatStats { transferred: 1.5, lost: 0.5, mean: 310.0 };
+        reg.set_heat_stats(line[0], stats);
+        assert_eq!(reg.heat_stats(line[2]), Some(stats));
+        // A block replaced in the middle splits the line: two networks after both ends tick.
+        f.cells.remove(&line[1]);
+        reg.block_replaced(line[1]);
+        reg.heat_tick(2, line[0], ALL_NORMAL, &mut f);
+        reg.heat_tick(2, line[2], ALL_NORMAL, &mut f);
+        assert_eq!(reg.network_count(), 2);
+        assert_ne!(reg.network_of(line[0]), reg.network_of(line[2]));
+        assert_eq!(reg.heat_stats(line[0]), None);
+        // A None side at one end keeps the conductors apart without any block change.
+        f.cable(line[1], 0, 0);
+        reg.block_replaced(line[1]);
+        let mut modes = ALL_NORMAL;
+        modes[cube::EAST] = Connection::None;
+        f.cells.get_mut(&line[0]).unwrap().node.modes = modes;
+        reg.heat_tick(3, line[0], modes, &mut f);
+        reg.heat_tick(3, line[1], ALL_NORMAL, &mut f);
+        assert_ne!(reg.network_of(line[0]), reg.network_of(line[1]));
+        assert_eq!(reg.network_of(line[1]), reg.network_of(line[2]));
     }
 }

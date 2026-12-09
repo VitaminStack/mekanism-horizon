@@ -218,6 +218,8 @@ fn node_of(t: &Tier, nbt: &Compound) -> Node {
     let capacity = t.capacity as i64;
     let (amount, fluid) = match t.kind {
         Kind::Cable => (read_energy(nbt, ENERGY) as i64, None),
+        // A conductor has no buffer: its heat stays in its own store (`HeatNetwork`).
+        Kind::Conductor => (0, None),
         _ => {
             let (fluid, amount) = tanks::read_fluid(nbt);
             (amount as i64, fluid)
@@ -283,10 +285,7 @@ fn show_arms(host: &mut dyn ServerHost, pos: [i32; 3], t: &Tier, modes: &[Connec
 /// One tick of any of the four kinds.
 pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, t: &Tier) {
     match t.kind {
-        Kind::Conductor => {
-            show_arms(host, event.pos, t, &read_modes(&event.entity.nbt));
-            heat_tick(host, event, t);
-        }
+        Kind::Conductor => conductor_tick(host, event, t),
         Kind::Cable | Kind::Pipe | Kind::Tube => network_tick(host, event, t),
     }
 }
@@ -474,41 +473,89 @@ fn heat_source(id: &str, nbt: &mod_api::Compound, ambient: f64) -> Option<Cell> 
     }
 }
 
-/// `ITileHeatHandler.simulate` for one conductor: heat to each warmer-than-the-
-/// neighbour side (conductors and Heat Generators; a generator that is warmer
-/// than the conductor warms it too), then the loss to the air. A None side, or
-/// a conductor whose facing side is None, trades nothing.
-fn heat_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, t: &Tier) {
+/// A conductor's tick. The conductors of a connected group form one heat network
+/// (`HeatNetwork`, found by the shared framework in `network.rs`). Once per server tick its
+/// first member to tick runs the round for all of them (`simulate` in `transmitter.rs`:
+/// `HeatNetwork.onUpdate`), so each conductor no longer calculates alone in tick order.
+/// Each conductor's heat stays in its own saved data (`mekanism_heat`); a round reads those of the
+/// members that ticked in this or the last server tick and writes back what changed.
+fn conductor_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, t: &Tier) {
     let pos = event.pos;
     let modes = read_modes(&event.entity.nbt);
-    let ambient = generator::ambient_temp(generator::climate(host.biome(pos).as_deref()).0 as f64);
-    let mut cell = Cell::conductor(t, generators::read_double(&event.entity.nbt, HEAT), ambient);
-    for dir in 0..6 {
-        if modes[dir] == Connection::None {
-            continue;
-        }
-        // A formed Thermoelectric Boiler: its heat lives in the master, not the touched casing.
-        if let Some(master) = boilers::heat_master(host, offset(pos, dir)) {
-            host.change_mod_block_entity(master, &mut |m| boilers::conduct(&mut m.nbt, &mut cell));
-            continue;
-        }
-        host.change_mod_block_entity(offset(pos, dir), &mut |m| {
-            if let Some(other) = transmitter::tier_of(&m.id).filter(|o| o.kind == Kind::Conductor) {
-                if read_modes(&m.nbt)[cube::opposite(dir)] == Connection::None {
-                    return;
-                }
-                let mut sink = Cell::conductor(other, generators::read_double(&m.nbt, HEAT), ambient);
-                if cell.conduct_into(&mut sink) > 0.0 {
-                    write_heat(&mut m.nbt, sink.heat);
-                }
-            } else if let Some(mut source) = heat_source(&m.id, &m.nbt, ambient) {
-                let moved = cell.conduct_into(&mut source) + source.conduct_into(&mut cell);
-                if moved > 0.0 {
-                    write_heat(&mut m.nbt, source.heat);
-                }
-            }
-        });
+    let dimension = host.dimension().to_owned();
+    let now = TICK.load(Ordering::Relaxed);
+    let (round, arms) = with_networks(&dimension, Kind::Conductor, |nets| {
+        let mut world = HostWorld { host: &mut *host, tier: *t };
+        nets.heat_tick(now, pos, modes, &mut world)
+    })
+    .unwrap_or((None, false));
+    if arms {
+        show_arms(host, pos, t, &modes);
     }
-    cell.environment(ambient);
-    write_heat(&mut event.entity.nbt, cell.heat);
+    let Some(members) = round else { return };
+    if let Some(stats) = heat_round(host, &members, pos, &mut event.entity.nbt) {
+        with_networks(&dimension, Kind::Conductor, |nets| nets.set_heat_stats(pos, stats));
+    }
+}
+
+/// The last round's statistics of the heat network at `pos` (the Network Reader).
+pub(super) fn heat_stats(dimension: &str, pos: [i32; 3]) -> Option<network::HeatStats> {
+    with_networks(dimension, Kind::Conductor, |nets| nets.heat_stats(pos)).flatten()
+}
+
+/// Runs one `HeatNetwork.onUpdate` over `members` (the ticking conductors of the network, `own`
+/// among them: its saved data is `own_nbt`, still held by the tick, so it is read and written there).
+/// Blocks that are no conductor of the round trade heat at once: a Heat Generator or a heater
+/// (both ways, as the Heat Generator always did) and a formed Boiler.
+fn heat_round(host: &mut dyn ServerHost, members: &[[i32; 3]], own: [i32; 3], own_nbt: &mut mod_api::Compound) -> Option<network::HeatStats> {
+    let mut list = Vec::with_capacity(members.len());
+    let mut tiers = HashMap::new();
+    for &p in members {
+        let (id, nbt) = if p == own {
+            (host.block(p), own_nbt.clone())
+        } else {
+            let m = host.mod_block_entity(p)?;
+            (m.id.clone(), m.nbt.clone())
+        };
+        let Some(tier) = transmitter::tier_of(&id).filter(|o| o.kind == Kind::Conductor) else { continue };
+        let ambient = generator::ambient_temp(generator::climate(host.biome(p).as_deref()).0 as f64);
+        let cell = Cell::conductor(tier, generators::read_double(&nbt, HEAT), ambient);
+        tiers.insert(p, ambient);
+        list.push(transmitter::Conductor { pos: p, cell, modes: read_modes(&nbt), ambient });
+    }
+    if list.is_empty() {
+        return None;
+    }
+    let before: Vec<f64> = list.iter().map(|c| c.cell.heat).collect();
+    let round = transmitter::simulate(&mut list, &mut |p, dir, cell| {
+        let np = offset(p, dir);
+        let ambient = tiers.get(&p).copied().unwrap_or(generator::AMBIENT_TEMP);
+        let start = cell.heat;
+        // A formed Thermoelectric Boiler: its heat lives in the master, not the touched casing.
+        if let Some(master) = boilers::heat_master(host, np) {
+            host.change_mod_block_entity(master, &mut |m| boilers::conduct(&mut m.nbt, cell));
+        } else {
+            host.change_mod_block_entity(np, &mut |m| {
+                if let Some(mut source) = heat_source(&m.id, &m.nbt, ambient) {
+                    let moved = cell.conduct_into(&mut source) + source.conduct_into(cell);
+                    if moved > 0.0 {
+                        write_heat(&mut m.nbt, source.heat);
+                    }
+                }
+            });
+        }
+        // The Kelvin that left the conductor for the outside block.
+        ((start - cell.heat) / cell.capacity).max(0.0)
+    });
+    for (c, was) in list.iter().zip(before) {
+        if c.cell.heat.to_bits() == was.to_bits() {
+            continue;
+        }
+        if c.pos == own {
+            write_heat(own_nbt, c.cell.heat);
+        } else {
+            host.change_mod_block_entity(c.pos, &mut |m| write_heat(&mut m.nbt, c.cell.heat));
+        }
+    }
+    Some(network::HeatStats { transferred: round.adjacent, lost: round.lost, mean: round.mean })
 }
