@@ -409,6 +409,9 @@ def main(up):
         v_ns, v_path = split(v)
         if kind == 'fluid':
             return world_fluid(v_ns, v_path)
+        if kind == 'entity_type':
+            # W7: content entity types are declared under `data/<ns>/horizon/entity_type/` (the Robit).
+            return any((content(m) / 'data' / v_ns / 'horizon' / 'entity_type' / f'{v_path}.json').is_file() for m in SOURCES)
         return any((content(m) / 'data' / v_ns / kind / f'{v_path}.json').is_file() for m in SOURCES)
 
     n = 0
@@ -491,7 +494,10 @@ def main(up):
     # W3 content parity: every upstream key of every upstream language (Horizon layers a language over en_us,
     # so a key missing in one falls back to English), merged over ours, which keeps the keys only we have
     # (debug blocks, Energy Cube screen, upgrade items). Keys of content not ported yet are unused text.
-    langs = {ns: sorted({p.stem for r in asset_roots[ns] for p in (r / 'lang').glob('*.json')}) for ns in SOURCES}
+    # Language codes are lower case; upstream also has an empty `ry_UA.json` next to `ry_ua.json`, which would
+    # collide with it on case-insensitive file systems (Windows), so mixed-case names are skipped.
+    langs = {ns: sorted({p.stem for r in asset_roots[ns] for p in (r / 'lang').glob('*.json') if p.stem == p.stem.lower()})
+             for ns in SOURCES}
     for ns in SOURCES:
         for lang in langs[ns]:
             up_lang = {}
