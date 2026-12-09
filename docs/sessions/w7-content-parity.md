@@ -12,7 +12,7 @@ Parity (all four mods, 13,069 entries): **582 missing -> 33 missing + 526 blocke
 |---|---|
 | `parity.py` no longer records a local repo commit as "Upstream": without `--upstream-commit` it requires the checkout's `git rev-parse --show-toplevel` to equal the checkout path, otherwise exits asking for `--upstream-commit`. `docs/PARITY.md` now says `ae01d09a...` (the three earlier hashes `067d761`, `1002465`, `8f3187d` were commits of this repo). | `scripts/parity.py` |
 | Robit entity-type tags are imported: `import_upstream.py` accepted entity types only as `data/<ns>/entity_type/*.json`; content entity types live in `data/<ns>/horizon/entity_type/`. New: `minecraft:entity_type/{can_breathe_under_water, candidate_for_iron_golem_gift, fall_damage_immune, followable_friendly_mobs, freeze_immune_entity_types, ignores_poison_and_regen, illager_friends, immune_to_infested, immune_to_oozing, not_scary_for_pufferfish, powder_snow_walkable_mobs, wither_friends}` and `c:entity_type/radiation_immune`; `mekanism:entity_type/radiation_immune` gains `#c:radiation_immune`. Source: datagen `mekanism/data/{minecraft,c,mekanism}/tags/entity_type`. | `scripts/import_upstream.py` (`keep_value`), `content/mekanism/data/**/tags/entity_type` |
-| MekaSuit tags that Wave 6 could not carry before the suit existed: `minecraft:item/trimmable_armor` (4 MekaSuit pieces), `enchantable/{head,chest,leg,foot}_armor` (remove-only), `enchantable/{durability,equippable}` (remove lists). Source: datagen `minecraft/tags/item`. | `content/mekanism/data/minecraft/tags/item` |
+| MekaSuit tags that Wave 6 could not carry before the suit existed: `minecraft:item/trimmable_armor` (the four MekaSuit pieces now join the Hazmat pieces in its `remove` list: they are not trimmable), `enchantable/{head,chest,leg,foot}_armor` (remove-only), `enchantable/{durability,equippable}` (remove lists). Source: datagen `minecraft/tags/item`. | `content/mekanism/data/minecraft/tags/item` |
 | Importer skips mixed-case language codes: upstream has an empty `ry_UA.json` beside `ry_ua.json`; on Windows (case-insensitive) both would collide. | `scripts/import_upstream.py` |
 | `BLOCKERS` in `parity.py` extended for real limits only (tags now go through the same check). Empty upstream Mekanism tags `block/{miner_blacklist,incorrect_for_disassembler,incorrect_for_meka_tool}` and `mob_effect/speed_up_blacklist` are shipped empty by the importer (upstream parity, harmless). | `scripts/parity.py` |
 
@@ -55,6 +55,6 @@ Honest note: "blocked" for GUI sprites/CTM means "not used by anything yet"; the
 
 ## In-game checklist
 
-- Robit: takes no fall damage, is not hurt by iron golem gifts logic/infested/oozing effects (tags only; behaviour depends on the vanilla goal using the tag), not irradiated (`c:radiation_immune`).
-- MekaSuit pieces cannot be enchanted with armor-slot enchantments (`enchantable/*_armor` remove) and accept trims.
+- Robit: takes no fall damage, is not affected by infested/oozing (tags only; behaviour depends on the vanilla goal using the tag), not irradiated (`c:radiation_immune`).
+- MekaSuit pieces cannot be enchanted with armor-slot enchantments (`enchantable/*_armor` remove) and accept no trims (`trimmable_armor` remove).
 - World loads without tag errors in the log.
