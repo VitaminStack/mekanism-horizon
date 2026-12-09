@@ -9,14 +9,41 @@
 /// `general.maxUpgradeMultiplier` (`GeneralConfig`), the default.
 pub const MULTIPLIER: f64 = 10.0;
 
-/// Upgrade kinds whose effect is implemented. The others exist as items only (see `ITEM_ONLY`).
+/// Upgrade kinds whose effect is implemented (Anchor and Filter on the Digital Miner and Electric Pump, `miners.rs`, `pumps.rs`). The others exist as items only (see `ITEM_ONLY`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Upgrade {
     Speed,
     Energy,
     Muffling,
     Chemical,
+    /// Chunk loading (`UpgradeIds.ANCHOR`, max 1): the Digital Miner. Not stored in a machine's `Installed`.
+    Anchor,
+    /// Heavy water from the Electric Pump (`UpgradeIds.FILTER`, max 1). Not stored in a machine's `Installed`.
+    Filter,
 }
+
+/// Every kind with an item here.
+pub const ALL: [Upgrade; 6] =
+    [Upgrade::Speed, Upgrade::Energy, Upgrade::Muffling, Upgrade::Chemical, Upgrade::Anchor, Upgrade::Filter];
+
+/// The kinds the Digital Miner takes (`upgrade_support/digital_miner`, without stone generator and XP
+/// containment, which need the replace targets and recipe XP that are not ported), by their position
+/// in the miner's saved counts.
+pub const MINER_KINDS: [Upgrade; 3] = [Upgrade::Speed, Upgrade::Energy, Upgrade::Anchor];
+/// The Electric Pump (`upgrade_support/electric_pump`: simple machine + filter).
+pub const PUMP_KINDS: [Upgrade; 3] = [Upgrade::Speed, Upgrade::Energy, Upgrade::Filter];
+/// The Fluidic Plenisher (`SIMPLE_MACHINE_UPGRADES`).
+pub const PLENISHER_KINDS: [Upgrade; 2] = [Upgrade::Speed, Upgrade::Energy];
+
+/// NBT names of the saved count of each kind (the machines' four first, `process.rs` `UPGRADE_KEYS`).
+pub const KEYS: [&str; 6] = [
+    "mekanism_upgrade_speed",
+    "mekanism_upgrade_energy",
+    "mekanism_upgrade_muffling",
+    "mekanism_upgrade_chemical",
+    "mekanism_upgrade_anchor",
+    "mekanism_upgrade_filter",
+];
 
 /// All kinds in the order the machines store them.
 pub const KINDS: [Upgrade; 4] = [Upgrade::Speed, Upgrade::Energy, Upgrade::Muffling, Upgrade::Chemical];
@@ -24,7 +51,7 @@ pub const KINDS: [Upgrade; 4] = [Upgrade::Speed, Upgrade::Energy, Upgrade::Muffl
 /// Items for the upstream upgrades whose effect needs systems that do not exist here (anchor, filter and
 /// stone generator belong to the Digital Miner / Electric Pump, which have no upgrade slots here; XP
 /// containment: no machine here produces XP). A machine does not take them.
-pub const ITEM_ONLY: [&str; 4] = ["anchor", "filter", "stone_generator", "xp_containment"];
+pub const ITEM_ONLY: [&str; 2] = ["stone_generator", "xp_containment"];
 
 impl Upgrade {
     /// The item's id (`mekanism:upgrade_<name>`).
@@ -34,6 +61,8 @@ impl Upgrade {
             Upgrade::Energy => "energy",
             Upgrade::Muffling => "muffling",
             Upgrade::Chemical => "chemical",
+            Upgrade::Anchor => "anchor",
+            Upgrade::Filter => "filter",
         }
     }
 
@@ -42,7 +71,7 @@ impl Upgrade {
     pub fn max(self) -> u32 {
         match self {
             Upgrade::Speed | Upgrade::Energy | Upgrade::Chemical => 8,
-            Upgrade::Muffling => 1,
+            Upgrade::Muffling | Upgrade::Anchor | Upgrade::Filter => 1,
         }
     }
 
@@ -52,6 +81,8 @@ impl Upgrade {
             Upgrade::Energy => "Energy",
             Upgrade::Muffling => "Muffling",
             Upgrade::Chemical => "Chemical",
+            Upgrade::Anchor => "Anchor",
+            Upgrade::Filter => "Filter",
         }
     }
 
@@ -61,6 +92,8 @@ impl Upgrade {
             Upgrade::Energy => "mekanism:upgrade_energy",
             Upgrade::Muffling => "mekanism:upgrade_muffling",
             Upgrade::Chemical => "mekanism:upgrade_chemical",
+            Upgrade::Anchor => "mekanism:upgrade_anchor",
+            Upgrade::Filter => "mekanism:upgrade_filter",
         }
     }
 
@@ -70,6 +103,11 @@ impl Upgrade {
 
     pub fn from_item(item: &str) -> Option<Upgrade> {
         KINDS.into_iter().find(|u| u.item() == item)
+    }
+
+    /// The kind `item` is among `kinds`.
+    pub fn from_item_in(kinds: &[Upgrade], item: &str) -> Option<Upgrade> {
+        kinds.iter().copied().find(|u| u.item() == item)
     }
 
     pub fn index(self) -> usize {
@@ -162,7 +200,7 @@ pub fn volume(muffling: u32) -> f32 {
 
 /// How many of `kind` can still be installed, given the stack's size.
 pub fn room(installed: &Installed, kind: Upgrade) -> u32 {
-    kind.max().saturating_sub(installed[kind.index()])
+    kind.max().saturating_sub(installed.get(kind.index()).copied().unwrap_or(0))
 }
 
 /// `RedstoneControl` (`IRedstoneControl`): the order is the button's cycle.

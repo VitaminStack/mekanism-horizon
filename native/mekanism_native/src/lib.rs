@@ -130,6 +130,7 @@ mod transmitter;
 mod transmitters;
 mod persist;
 mod upgrade;
+mod upgradehost;
 mod transporter;
 mod transporters;
 mod turbine;
@@ -1184,6 +1185,30 @@ impl MenuPart for MachineMenu {
     }
 }
 
+/// A menu of a block that is no `Machine` but has an upgrade input slot (Digital Miner, Electric Pump,
+/// Fluidic Plenisher): that slot takes the block's upgrade kinds only, its other slots turn upgrades away
+/// so a shift-click reaches it.
+struct UpgradeMenu {
+    kinds: &'static [upgrade::Upgrade],
+    input: usize,
+}
+
+#[mod_api::horizon_part]
+impl MenuPart for UpgradeMenu {
+    fn menu_slot_rules(&self, host: &dyn Host, event: &mut MenuSlotRulesEvent<'_>) {
+        if event.container != mod_api::MenuContainer::Main {
+            return;
+        }
+        let item = compat::item_id(host, event.stack);
+        if event.slot == self.input {
+            event.may_place = event.may_place && upgrade::Upgrade::from_item_in(self.kinds, &item).is_some();
+        } else if event.slot < self.input {
+            let is_upgrade = upgrade::ALL.iter().any(|k| k.item() == item);
+            event.may_place = event.may_place && !is_upgrade;
+        }
+    }
+}
+
 // ---- The old hooks' bodies that use the mod's state ----------------------------------------------
 
 impl MekanismNative {
@@ -1601,6 +1626,7 @@ impl Hooks for MekanismMod {
             }
         }
         r.menu_part(assemblicator::MENU, assemblicators::Menu);
+        r.menu_part(miner::MENU, UpgradeMenu { kinds: &upgrade::MINER_KINDS, input: miner::UPGRADE_IN });
         r.menu_part(module::STATION, modules::Menu);
         worn::register(r);
         suit::register(r);
@@ -1750,7 +1776,7 @@ impl Hooks for MekanismMod {
         radiations::removing(dimension, pos);
         obsidian_tnt::removed(old, dimension, pos);
         // A Dimensional Stabilizer's chunk tickets go with it (`stabilizers.rs`).
-        if old == stabilizer::BLOCK {
+        if old == stabilizer::BLOCK || old == miner::BLOCK {
             stabilizers::removed(dimension, pos);
         }
     }

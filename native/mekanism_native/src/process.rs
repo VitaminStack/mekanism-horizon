@@ -33,36 +33,7 @@ pub fn installed(nbt: &Compound) -> Installed {
 /// (`TileComponentUpgrade`: the input slot installs, the output slot receives).
 fn manage_upgrades(host: &dyn Host, m: &Machine, items: &mut [Option<ItemStack>], up: &mut Installed, uninstall: i32) {
     let (Some(input), Some(output)) = (m.upgrade_slot(), m.upgrade_out_slot()) else { return };
-    if let Some(stack) = &items[input] {
-        if let Some(kind) = Upgrade::from_item(&compat::item_id(host, stack)).filter(|&k| m.supports(k)) {
-            let n = upgrade::room(up, kind).min(stack.count());
-            if n > 0 {
-                up[kind.index()] += n;
-                items[input] = shrink(stack, n);
-            }
-        }
-    }
-    let Some(kind) = usize::try_from(uninstall - 1).ok().and_then(|i| upgrade::KINDS.get(i)).copied() else { return };
-    if up[kind.index()] == 0 {
-        return;
-    }
-    match &items[output] {
-        None => {
-            let text = format!("{{id:\"{}\",count:1}}", kind.item());
-            if let Some(one) = host.item_from_snbt(&text) {
-                items[output] = Some(one);
-                up[kind.index()] -= 1;
-            }
-        }
-        Some(have) if compat::item_id(host, have) == kind.item() && have.count() < host.max_stack_size(have.item()).unwrap_or(64) => {
-            let mut more = have.clone();
-            if more.set_count(have.count() + 1).is_ok() {
-                items[output] = Some(more);
-                up[kind.index()] -= 1;
-            }
-        }
-        Some(_) => {}
-    }
+    super::upgradehost::manage(host, items, (input, output), &upgrade::KINDS, &|k| m.supports(k), up, uninstall);
 }
 
 /// The energy slot: an Energy Tablet or cube gives the machine energy, at its charge rate.

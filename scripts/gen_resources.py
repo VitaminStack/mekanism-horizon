@@ -773,7 +773,7 @@ put(f'data/{NS}/horizon/menu/oredictionificator.json', {'slots': 2, 'data_slots'
 block('digital_miner', 'minecraft:barrel', 3.5, 16.0, extra={'state_properties': {'active': {'type': 'boolean'}},
                                                            'default_state': {'facing': 'north', 'active': 'false'}})
 SPECIAL_IDS.append('digital_miner')
-put(f'data/{NS}/horizon/menu/digital_miner.json', {'slots': 36, 'data_slots': 12, 'results': []})
+put(f'data/{NS}/horizon/menu/digital_miner.json', {'slots': 38, 'data_slots': 15, 'results': [37]})  # W8: upgrade input (36) and output (37)
 # Formulaic Assemblicator + Crafting Formula (Wave 4, native/.../assemblicator.rs): formula, 18 stock
 # slots, the 3 x 3 grid, 6 outputs (results), energy; data = energy, operating ticks, flags.
 block('formulaic_assemblicator', 'minecraft:barrel', 3.5, 16.0, extra=MACHINE_STATE)
