@@ -127,6 +127,7 @@ mod teleporters;
 mod network;
 mod transmitter;
 mod transmitters;
+mod persist;
 mod upgrade;
 mod transporter;
 mod transporters;
@@ -407,6 +408,9 @@ struct MekanismNative {
     broken: Mutex<HashMap<(String, [i32; 3]), (i32, Sides)>>,
     /// Contents and mode of tanks a player is breaking, for their drop.
     broken_tanks: Mutex<HashMap<(String, [i32; 3]), tanks::Contents>>,
+    /// Upgrades, energy and chemical contents of machines and factories a player is breaking, for
+    /// their drop (`persist.rs`).
+    broken_machines: Mutex<HashMap<(String, [i32; 3]), Compound>>,
     recipes: Mutex<recipe::Recipes>,
     /// Ticks until each running block's loop sound plays again (not saved).
     hums: Mutex<HashMap<(String, [i32; 3]), i32>>,
@@ -1159,7 +1163,14 @@ impl MenuPart for MachineMenu {
         if self.0.energy_slot() == Some(event.slot) {
             event.may_place = event.may_place && item_buffer(&item).is_some();
         } else if self.0.upgrade_slot() == Some(event.slot) {
-            event.may_place = event.may_place && upgrade::Upgrade::from_item(&item).is_some();
+            event.may_place = event.may_place && upgrade::Upgrade::from_item(&item).is_some_and(|k| self.0.supports(k));
+        } else if self.0.upgrade_out_slot() != Some(event.slot) && event.slot < self.0.slots() {
+            // Shift-click (Horizon routes it over the slots' `may_place`, as `ChestMenu.quickMoveStack`)
+            // must reach the energy and upgrade slots, so the machine's own slots (inputs, buffer
+            // slot) turn away what only those take: upgrades (no recipe uses them) and energy items
+            // (an Energy Tablet, a cube or charged gear is no recipe input).
+            let only_extras = upgrade::Upgrade::from_item(&item).is_some() || item_buffer(&item).is_some();
+            event.may_place = event.may_place && !only_extras;
         }
     }
 }
@@ -1301,6 +1312,15 @@ impl MekanismNative {
                 Some(Kind::Tank(_)) => {
                     self.broken_tanks.lock().unwrap().insert(place, tanks::contents(&entity.nbt));
                 }
+                Some(Kind::Machine(_) | Kind::Factory(_)) => {
+                    let kept = persist::collect(&entity.nbt);
+                    let mut map = self.broken_machines.lock().unwrap();
+                    if kept.is_empty() {
+                        map.remove(&place);
+                    } else {
+                        map.insert(place, kept);
+                    }
+                }
                 _ => {}
             }
         }
@@ -1332,6 +1352,14 @@ impl MekanismNative {
         cardboards::fill_drops(host, &dimension, pos, event.drops);
         if let Some(contents) = self.broken_tanks.lock().unwrap().remove(&place) {
             tanks::fill_drops(host, event.drops, contents);
+        }
+        if let Some(kept) = self.broken_machines.lock().unwrap().remove(&place) {
+            for drop in event.drops.iter_mut() {
+                if matches!(kind(&compat::item_id(host, drop)), Some(Kind::Machine(_) | Kind::Factory(_))) {
+                    let data = persist::into_item(compat::custom_data(drop), kept.clone());
+                    compat::set_custom_data(drop, data);
+                }
+            }
         }
         let remembered = self.broken.lock().unwrap().remove(&place);
         let held = host
@@ -1375,6 +1403,17 @@ impl MekanismNative {
         }
         if generator::is_multiblock(&item) {
             generators::place_multiblock(host, pos, &item);
+            return;
+        }
+        if matches!(kind(&item), Some(Kind::Machine(_) | Kind::Factory(_))) {
+            self.broken_machines.lock().unwrap().remove(&(host.dimension().to_owned(), pos));
+            if let Some(kept) = compat::custom_data(stack).as_ref().and_then(persist::of_item) {
+                host.change_mod_block_entity(pos, &mut |m| {
+                    if matches!(kind(&m.id), Some(Kind::Machine(_) | Kind::Factory(_))) {
+                        persist::restore(&mut m.nbt, &kept);
+                    }
+                });
+            }
             return;
         }
         if let Some(t) = bin::tier_of(&item) {
@@ -1443,6 +1482,12 @@ impl MekanismNative {
         }
         if let Some(t) = bin::tier_of(&item) {
             event.lines.push(bins::tooltip(host, event.stack, t));
+            return;
+        }
+        if matches!(kind(&item), Some(Kind::Machine(_) | Kind::Factory(_))) {
+            if let Some(kept) = compat::custom_data(event.stack).as_ref().and_then(persist::of_item) {
+                event.lines.extend(persist::tooltip(&kept).into_iter().map(|l| (Text::literal(l), 0xFF_AAAAAA)));
+            }
             return;
         }
         let Some((capacity, _)) = cube::tier(&item) else { return };

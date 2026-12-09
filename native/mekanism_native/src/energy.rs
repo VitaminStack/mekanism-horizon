@@ -83,7 +83,7 @@ mod tests {
 
     #[test]
     fn cubes_are_sided_and_limited_by_their_tier() {
-        let a = acceptor("mekanism:basic_energy_cube", &[0; 3]).unwrap();
+        let a = acceptor("mekanism:basic_energy_cube", &[0; 4]).unwrap();
         assert_eq!(a, Acceptor { capacity: 4_000_000, rate: 4_000, sided: true });
         assert_eq!(a.accept(1_000_000, 1_000_000, 0), 4_000);
         assert_eq!(a.accept(1_000_000, 1_000_000, 3_999_000), 1_000);
@@ -92,7 +92,7 @@ mod tests {
     #[test]
     fn machines_take_their_whole_buffer_on_any_side() {
         for m in &machine::MACHINES {
-            let a = acceptor(m.block, &[0; 3]).unwrap();
+            let a = acceptor(m.block, &[0; 4]).unwrap();
             assert_eq!(a, Acceptor { capacity: m.capacity(), rate: m.capacity(), sided: false });
             assert_eq!(a.accept(i32::MAX, i32::MAX, 0), m.capacity());
             assert_eq!(a.accept(i32::MAX, i32::MAX, m.capacity()), 0);
@@ -104,8 +104,8 @@ mod tests {
     #[test]
     fn upgraded_machines_take_their_upgraded_buffer() {
         let chamber = machine::find("mekanism:enrichment_chamber").unwrap();
-        let fast = chamber.upgraded(&[8, 0, 0]);
-        let a = acceptor("mekanism:enrichment_chamber", &[8, 0, 0]).unwrap();
+        let fast = chamber.upgraded(&[8, 0, 0, 0]);
+        let a = acceptor("mekanism:enrichment_chamber", &[8, 0, 0, 0]).unwrap();
         assert_eq!(a.capacity, fast.capacity());
         assert!(a.accept(i32::MAX, i32::MAX, 0) >= fast.usage);
     }
@@ -118,38 +118,38 @@ mod tests {
             ("mekanism:elite_universal_cable", 1_024_000),
             ("mekanism:ultimate_universal_cable", 8_192_000),
         ] {
-            let a = acceptor(block, &[0; 3]).unwrap();
+            let a = acceptor(block, &[0; 4]).unwrap();
             assert_eq!(a, Acceptor { capacity, rate: capacity, sided: false });
             assert_eq!(a.accept(i32::MAX, i32::MAX, 0), capacity);
             assert_eq!(a.accept(i32::MAX, i32::MAX, capacity - 1), 1);
         }
         // A generator with 100,000 behind it fills a basic cable to the brim, no more.
-        let basic = acceptor("mekanism:basic_universal_cable", &[0; 3]).unwrap();
+        let basic = acceptor("mekanism:basic_universal_cable", &[0; 4]).unwrap();
         assert_eq!(basic.accept(100_000, 100_000, 7_500), 500);
         // Pipes, tubes and conductors take no energy.
-        assert!(acceptor("mekanism:basic_mechanical_pipe", &[0; 3]).is_none());
+        assert!(acceptor("mekanism:basic_mechanical_pipe", &[0; 4]).is_none());
     }
 
     #[test]
     fn other_blocks_take_nothing() {
-        assert!(acceptor("minecraft:furnace", &[0; 3]).is_none());
-        assert!(acceptor("mekanismgenerators:heat_generator", &[0; 3]).is_none());
+        assert!(acceptor("minecraft:furnace", &[0; 4]).is_none());
+        assert!(acceptor("mekanismgenerators:heat_generator", &[0; 4]).is_none());
     }
 
     /// The creative cube at `i32::MAX`, and saved amounts outside the buffer.
     #[test]
     fn extreme_amounts_never_overflow() {
-        let creative = acceptor(cube::CREATIVE, &[0; 3]).unwrap();
+        let creative = acceptor(cube::CREATIVE, &[0; 4]).unwrap();
         assert_eq!(creative.accept(i32::MAX, i32::MAX, i32::MAX), 0);
         assert_eq!(creative.accept(i32::MAX, i32::MAX, i32::MAX - 5), 5);
         assert_eq!(creative.accept(i32::MAX, i32::MAX, 0), i32::MAX);
-        let basic = acceptor("mekanism:basic_energy_cube", &[0; 3]).unwrap();
+        let basic = acceptor("mekanism:basic_energy_cube", &[0; 4]).unwrap();
         assert_eq!(basic.accept(i32::MAX, i32::MAX, i32::MAX), 0, "more saved than the buffer holds");
         assert_eq!(basic.accept(i32::MAX, i32::MAX, i32::MIN), 4_000, "negative saved amount");
         assert_eq!(basic.accept(-1, 100, 0), 0);
         assert_eq!(basic.accept(100, -1, 0), 0);
         for (block, capacity, _) in cube::TIERS {
-            let a = acceptor(block, &[0; 3]).unwrap();
+            let a = acceptor(block, &[0; 4]).unwrap();
             for theirs in [0, 1, capacity / 2, capacity - 1, capacity] {
                 let moved = a.accept(i32::MAX, i32::MAX, theirs);
                 assert!(moved >= 0 && theirs.checked_add(moved).is_some_and(|sum| sum <= capacity), "{block} {theirs}");

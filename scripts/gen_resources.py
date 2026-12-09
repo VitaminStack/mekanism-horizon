@@ -721,7 +721,7 @@ for kind in UPGRADE_KINDS:
 item('configurator', stack=1)
 # Every machine (but the Solar Neutron Activator, which has neither energy slot nor upgrades) gets three
 # slots after its own (energy, upgrade input, upgrade output = a results slot) and four data entries after
-# its own (redstone mode, installed speed, energy, muffling): `machine.rs` `all_slots` / `data_slots`
+# its own (redstone mode, installed speed, energy, muffling, chemical): `machine.rs` `all_slots` / `data_slots`
 # (checked by its test `menu_files_match_the_table`).
 for m in ['metallurgic_infuser', *MACHINE_MENUS, *CHEMICAL_MENUS]:
     if m == 'solar_neutron_activator':
@@ -730,7 +730,7 @@ for m in ['metallurgic_infuser', *MACHINE_MENUS, *CHEMICAL_MENUS]:
     menu = json.loads(menu_file.read_text(encoding='utf-8'))
     menu['results'] = [*menu['results'], menu['slots'] + 2]
     menu['slots'] += 3
-    menu['data_slots'] += 4
+    menu['data_slots'] += 5
     put(f'data/{NS}/horizon/menu/{m}.json', menu)
 # Wave 4 sided I/O: every machine's menu ends with its side config, two data entries per transmission
 # (items, fluids, chemicals, energy): `sideconfig::DATA_LEN`, `machine.rs` `data_side_config`.

@@ -399,7 +399,7 @@ impl Machine {
     /// so eight speed upgrades (100x usage) still fit one tick's energy. The Reaction Chamber, whose
     /// recipe energy sets its buffer here, keeps `getMaxEnergy` on its table storage.
     pub fn upgraded(&self, installed: &upgrade::Installed) -> Machine {
-        let [speed, energy, _] = *installed;
+        let [speed, energy, _, _] = *installed;
         // Kinds the machine does not take count as none (its buffer is declared from `max_capacity`).
         let speed = if self.supports(upgrade::Upgrade::Speed) { speed } else { 0 };
         let energy = if self.supports(upgrade::Upgrade::Energy) { energy } else { 0 };
@@ -425,7 +425,7 @@ impl Machine {
     pub fn max_capacity(&self) -> i32 {
         let (speed, energy) = (upgrade::Upgrade::Speed.max(), upgrade::Upgrade::Energy.max());
         (0..=speed)
-            .flat_map(|s| (0..=energy).map(move |e| [s, e, 0]))
+            .flat_map(|s| (0..=energy).map(move |e| [s, e, 0, 0]))
             .map(|installed| self.upgraded(&installed).storage)
             .max()
             .unwrap_or(self.storage)
@@ -493,8 +493,23 @@ impl Machine {
     /// Whether the machine takes upgrades of `kind` (`AttributeUpgradeSupport`): the nucleosynthesizer only
     /// muffling (`upgrade_support/nucleosynthesizer`: muffling and XP containment, which is item-only here),
     /// every other machine all three.
-    pub const fn supports(&self, kind: upgrade::Upgrade) -> bool {
-        !matches!(self.op, Op::Nucleosynthesize) || matches!(kind, upgrade::Upgrade::Muffling)
+    ///
+    /// Chemical upgrades only on the machines of `upgrade_support/default_advanced_machine` (Purification
+    /// Chamber, Chemical Injection Chamber, Chemical Dissolution Chamber, see `advanced`).
+    pub fn supports(&self, kind: upgrade::Upgrade) -> bool {
+        match kind {
+            upgrade::Upgrade::Chemical => self.advanced(),
+            _ => !matches!(self.op, Op::Nucleosynthesize) || matches!(kind, upgrade::Upgrade::Muffling),
+        }
+    }
+
+    /// `AttributeUpgradeSupport.DEFAULT_ADVANCED_MACHINE_UPGRADES` and `useStatisticalMechanics`: the
+    /// machines whose per-tick chemical is randomised (`StatUtils.inversePoisson`).
+    pub fn advanced(&self) -> bool {
+        matches!(
+            self.block,
+            "mekanism:purification_chamber" | "mekanism:chemical_injection_chamber" | "mekanism:chemical_dissolution_chamber"
+        )
     }
 
     /// The tank an item machine takes its chemical from (the Dissolution Chamber's
@@ -650,8 +665,8 @@ pub const BUTTON_MODE: i32 = 101;
 pub const BUTTON_REDSTONE: i32 = 102;
 /// Takes one upgrade of a kind out (`BUTTON_UNINSTALL` + `Upgrade::index`) into the upgrade output slot.
 pub const BUTTON_UNINSTALL: i32 = 110;
-/// Menu data after the machine's own: the redstone mode, then the installed speed, energy and muffling.
-pub const DATA_EXTRA: usize = 4;
+/// Menu data after the machine's own: the redstone mode, then the installed speed, energy, muffling and chemical.
+pub const DATA_EXTRA: usize = 5;
 /// Energy slot, upgrade input and upgrade output.
 pub const EXTRA_SLOTS: usize = 3;
 /// Their places, in the free band under the output slot (Mekanism puts the energy slot by the input
@@ -664,7 +679,7 @@ pub const UPGRADE_OUT_POS: [f32; 2] = [138.0, 54.0];
 /// right of the inventory label, which ends near x 55.
 pub const REDSTONE_BUTTON: [f32; 4] = [60.0, 73.0, 30.0, 10.0];
 pub fn uninstall_button(kind: upgrade::Upgrade) -> [f32; 4] {
-    [98.0 + 22.0 * kind.index() as f32, 74.0, 20.0, 9.0]
+    [98.0 + 17.0 * kind.index() as f32, 74.0, 16.0, 9.0]
 }
 
 /// The Chemical Dissolution Chamber: the item slot at (28, 36), the acid gauge left
@@ -1988,21 +2003,21 @@ mod tests {
     #[test]
     fn upgrades_change_ticks_usage_and_capacity_as_upstream() {
         let crusher = machine("mekanism:crusher");
-        let max = crusher.upgraded(&[8, 0, 0]);
+        let max = crusher.upgraded(&[8, 0, 0, 0]);
         assert_eq!((max.ticks, max.usage), (crusher.ticks / 10, crusher.usage * 100));
         // Upstream sizes the buffer to usage x max(4, ticks) once an upgrade is in.
         assert_eq!(max.storage, max.usage * max.ticks);
-        let frugal = crusher.upgraded(&[0, 8, 0]);
+        let frugal = crusher.upgraded(&[0, 8, 0, 0]);
         assert_eq!((frugal.ticks, frugal.usage, frugal.storage), (crusher.ticks, 1, crusher.ticks));
         assert_eq!(crusher.max_capacity(), max.storage);
-        let chamber = machine("mekanism:enrichment_chamber").upgraded(&[8, 0, 0]);
+        let chamber = machine("mekanism:enrichment_chamber").upgraded(&[8, 0, 0, 0]);
         assert!(chamber.storage >= chamber.usage, "eight speed upgrades still fit one tick");
-        let washer = machine("mekanism:chemical_washer").upgraded(&[8, 0, 0]);
+        let washer = machine("mekanism:chemical_washer").upgraded(&[8, 0, 0, 0]);
         assert_eq!(washer.storage, washer.usage * 4);
-        let none = crusher.upgraded(&[0; 3]);
+        let none = crusher.upgraded(&[0; 4]);
         assert_eq!((none.ticks, none.usage, none.storage), (crusher.ticks, crusher.usage, crusher.storage));
         let sna = machine("mekanism:solar_neutron_activator");
-        assert_eq!(sna.upgraded(&[8, 8, 4]).ticks, sna.ticks);
+        assert_eq!(sna.upgraded(&[8, 8, 4, 0]).ticks, sna.ticks);
     }
 
     /// The menu JSONs `scripts/gen_resources.py` writes carry the slot and data counts the hooks assume.
@@ -2037,6 +2052,6 @@ mod tests {
         // Two own slots, then energy, upgrade in and out; one tank of data.
         assert_eq!((m.all_slots(), m.data_len()), (5, 6));
         assert_eq!(m.max_capacity(), 60, "no energy upgrade grows its buffer");
-        assert_eq!(m.upgraded(&[8, 8, 1]).usage, 15);
+        assert_eq!(m.upgraded(&[8, 8, 1, 0]).usage, 15);
     }
 }
