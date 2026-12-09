@@ -24,8 +24,8 @@ As of 08.12.2026 (after Wave 5; last in-game acceptance: wave 1, 18.11.2026), ve
 
 These apply to all of the following: Metallurgic Infuser, Enrichment Chamber, Crusher, Osmium Compressor, Combiner, Precision Sawmill, Purification/Injection Chamber, Chemical Oxidizer and Infuser, Chemical Dissolution Chamber, Washer and Crystallizer.
 
-- Energy slot, upgrade slots and redstone modes (Disabled/High/Low/Pulse) exist since wave 1 ([sessions/m07-machine-framework.md](sessions/m07-machine-framework.md)). Speed x8 is accepted in game; Energy and Muffling are not tested in game. Chemical, Anchor, Filter, Stone Generator and XP upgrades are items without effect.
-- Upgrades are lost when the block is broken. Shift-click into the energy and upgrade slots is missing, hoppers do not reach them.
+- Energy slot, upgrade slots and redstone modes (Disabled/High/Low/Pulse) exist since wave 1 ([sessions/m07-machine-framework.md](sessions/m07-machine-framework.md)). Speed x8 is accepted in game; Energy and Muffling are not tested in game. Anchor, Filter, Stone Generator and XP upgrades are items without effect (Chemical works since Wave 7, not tested in game).
+- Wave 7 (not tested in game, [sessions/w7-upgrades-persist.md](sessions/w7-upgrades-persist.md)): machine and factory items keep upgrades, energy and chemical/fluid contents, and shift-click reaches the energy and upgrade slots. Missing: hoppers do not reach those slots; factories have no upgrades; a Tier Installer drops a machine's installed upgrades; side config is not on the item.
 - Side configuration and auto-eject per side exist for machines since Wave 4, not tested in game ([sessions/w4-sided-io.md](sessions/w4-sided-io.md)). Missing there: the energy slot as a side type, separate `_1`/`_2` input and output types, heat, side config on the dropped item, upstream's default layout for new machines. Factories and generators still have static sides.
 - Infuse contents and energy do not stay on the item when the block is broken (Metallurgic Infuser).
 - Recipe changes and chunk unload are not tested for every machine.

@@ -1292,7 +1292,7 @@ pub fn tooltip(base: &Machine, data: &[i32], at: [f32; 2]) -> Vec<String> {
         if inside(REDSTONE_BUTTON, at) {
             return vec![format!("Redstone control: {}", upgrade::Redstone::from_index(d(machine.data_redstone())).label())];
         }
-        for kind in upgrade::KINDS {
+        for kind in upgrade::KINDS.into_iter().filter(|k| base.supports(*k)) {
             if inside(uninstall_button(kind), at) {
                 return vec![
                     format!("{}: {} / {} installed", kind.label(), installed[kind.index()], kind.max()),

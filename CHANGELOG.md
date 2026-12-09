@@ -6,6 +6,12 @@ Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon `8a268c6` (2026-12-07; unti
 
 ## [Unreleased] (as of 2026-12-08)
 
+### Wave 7: Chemical upgrade, machine items keep their contents, shift-click
+Built, `cargo check` and 485 unit tests run locally against the pinned SDK, not tested in game; values, gaps and in-game checklist in `docs/sessions/w7-upgrades-persist.md`.
+- Chemical Upgrade (max 8) on the Purification, Injection and Dissolution Chambers; per-tick chemical use follows `UpgradeUtils` (Poisson mean `10^(2*speed/8 - chemical/8)`; constant use for the Compressor and Infuser). Menu data of machines grew by one entry.
+- Machine and factory items keep installed upgrades, energy, chemical and fluid contents and redstone mode when broken and restore them on placement.
+- Shift-click moves energy items and upgrades into the machine's energy and upgrade slots.
+
 ### Wave 6: Mekanism Additions folded into the native package, balloons (M12)
 Built, compiles (`cargo check` against `8a268c6`; API names found in the `11cd4438` prebuilt `libmod_vocab.rmeta`), not tested in game; packaging, migration, values, gaps and in-game checklist in `docs/sessions/w6-additions-fold.md`.
 - **Packaging:** `mekanismadditions` is a namespace of the native package `mekanism` (`namespaces` in `content/mekanism/horizon-mod.toml`, `scripts/package_layout.py`), like `mekanismgenerators`; `content/mekanismadditions/horizon-mod.toml` is gone, the content stays in `content/mekanismadditions`. Only `mekanismtools` is still a content-only mod. CI assembles the package.

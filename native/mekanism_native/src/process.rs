@@ -883,7 +883,7 @@ fn draw_controls(host: &dyn ClientHost, event: &mut ScreenDrawEvent, m: &Machine
         host.text(event.batch, label, [x + rx + 3.0, y + ry + 1.0], 0xFFFFFF, true);
     };
     button(host, event, machine::REDSTONE_BUTTON, &format!("RS:{}", &mode.label()[..1]));
-    for kind in upgrade::KINDS {
+    for kind in upgrade::KINDS.into_iter().filter(|k| m.supports(*k)) {
         button(host, event, machine::uninstall_button(kind), &format!("{}{}", &kind.label()[..1], installed[kind.index()]));
     }
 }
@@ -895,7 +895,7 @@ pub fn click(m: &Machine, at: [f32; 2]) -> Option<i32> {
         if machine::inside(machine::REDSTONE_BUTTON, at) {
             return Some(machine::BUTTON_REDSTONE);
         }
-        if let Some(kind) = upgrade::KINDS.into_iter().find(|k| machine::inside(machine::uninstall_button(*k), at)) {
+        if let Some(kind) = upgrade::KINDS.into_iter().find(|k| m.supports(*k) && machine::inside(machine::uninstall_button(*k), at)) {
             return Some(machine::BUTTON_UNINSTALL + kind.index() as i32);
         }
     }
@@ -923,5 +923,48 @@ pub fn button(m: &Machine, nbt: &mut Compound, id: i32) {
     if matches!(m.op, Op::Rotate(_)) && id == machine::BUTTON_MODE {
         let mode = read_energy(nbt, MODE) != 0;
         write_int(nbt, MODE, !mode as i32);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn machine(block: &str) -> &'static Machine {
+        machine::find(block).unwrap()
+    }
+
+    #[test]
+    fn only_the_advanced_machines_take_chemical_upgrades() {
+        for block in ["mekanism:purification_chamber", "mekanism:chemical_injection_chamber", "mekanism:chemical_dissolution_chamber"] {
+            assert!(machine(block).supports(Upgrade::Chemical), "{block}");
+        }
+        for block in ["mekanism:crusher", "mekanism:osmium_compressor", "mekanism:metallurgic_infuser", "mekanism:chemical_oxidizer"] {
+            assert!(!machine(block).supports(Upgrade::Chemical), "{block}");
+        }
+    }
+
+    #[test]
+    fn constant_use_machines_keep_the_total_whatever_the_speed() {
+        // Osmium Compressor: no chemical upgrade, so the 200 base ticks' worth is spread over the fewer ticks.
+        let base = machine("mekanism:osmium_compressor");
+        let up = [8, 0, 0, 0];
+        let m = base.upgraded(&up);
+        assert!(m.ticks < base.ticks);
+        let first = chemical_multiplier(base, &m, &up, 0, 0);
+        assert_eq!(first, (base.ticks as u32 / m.ticks as u32).max(1));
+        // No upgrades: one a tick.
+        let m0 = base.upgraded(&[0; 4]);
+        assert_eq!(chemical_multiplier(base, &m0, &[0; 4], 0, 0), 1);
+    }
+
+    #[test]
+    fn advanced_machines_roll_the_poisson_use() {
+        // At no upgrades the mean is 1: always small, never beyond 3 * ceil(1).
+        let base = machine("mekanism:purification_chamber");
+        let m = base.upgraded(&[0; 4]);
+        for _ in 0..200 {
+            assert!(chemical_multiplier(base, &m, &[0; 4], 0, 0) <= 3);
+        }
     }
 }
