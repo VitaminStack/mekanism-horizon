@@ -54,7 +54,7 @@ fn read_byte(nbt: &Compound, name: &'static str) -> bool {
 }
 
 /// The contents kept in `nbt` (the block entity's, or a bin item's custom data).
-fn read(nbt: &Compound, t: &Tier) -> Contents {
+pub(crate) fn read(nbt: &Compound, t: &Tier) -> Contents {
     let mut c = Contents {
         item: read_string(nbt, ITEM),
         count: read_energy(nbt, COUNT).clamp(0, t.capacity),
@@ -67,7 +67,7 @@ fn read(nbt: &Compound, t: &Tier) -> Contents {
 }
 
 /// `read`'s writer; each field only on change, as a write marks the entity changed.
-fn write(nbt: &mut Compound, c: &Contents) {
+pub(crate) fn write(nbt: &mut Compound, c: &Contents) {
     let k = key(nbt, ITEM);
     match &c.item {
         Some(item) if nbt.get(&k) != Some(&Tag::String(item.as_str().into())) => {
@@ -95,12 +95,12 @@ fn id_of(stack: &ItemStack) -> String {
 /// `change_mod_block_entity`, whose closure cannot reach the host).
 /// TODO(pin-move): `mod_api::__private::item_key` is the hidden host-free id -> `ItemKey` lookup;
 /// a public one (or a host in the closure) would replace it.
-fn plain_stack(item: &str, count: u32) -> Option<ItemStack> {
+pub(crate) fn plain_stack(item: &str, count: u32) -> Option<ItemStack> {
     ItemStack::new(mod_api::__private::item_key(item)?, count)
 }
 
 /// A stack the bin can keep: plain and undamaged.
-fn storable(stack: &ItemStack) -> bool {
+pub(crate) fn storable(stack: &ItemStack) -> bool {
     bin::storable(stack.damage(), stack.components().is_some())
 }
 
@@ -141,7 +141,18 @@ fn close(e: &mut ModBlockEntity, t: &Tier, mut c: Contents, max_stack: u32) {
 }
 
 fn max_stack(host: &dyn Host, item: &str) -> u32 {
-    host.max_stack(item).unwrap_or(64).max(1)
+    let size = host.max_stack(item).unwrap_or(64).max(1);
+    with_map(&MAX_STACKS, |m| m.insert(item.to_owned(), size));
+    size
+}
+
+/// Stack sizes the bins looked up (Wave 8): the crafting recipes `crafting_recipes.rs` run without
+/// a host, so they use the last size a bin (or a bin's item in the player's hands) saw.
+static MAX_STACKS: Mutex<Option<HashMap<String, u32>>> = Mutex::new(None);
+
+/// The stack size of `item` as the bins last saw it; 64 for an item no bin has looked up yet.
+pub(crate) fn known_max_stack(item: &str) -> u32 {
+    with_map(&MAX_STACKS, |m| m.get(item).copied()).unwrap_or(64)
 }
 
 /// The stack size of the bin's item, for refilling the window.

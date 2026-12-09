@@ -55,6 +55,8 @@ mod bin;
 mod boiler;
 mod boilers;
 mod bins;
+mod crafting_recipes;
+mod special_recipes;
 mod card;
 mod cardboard;
 mod cardboards;
@@ -1555,6 +1557,9 @@ impl Hooks for MekanismMod {
             if let Some(path) = id.strip_prefix("mekanism:") {
                 r.declare_fluid(path);
             }
+        }
+        for (id, kind) in crafting_recipes::KINDS {
+            r.register_crafting_recipe_serializer(id, kind);
         }
         for &block in content_ids::BLOCKS {
             let Some(kind) = kind(block) else { continue };
