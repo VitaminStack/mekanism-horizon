@@ -84,6 +84,7 @@ mod heaters;
 mod induction;
 mod inductions;
 mod infuser;
+mod itemslots;
 mod items;
 mod machine;
 mod multiblock;

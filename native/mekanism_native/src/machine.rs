@@ -47,6 +47,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::chemicals;
 use super::infuser;
+use super::itemslots::{self, Role};
 use super::upgrade;
 
 /// A chemical a buffer takes: Mekanism id, English name, bar colour.
@@ -352,6 +353,9 @@ pub struct Machine {
     /// Slot positions by slot index, and screen rects (x, y, w, h) from the
     /// screen's top left, as in Mekanism's GUI for the machine (176 x 166).
     pub slot_pos: &'static [[f32; 2]],
+    /// Item slots that fill or drain a tank, after the energy and upgrade slots (so the saved order of
+    /// every other slot stays; `itemslots.rs`).
+    pub tail: &'static [itemslots::Slot],
     pub energy_gauge: [f32; 4],
     pub progress_bar: [f32; 4],
     /// Energy it stores in FE (`AttributeEnergy.STORAGE_MULTIPLIER` x usage unless set otherwise).
@@ -372,7 +376,17 @@ impl Machine {
     /// and the upgrade output (`EXTRA_SLOTS`; none on the Solar Neutron Activator, which uses no
     /// energy and takes no upgrade here). Appended, so the saved order of the others does not move.
     pub const fn all_slots(&self) -> usize {
-        self.slots() + if self.solar() { 0 } else { EXTRA_SLOTS }
+        self.slots() + self.extra_slots() + self.tail.len()
+    }
+
+    /// The energy slot, upgrade input and upgrade output (none on the Solar Neutron Activator).
+    pub const fn extra_slots(&self) -> usize {
+        if self.solar() { 0 } else { EXTRA_SLOTS }
+    }
+
+    /// Index of the first tank item slot (`tail`).
+    pub const fn tail_start(&self) -> usize {
+        self.slots() + self.extra_slots()
     }
 
     /// The energy slot (`EnergyInventorySlot`): an Energy Tablet or cube charges the machine.
@@ -539,6 +553,7 @@ const fn electric(
         tanks: None,
         hidden: 0,
         slot_pos: &ELECTRIC_SLOT_POS,
+        tail: &[],
         energy_gauge: ELECTRIC_ENERGY_GAUGE,
         progress_bar: ELECTRIC_PROGRESS_BAR,
         storage: 4 * usage,
@@ -588,6 +603,25 @@ pub const INJECTION_TANK: Buffer = Buffer {
 
 /// `TileEntityPrecisionSawmill`: input 0, output 1, secondary output 2.
 const SAWMILL_SLOT_POS: [[f32; 2]; 3] = [[56.0, 17.0], [116.0, 35.0], [132.0, 35.0]];
+
+/// Tank item slots (`itemslots.rs`), in the free spots of the 176 x 166 screen; Mekanism's taller
+/// screens put them by the gauges (`GuiChemicalOxidizer`, `GuiChemicalInfuser`, `GuiChemicalWasher`).
+/// The Oxidizer's drain slot (Mekanism: 152, 55), under the input.
+const OXIDIZER_TAIL: [itemslots::Slot; 1] = [itemslots::Slot { pos: [26.0, 56.0], role: Role::ChemicalDrain(0) }];
+/// The Infuser's left fill slot (Mekanism: 6, 56) and right fill slot (154, 56), and its drain slot
+/// (80, 65), here right of the centre gauge.
+const INFUSER_TAIL: [itemslots::Slot; 3] = [
+    itemslots::Slot { pos: [6.0, 56.0], role: Role::ChemicalFill(0) },
+    itemslots::Slot { pos: [113.0, 17.0], role: Role::ChemicalFill(1) },
+    itemslots::Slot { pos: [113.0, 35.0], role: Role::ChemicalDrain(2) },
+];
+/// The Washer's water bucket slot (Mekanism: -21, 71), its empty bucket slot (-21, 102) and its slurry
+/// drain slot (152, 56).
+const WASHER_TAIL: [itemslots::Slot; 3] = [
+    itemslots::Slot { pos: [4.0, 56.0], role: Role::FluidFill(0) },
+    itemslots::Slot { pos: [46.0, 56.0], role: Role::Output },
+    itemslots::Slot { pos: [110.0, 35.0], role: Role::ChemicalDrain(2) },
+];
 
 /// The Chemical Oxidizer (`GuiChemicalOxidizer`): the item at (26, 36), the
 /// progress bar right of it and the output gauge (`GaugeType.STANDARD`) at
@@ -825,6 +859,7 @@ pub const MACHINES: [Machine; 24] = [
         tanks: None,
         hidden: 0,
         slot_pos: &infuser::SLOT_POS,
+        tail: &[],
         energy_gauge: infuser::ENERGY_GAUGE,
         progress_bar: infuser::PROGRESS_BAR,
         storage: 20,
@@ -900,6 +935,7 @@ pub const MACHINES: [Machine; 24] = [
         output: None,
         tanks: Some(&OXIDIZER_TANKS),
         slot_pos: &OXIDIZER_SLOT_POS,
+        tail: &OXIDIZER_TAIL,
         progress_bar: [64.0, 40.0, 48.0, 8.0],
         ..electric(
             "mekanism:chemical_oxidizer",
@@ -918,6 +954,7 @@ pub const MACHINES: [Machine; 24] = [
         tanks: Some(&INFUSER_TANKS),
         hidden: 1,
         slot_pos: &[],
+        tail: &INFUSER_TAIL,
         // No progress bar: it mixes every tick.
         progress_bar: [0.0; 4],
         ..electric(
@@ -990,6 +1027,7 @@ pub const MACHINES: [Machine; 24] = [
         tanks: Some(&WASHER_TANKS),
         hidden: 1,
         slot_pos: &[],
+        tail: &WASHER_TAIL,
         progress_bar: [0.0; 4],
         ..electric(
             "mekanism:chemical_washer",
