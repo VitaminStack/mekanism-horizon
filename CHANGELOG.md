@@ -6,6 +6,12 @@ Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon `8a268c6` (2026-12-07; unti
 
 ## [Unreleased] (as of 2026-12-08)
 
+### Wave 7: content parity (M13)
+Built, not tested in game; values, gaps and checklist in `docs/sessions/w7-content-parity.md`.
+- `scripts/parity.py` refuses a checkout that is not its own git root (it had recorded local commits as "Upstream"); `docs/PARITY.md` pinned to `ae01d09`.
+- Robit entity-type tags (`minecraft:entity_type/*`, `c:entity_type/radiation_immune`) and MekaSuit item tags imported; importer skips mixed-case lang codes (`ry_UA`).
+- Parity: missing 582 -> 0, blocked 563 (each with a reason in `BLOCKERS`), 0 regressions.
+
 ### Wave 6: Mekanism Additions folded into the native package, balloons (M12)
 Built, compiles (`cargo check` against `8a268c6`; API names found in the `11cd4438` prebuilt `libmod_vocab.rmeta`), not tested in game; packaging, migration, values, gaps and in-game checklist in `docs/sessions/w6-additions-fold.md`.
 - **Packaging:** `mekanismadditions` is a namespace of the native package `mekanism` (`namespaces` in `content/mekanism/horizon-mod.toml`, `scripts/package_layout.py`), like `mekanismgenerators`; `content/mekanismadditions/horizon-mod.toml` is gone, the content stays in `content/mekanismadditions`. Only `mekanismtools` is still a content-only mod. CI assembles the package.
