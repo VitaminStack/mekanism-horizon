@@ -21,12 +21,14 @@ Built, `cargo check` and `cargo test --lib` run locally on Linux against the pin
 Kept NBT entries (`persist.rs`, in `mekanism_kept` of the item's custom data): `energy`, chemical buffer (`mekanism_infuse`, `_type`), `fluids`, redstone mode, Rotary mode, `mekanism_used_so_far`, all four upgrade counters. Written back on placement; tooltip shows energy and upgrades. Works for machines and factories (`Kind::Machine | Kind::Factory`). Items in slots are dropped by the game as before.
 
 ## Shift-click
-Horizon routes a shift-click in a mod menu over the slots' `may_place` (ChestMenu style); the mod API at the pin has no quick-move hook. The machine's own slots now refuse upgrade items and energy items (Tablet, cubes, charged gear), so shift-click reaches the energy slot and the upgrade input; the upgrade input only takes kinds the machine supports.
+Horizon routes a shift-click in a mod menu over the slots' `may_place` (ChestMenu style); the mod API at the pin has no quick-move hook. The machine's own slots now refuse upgrade items and energy items (Tablet, cubes, charged gear), so shift-click reaches the energy slot and the upgrade input (on machines with tank item slots also chemical tanks/buckets, which belong to B's tail slots); the upgrade input only takes kinds the machine supports.
 
 ## Gaps
-- Anchor, Filter, Stone Generator: upstream only for the Digital Miner (anchor, stone generator, xp) and Electric Pump (filter, heavy water). Neither has upgrade slots here (`miner.rs`, `pump.rs`), so they stay items. Not started: needs menu slots, data layout and block-entity NBT per block.
-- XP containment: nothing here produces XP.
-- Factories have no upgrades at all here (`factories.rs` ignores them); a machine turned into a factory with a Tier Installer loses its installed upgrades (they are not returned).
+- Anchor, Filter, Stone Generator: upstream only for the Digital Miner (anchor, stone generator, xp), the anchor-only blocks (`upgrade_support/anchor_only`, e.g. Teleporter) and Electric Pump (filter, heavy water). Neither has upgrade slots here (`miner.rs`, `pump.rs`), so they stay items. Not started: needs menu slots, data layout and block-entity NBT per block.
+- XP containment: upstream 26.3 (`upgrade_support/default_machine` = simple + muffling + xp_containment; `TileEntityRecipeMachine` pops recipe XP) lets every recipe machine take it, but recipe experience is not modelled here, so it has no effect.
+- Factories have no upgrades at all here (`factories.rs` ignores them); a machine turned into a factory with a Tier Installer gets its installed upgrades back as dropped items (`factories.rs` `install`).
+- Only player breaks snapshot the contents (`break_block`); explosions and other removals drop the bare item and lose upgrades/energy.
+- The item tooltip shows energy and upgrades, not the stored chemical/fluid.
 - Hoppers still do not reach the energy/upgrade slots (`ModContainer.faces`).
 - Side config is not on the item (separate item in KNOWN_ISSUES).
 - A recipe whose per-tick chemical exceeds the buffer (speed 8 mean 100 against a 210 mB buffer, Poisson up to 300) can stall a tick, as upstream.

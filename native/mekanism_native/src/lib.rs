@@ -1172,7 +1172,11 @@ impl MenuPart for MachineMenu {
             // must reach the energy and upgrade slots, so the machine's own slots (inputs, buffer
             // slot) turn away what only those take: upgrades (no recipe uses them) and energy items
             // (an Energy Tablet, a cube or charged gear is no recipe input).
-            let only_extras = upgrade::Upgrade::from_item(&item).is_some() || item_buffer(&item).is_some();
+            let mut only_extras = upgrade::Upgrade::from_item(&item).is_some() || item_buffer(&item).is_some();
+            // With tank item slots (`Machine::tail`) chemical tanks and buckets belong there, not in an input.
+            if !self.0.tail.is_empty() {
+                only_extras |= itemslots::container(&item).is_some() || chemicals::bucket_fluid(&item).is_some();
+            }
             event.may_place = event.may_place && !only_extras;
         }
     }

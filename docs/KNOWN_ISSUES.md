@@ -25,7 +25,7 @@ As of 08.12.2026 (after Wave 5; last in-game acceptance: wave 1, 18.11.2026), ve
 These apply to all of the following: Metallurgic Infuser, Enrichment Chamber, Crusher, Osmium Compressor, Combiner, Precision Sawmill, Purification/Injection Chamber, Chemical Oxidizer and Infuser, Chemical Dissolution Chamber, Washer and Crystallizer.
 
 - Energy slot, upgrade slots and redstone modes (Disabled/High/Low/Pulse) exist since wave 1 ([sessions/m07-machine-framework.md](sessions/m07-machine-framework.md)). Speed x8 is accepted in game; Energy and Muffling are not tested in game. Anchor, Filter, Stone Generator and XP upgrades are items without effect (Chemical works since Wave 7, not tested in game).
-- Wave 7 (not tested in game, [sessions/w7-upgrades-persist.md](sessions/w7-upgrades-persist.md)): machine and factory items keep upgrades, energy and chemical/fluid contents, and shift-click reaches the energy and upgrade slots. Missing: hoppers do not reach those slots; factories have no upgrades; a Tier Installer drops a machine's installed upgrades; side config is not on the item.
+- Wave 7 (not tested in game, [sessions/w7-upgrades-persist.md](sessions/w7-upgrades-persist.md)): machine and factory items keep upgrades, energy and chemical/fluid contents, and shift-click reaches the energy and upgrade slots. Missing: hoppers do not reach those slots; factories have no upgrades; a Tier Installer returns a machine's installed upgrades as items (factories take none); machines destroyed by explosions or other non-player removals drop the bare item (upgrades/energy lost); side config is not on the item.
 - Side configuration and auto-eject per side exist for machines since Wave 4, not tested in game ([sessions/w4-sided-io.md](sessions/w4-sided-io.md)). Missing there: the energy slot as a side type, separate `_1`/`_2` input and output types, heat, side config on the dropped item, upstream's default layout for new machines. Factories and generators still have static sides.
 - Infuse contents and energy do not stay on the item when the block is broken (Metallurgic Infuser).
 - Recipe changes and chunk unload are not tested for every machine.
@@ -41,7 +41,7 @@ These apply to all of the following: Metallurgic Infuser, Enrichment Chamber, Cr
 
 - Since Wave 4 they read every `minecraft:smelting` recipe (vanilla, all mods, data packs) plus any `mekanism:smelting` recipe through Horizon's `recipes_of_type`, as upstream; the `gen_smelting.py` copies are gone ([sessions/w4-vanilla-recipes.md](sessions/w4-vanilla-recipes.md)). Not tested in game.
 - Recipe tables are read once per data load (world open, `/reload`, through `tags_updated`), not per tick.
-- Experience from smelting is not given (as in Mekanism).
+- Recipe experience is not given or modelled: upstream 26.3 machines pop recipe XP (`TileEntityRecipeMachine`) and take the XP Containment upgrade, which therefore has no effect here.
 
 ## Energy Cube
 
