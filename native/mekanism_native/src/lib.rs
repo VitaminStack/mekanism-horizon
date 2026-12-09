@@ -714,8 +714,8 @@ fn energy_buffer(kind: Kind, block: &str) -> Option<ModEnergyBuffer> {
             extract_faces: [false; 6],
         }),
         Kind::Factory(f) => Some(ModEnergyBuffer {
-            capacity: f.capacity(),
-            max_insert: f.capacity(),
+            capacity: f.max_capacity(),
+            max_insert: f.max_capacity(),
             max_extract: 0,
             insert_faces: [true; 6],
             extract_faces: [false; 6],
@@ -1632,6 +1632,15 @@ impl Hooks for MekanismMod {
         for m in machine::MACHINES.iter() {
             if menus.insert(m.menu) {
                 r.menu_part(m.menu, MachineMenu(m));
+            }
+        }
+        // Factories: their upgrade slot takes the base machine's kinds (chemical on the advanced ones).
+        for tier in 0..factory::TIERS.len() {
+            for kind in 0..factory::TYPES.len() {
+                let f = factory::Factory { tier, kind };
+                let kinds: &'static [upgrade::Upgrade] =
+                    if f.base().advanced() { &upgrade::KINDS } else { &upgrade::KINDS[..3] };
+                r.menu_part(&f.block(), UpgradeMenu { kinds, input: f.upgrade_in() });
             }
         }
         r.menu_part(assemblicator::MENU, assemblicators::Menu);

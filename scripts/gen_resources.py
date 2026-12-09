@@ -300,7 +300,8 @@ for tier, p in FACTORY_PROCESSES.items():
             'default_state': {'facing': 'north', 'active': 'false'}})
         slots = 2 * p + (p if secondary else 0) + (1 if shared else 0)
         put(f'data/{NS}/horizon/menu/{fid}.json', {
-            'slots': slots, 'data_slots': 5 + p, 'results': list(range(p, 2 * p + (p if secondary else 0)))})
+            # W8: upgrade input (`slots`) and output (`slots + 1`, a results slot) after the others; data: + capacity, 4 upgrades
+            'slots': slots + 2, 'data_slots': 5 + p + 5, 'results': [*range(p, 2 * p + (p if secondary else 0)), slots + 1]})
 # The sawing factory's secondary outputs sit after the outputs, as results too (`factory::Slots`).
 
 # Tier Installers (`ItemTierInstaller`): right click on a machine or a factory (native `factories::install`).

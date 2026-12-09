@@ -503,7 +503,7 @@ pub fn accepts(host: &mut dyn ServerHost, m: &Machine, recipes: &mut Recipes, ta
 /// `progress` its operating ticks. The advanced machines (Purification, Injection, Dissolution) roll
 /// `inversePoisson(10^(2 * speed/8 - chemical/8))`; the others spread `UpgradeUtils.getBaseUsage` over the
 /// operation's ticks (`constantUse`).
-fn chemical_multiplier(base: &Machine, m: &Machine, up: &Installed, used: u32, progress: i32) -> u32 {
+pub(super) fn chemical_multiplier(base: &Machine, m: &Machine, up: &Installed, used: u32, progress: i32) -> u32 {
     let speed = if base.supports(Upgrade::Speed) { up[Upgrade::Speed.index()] } else { 0 };
     let chemical = if base.supports(Upgrade::Chemical) { up[Upgrade::Chemical.index()] } else { 0 };
     if base.advanced() {
