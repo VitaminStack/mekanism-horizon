@@ -524,18 +524,19 @@ pub(super) fn heat_stats(dimension: &str, pos: [i32; 3]) -> Option<network::Heat
 /// (both ways, as the Heat Generator always did) and a formed Boiler.
 fn heat_round(host: &mut dyn ServerHost, members: &[[i32; 3]], own: [i32; 3], own_nbt: &mut mod_api::Compound) -> Option<network::HeatStats> {
     let mut list = Vec::with_capacity(members.len());
-    let mut tiers = HashMap::new();
+    let mut ambients = HashMap::new();
     for &p in members {
         let (id, nbt) = if p == own {
             (host.block(p), own_nbt.clone())
         } else {
-            let m = host.mod_block_entity(p)?;
+            // A member broken since the registry last heard of it sits this round out.
+            let Some(m) = host.mod_block_entity(p) else { continue };
             (m.id.clone(), m.nbt.clone())
         };
         let Some(tier) = transmitter::tier_of(&id).filter(|o| o.kind == Kind::Conductor) else { continue };
         let ambient = generator::ambient_temp(generator::climate(host.biome(p).as_deref()).0 as f64);
         let cell = Cell::conductor(tier, generators::read_double(&nbt, HEAT), ambient);
-        tiers.insert(p, ambient);
+        ambients.insert(p, ambient);
         list.push(transmitter::Conductor { pos: p, cell, modes: read_modes(&nbt), ambient });
     }
     if list.is_empty() {
@@ -544,7 +545,7 @@ fn heat_round(host: &mut dyn ServerHost, members: &[[i32; 3]], own: [i32; 3], ow
     let before: Vec<f64> = list.iter().map(|c| c.cell.heat).collect();
     let round = transmitter::simulate(&mut list, &mut |p, dir, cell| {
         let np = offset(p, dir);
-        let ambient = tiers.get(&p).copied().unwrap_or(generator::AMBIENT_TEMP);
+        let ambient = ambients.get(&p).copied().unwrap_or(generator::AMBIENT_TEMP);
         let start = cell.heat;
         // A formed Thermoelectric Boiler: its heat lives in the master, not the touched casing.
         if let Some(master) = boilers::heat_master(host, np) {

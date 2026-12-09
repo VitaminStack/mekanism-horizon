@@ -35,6 +35,12 @@ Checks run (Linux, no launcher):
 - **Stack merging** is not an upstream rule (upstream sends each stack separately). It is done where a stack arrives in a transporter: onto a stack that is stackable with it and goes the same way (`mergeable`: entry side, origin, refusing inventory, round-robin target, colour) if the whole stack fits into one stack of the item's maximum. The merged stack keeps the older one's progress; no stack is split, so no item moves between stacks.
 - **Colour for the intake slot and pulls:** the transporter's colour, as `createInsertStack`.
 
+## Notes on mapping
+
+- Sorter colour: a filter's match leaves with `filter.color` as it is (none: colourless); only auto-eject uses the default colour (`TileEntityLogisticalSorter` lines 138 and 147).
+- `fluid_gate` returns (tank 0, fills = side mode Normal/Pull, drains = false). Drain false matches the container's existing `outputs: []` and upstream (no extraction from transmitters); nothing new is blocked.
+- Only Logistical Transporters carry a colour: `DiversionTransporter` and `RestrictiveTransporter` extend `LogisticalTransporterBase`, whose `getColor` is null. So a Restrictive one has no plain-click action, a Diversion one cycles its diversion control, neither can be coloured.
+
 ## Gaps
 
 - **No `InventoryNetwork` for transporters.** Each transporter is still a block entity; routing is Dijkstra over its neighbours (512 blocks) each time a stack has dwelt in a block. No path cache, no path prediction, no network-wide registry. Decision: a registry would only cache what the search computes, and the per-block saved items are what keeps reloads lossless; Horizon has no hook to save a registry.

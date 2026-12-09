@@ -200,8 +200,8 @@ fn operate(host: &mut dyn ServerHost, pos: [i32; 3], nbt: &mut Compound, filters
         Front::Inventory { at: front_pos, face: direction(cube::opposite(f)) }
     };
     let stack_of = |slot: &Slot| resources[slot.index].as_ref().and_then(|r| r.to_stack(slot.count.max(1)));
-    // The filters in order, then auto-eject with the default colour. A stack leaves in its filter's
-    // colour, else the default one (`TileEntityLogisticalSorter`), and only travels through
+    // The filters in order, then auto-eject with the default colour. A filter's stack leaves in the filter's
+    // colour as it is (none: colourless), only auto-eject uses the default one (`TileEntityLogisticalSorter`), and only travels through
     // transporters of that colour or none.
     let mut requests: Vec<(Vec<sorter::Offer>, u32, Option<u8>)> = Vec::new();
     for filter in filters.iter().filter(|f| f.enabled) {
@@ -209,7 +209,7 @@ fn operate(host: &mut dyn ServerHost, pos: [i32; 3], nbt: &mut Compound, filters
         let offers = sorter::request(&slots, min, max, &mut |slot| {
             stack_of(slot).is_some_and(|stack| matches(&*host, filter, &stack, &slot.item))
         });
-        requests.push((offers, min, filter.color.or(s.color)));
+        requests.push((offers, min, filter.color));
     }
     if s.auto_eject {
         let max = if s.single_item { 1 } else { sorter::ABSOLUTE_MAX };

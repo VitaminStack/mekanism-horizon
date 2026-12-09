@@ -140,7 +140,7 @@ Basic tiers accepted in game on 13.11.2026. Not tested: Advanced to Ultimate tie
 - **Side modes (Wave 5)**: Normal/Push/Pull/None by Configurator (Configurate mode, sneak cycles the clicked face). Push/None do not stop Horizon's own fluid path from filling the pipe.
 - **Model**: Mekanism's OBJ models (custom loader) are missing in Horizon. The parts are cuboids. Since wave 1 the selection box follows the arms (`0cd5d54`).
 - **Connections** (`down`..`east`) of network members are redrawn only after a change next to them, a formation or a chunk load (Wave 5); conductors too since Wave 7.
-- **Heat**: conductors, the Heat Generator, heaters and the Boiler. Since Wave 7 one network round per server tick (first ticking member runs it, only members that ticked in this or the last tick take part); a conductor in a chunk that does not tick sits out and its heat stays put.
+- **Heat**: conductors, the Heat Generator, heaters and the Boiler. Since Wave 7 one network round per server tick (first ticking member runs it, only members that ticked in this or the last tick take part); a conductor in a chunk that does not tick sits out and its heat stays put, and a ticking neighbour in the same network exchanges nothing with it that tick. Pipes and tubes give no fluid to other mods on any side (their `fluid_gate` third field, drain, is false; upstream's transmitter handlers do not allow extraction either).
 
 ## Wave 1: cables, transport, multiblocks, teleport, special machines (accepted in part on 18.11.2026)
 
