@@ -1163,6 +1163,8 @@ impl MenuPart for MachineMenu {
             event.may_place = event.may_place && item_buffer(&item).is_some();
         } else if self.0.upgrade_slot() == Some(event.slot) {
             event.may_place = event.may_place && upgrade::Upgrade::from_item(&item).is_some();
+        } else if let Some(ok) = self.0.tail_accepts(event.slot, &item) {
+            event.may_place &= ok;
         }
     }
 }
