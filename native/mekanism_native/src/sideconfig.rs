@@ -214,8 +214,10 @@ pub fn layout(m: &Machine, t: Transmission) -> Vec<Slots> {
     };
     match t {
         Transmission::Item => {
-            let input: Vec<usize> = m.input.into_iter().collect();
-            let outputs = m.outputs();
+            // The tank item slots join: fill slots are inputs, drain and output slots outputs (a machine
+            // without an item input, such as the Infuser, has only those).
+            let input: Vec<usize> = m.input.into_iter().chain(m.tail_inputs()).collect();
+            let outputs = [m.outputs(), m.tail_outputs()].concat();
             let both = if input.is_empty() || outputs.is_empty() { Vec::new() } else { [input.clone(), outputs.clone()].concat() };
             push(DataType::Input, input);
             push(DataType::Output, outputs);
@@ -286,11 +288,16 @@ pub fn legacy(m: &Machine, t: Transmission) -> Option<Config> {
     let pick = |order: &[DataType]| order.iter().copied().find(|&d| has(d)).unwrap_or(DataType::None);
     let sides = match t {
         Transmission::Item => {
-            let horizontal = pick(&[DataType::Extra, DataType::Input]);
-            let mut s = [horizontal; 6];
-            s[cube::TOP] = pick(&[DataType::Input]);
-            s[cube::BOTTOM] = pick(&[DataType::Output]);
-            s
+            // A machine whose only item slots are tank item slots had no item faces before.
+            if m.input.is_none() && m.outputs().is_empty() && second(m).is_none() {
+                [DataType::None; 6]
+            } else {
+                let horizontal = pick(&[DataType::Extra, DataType::Input]);
+                let mut s = [horizontal; 6];
+                s[cube::TOP] = pick(&[DataType::Input]);
+                s[cube::BOTTOM] = pick(&[DataType::Output]);
+                s
+            }
         }
         _ => [pick(&[DataType::InputOutput, DataType::Input, DataType::Output]); 6],
     };
@@ -487,11 +494,36 @@ mod tests {
         for m in &MACHINES {
             let Some(c) = legacy(m, Transmission::Item) else { continue };
             let old = [m.outputs(), m.input.into_iter().collect(), second(m).or(m.input).into_iter().collect()];
-            let reach = |rel: usize| slots_of(m, Transmission::Item, c.sides[rel]).map_or(Vec::new(), |s| s.of);
+            // The tank item slots (Wave 8) come on top of what the old faces reached.
+            let reach = |rel: usize| {
+                slots_of(m, Transmission::Item, c.sides[rel]).map_or(Vec::new(), |s| s.of).into_iter().filter(|&i| i < m.tail_start()).collect::<Vec<_>>()
+            };
             assert_eq!(reach(cube::BOTTOM), old[0], "{} bottom", m.block);
             assert_eq!(reach(cube::TOP), old[1], "{} top", m.block);
             assert_eq!(reach(cube::FRONT), old[2], "{} front", m.block);
         }
+    }
+
+    /// Tank item slots join the item config: fill slots are inputs, drain slots and buckets' output slots
+    /// outputs; only the output slots give through a side.
+    #[test]
+    fn tank_item_slots_join_the_item_config() {
+        let washer = by_block("mekanism:chemical_washer");
+        let (inputs, outputs) = (slots_of(washer, Transmission::Item, DataType::Input), slots_of(washer, Transmission::Item, DataType::Output));
+        assert_eq!(inputs.unwrap().of, washer.tail_inputs());
+        assert_eq!(outputs.unwrap().of, washer.tail_outputs());
+        assert_eq!(washer.item_outputs(), vec![washer.tail_start() + 1], "only the empty-bucket slot gives");
+        // The Infuser has no item input of its own: fills are its input, the drain its output.
+        let infuser = by_block("mekanism:chemical_infuser");
+        assert_eq!(slots_of(infuser, Transmission::Item, DataType::Input).unwrap().of.len(), 2);
+        assert_eq!(slots_of(infuser, Transmission::Item, DataType::Output).unwrap().of.len(), 1);
+        assert!(slots_of(infuser, Transmission::Item, DataType::InputOutput).is_some());
+        // ... and before any config exists it reaches nothing, as it never had item faces.
+        assert_eq!(legacy(infuser, Transmission::Item).unwrap().sides, [DataType::None; 6]);
+        // The Rotary Condensentrator's two input slots and two output slots.
+        let rotary = by_block("mekanism:rotary_condensentrator");
+        assert_eq!(slots_of(rotary, Transmission::Item, DataType::Input).unwrap().of.len(), 2);
+        assert_eq!(rotary.item_outputs().len(), 2);
     }
 
     #[test]

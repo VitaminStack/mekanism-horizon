@@ -169,6 +169,13 @@ impl FluidTanks {
     }
 }
 
+/// The Chemical Infuser's and Pigment Mixer's input check (`containsRecipe(type, otherTank.resource())`):
+/// chemical `id` may go into one input tank when some recipe pairs it with what the other tank holds,
+/// with any partner while the other is empty. `pairs` are the recipes' two inputs.
+pub fn pair_allows(pairs: &[(&str, &str)], id: &str, other: Option<&str>) -> bool {
+    pairs.iter().any(|&(a, b)| [(a, b), (b, a)].iter().any(|&(x, y)| x == id && other.is_none_or(|o| o == y)))
+}
+
 /// One operation that takes `input` (tank, id, mB) from one tank and puts every
 /// output into its own: all or nothing. Does nothing and returns false unless
 /// the input is there and each output fits whole (`Fluid::fits`, by the tank's
@@ -388,6 +395,33 @@ impl Machine {
     pub fn tail_accepts(&self, slot: usize, item: &str) -> Option<bool> {
         let role = self.tail.get(slot.checked_sub(self.tail_start())?)?.role;
         Some(itemslots::accepts(role, item))
+    }
+
+    /// The tank item slots that take items in (`DataType.INPUT` of the item config), by slot index.
+    pub fn tail_inputs(&self) -> Vec<usize> {
+        self.tail_where(|r| r.is_input())
+    }
+
+    /// The tank item slots that give items (`DataType.OUTPUT`: drain slots and output slots).
+    pub fn tail_outputs(&self) -> Vec<usize> {
+        self.tail_where(|r| r.is_output())
+    }
+
+    /// Every tank item slot that takes items from a hopper: all but the output slots.
+    pub fn tail_where_not_output(&self) -> Vec<usize> {
+        self.tail_where(|r| r != Role::Output)
+    }
+
+    fn tail_where(&self, pick: impl Fn(Role) -> bool) -> Vec<usize> {
+        let start = self.tail_start();
+        self.tail.iter().enumerate().filter(|(_, s)| pick(s.role)).map(|(i, _)| start + i).collect()
+    }
+
+    /// Every slot that gives items through hoppers and ejectors: the machine's outputs and the tank item
+    /// output slots (emptied or filled buckets). The drain slots only take items in through the sides: their
+    /// chemical item would leave half filled (upstream lets it go once it is full; this port leaves it).
+    pub fn item_outputs(&self) -> Vec<usize> {
+        [self.outputs(), self.tail_where(|r| r == Role::Output)].concat()
     }
 
     /// Index of the first tank item slot (`tail`).
@@ -628,39 +662,61 @@ const SAWMILL_SLOT_POS: [[f32; 2]; 3] = [[56.0, 17.0], [116.0, 35.0], [132.0, 35
 /// Tank item slots (`itemslots.rs`), in the free spots of the 176 x 166 screen; Mekanism's taller
 /// screens put them by the gauges (`GuiChemicalOxidizer`, `GuiChemicalInfuser`, `GuiChemicalWasher`).
 /// The Oxidizer's drain slot (Mekanism: 152, 55), under the input.
-const OXIDIZER_TAIL: [itemslots::Slot; 1] = [itemslots::Slot { pos: [26.0, 56.0], role: Role::ChemicalDrain(0) }];
+const OXIDIZER_TAIL: [itemslots::Slot; 1] = [itemslots::Slot::new([26.0, 56.0], Role::ChemicalDrain(0))];
 /// The Infuser's left fill slot (Mekanism: 6, 56) and right fill slot (154, 56), and its drain slot
 /// (80, 65), here right of the centre gauge.
 const INFUSER_TAIL: [itemslots::Slot; 3] = [
-    itemslots::Slot { pos: [6.0, 56.0], role: Role::ChemicalFill(0) },
-    itemslots::Slot { pos: [113.0, 17.0], role: Role::ChemicalFill(1) },
-    itemslots::Slot { pos: [113.0, 35.0], role: Role::ChemicalDrain(2) },
+    itemslots::Slot::new([6.0, 56.0], Role::ChemicalFill(0)),
+    itemslots::Slot::new([113.0, 17.0], Role::ChemicalFill(1)),
+    itemslots::Slot::new([113.0, 35.0], Role::ChemicalDrain(2)),
 ];
 /// The Washer's water bucket slot (Mekanism: -21, 71), its empty bucket slot (-21, 102) and its slurry
 /// drain slot (152, 56).
 const WASHER_TAIL: [itemslots::Slot; 3] = [
-    itemslots::Slot { pos: [4.0, 56.0], role: Role::FluidFill(0) },
-    itemslots::Slot { pos: [46.0, 56.0], role: Role::Output },
-    itemslots::Slot { pos: [110.0, 35.0], role: Role::ChemicalDrain(2) },
+    itemslots::Slot::new([4.0, 56.0], Role::FluidFill(0)).to(1),
+    itemslots::Slot::new([46.0, 56.0], Role::Output),
+    itemslots::Slot::new([110.0, 35.0], Role::ChemicalDrain(2)),
 ];
 /// The Separator's bucket slot and left and right drain slots (Mekanism: 26,35 / 59,52 / 101,52, which lie
 /// over this screen's gauges). As upstream, the emptied bucket stays in the fluid slot (no output slot).
 const SEPARATOR_TAIL: [itemslots::Slot; 3] = [
-    itemslots::Slot { pos: [3.0, 17.0], role: Role::FluidFill(SEPARATOR_INPUT) },
-    itemslots::Slot { pos: [52.0, 17.0], role: Role::ChemicalDrain(SEPARATOR_LEFT) },
-    itemslots::Slot { pos: [136.0, 17.0], role: Role::ChemicalDrain(SEPARATOR_RIGHT) },
+    itemslots::Slot::new([3.0, 17.0], Role::FluidFill(SEPARATOR_INPUT)),
+    itemslots::Slot::new([52.0, 17.0], Role::ChemicalDrain(SEPARATOR_LEFT)),
+    itemslots::Slot::new([136.0, 17.0], Role::ChemicalDrain(SEPARATOR_RIGHT)),
 ];
 /// The Dissolution Chamber's acid fill slot and slurry drain slot.
 const DISSOLUTION_TAIL: [itemslots::Slot; 2] = [
-    itemslots::Slot { pos: [28.0, 56.0], role: Role::ChemicalFill(0) },
-    itemslots::Slot { pos: [110.0, 17.0], role: Role::ChemicalDrain(1) },
+    itemslots::Slot::new([28.0, 56.0], Role::ChemicalFill(0)),
+    itemslots::Slot::new([110.0, 17.0], Role::ChemicalDrain(1)),
 ];
 /// The Crystallizer's fill slot.
-const CRYSTALLIZER_TAIL: [itemslots::Slot; 1] = [itemslots::Slot { pos: [8.0, 35.0], role: Role::ChemicalFill(0) }];
+const CRYSTALLIZER_TAIL: [itemslots::Slot; 1] = [itemslots::Slot::new([8.0, 35.0], Role::ChemicalFill(0))];
 /// The Isotopic Centrifuge's fill and drain slots.
 const CENTRIFUGE_TAIL: [itemslots::Slot; 2] = [
-    itemslots::Slot { pos: [6.0, 56.0], role: Role::ChemicalFill(0) },
-    itemslots::Slot { pos: [114.0, 17.0], role: Role::ChemicalDrain(1) },
+    itemslots::Slot::new([6.0, 56.0], Role::ChemicalFill(0)),
+    itemslots::Slot::new([114.0, 17.0], Role::ChemicalDrain(1)),
+];
+
+/// The Rotary Condensentrator's chemical slot and its output slot, fluid slot and its output slot
+/// (Mekanism: 5,25 / 5,56 / 155,25 / 155,56, the right ones lie over the energy gauge here).
+const ROTARY_TAIL: [itemslots::Slot; 4] = [
+    itemslots::Slot::new([5.0, 25.0], Role::ChemicalRotary(ROTARY_CHEMICAL)).to(1),
+    itemslots::Slot::new([5.0, 56.0], Role::Output),
+    itemslots::Slot::new([152.0, 17.0], Role::FluidRotary(ROTARY_FLUID)).to(3),
+    itemslots::Slot::new([152.0, 35.0], Role::Output),
+];
+/// The Nutritional Liquifier's bucket slot (Mekanism: 155,25) and the filled bucket's slot (155,56).
+const LIQUIFIER_TAIL: [itemslots::Slot; 2] = [
+    itemslots::Slot::new([26.0, 56.0], Role::FluidDrain(0)).to(1),
+    itemslots::Slot::new([46.0, 56.0], Role::Output),
+];
+/// The Pigment Mixer fills left and right and drains the middle as the Infuser (`INFUSER_TAIL`).
+/// The Painting Machine's pigment fill slot (Mekanism: 6,56).
+const PAINTING_TAIL: [itemslots::Slot; 1] = [itemslots::Slot::new([6.0, 56.0], Role::ChemicalFill(0))];
+/// The Solar Neutron Activator's fill and drain slots (Mekanism: 5,56 / 155,56), where Mekanism has them.
+const ACTIVATOR_TAIL: [itemslots::Slot; 2] = [
+    itemslots::Slot::new([5.0, 56.0], Role::ChemicalFill(0)),
+    itemslots::Slot::new([155.0, 56.0], Role::ChemicalDrain(1)),
 ];
 
 /// The Chemical Oxidizer (`GuiChemicalOxidizer`): the item at (26, 36), the
@@ -1033,6 +1089,7 @@ pub const MACHINES: [Machine; 24] = [
         output: None,
         op: Op::Rotate(ROTARY_MODE_BUTTON),
         tanks: Some(&ROTARY_TANKS),
+        tail: &ROTARY_TAIL,
         hidden: 1,
         slot_pos: &[],
         progress_bar: [0.0; 4],
@@ -1102,6 +1159,7 @@ pub const MACHINES: [Machine; 24] = [
         output: None,
         tanks: Some(&LIQUIFIER_TANKS),
         slot_pos: &LIQUIFIER_SLOT_POS,
+        tail: &LIQUIFIER_TAIL,
         progress_bar: [64.0, 40.0, 48.0, 8.0],
         ..electric(
             "mekanism:nutritional_liquifier",
@@ -1117,6 +1175,7 @@ pub const MACHINES: [Machine; 24] = [
         output: None,
         tanks: Some(&EXTRACTOR_TANKS),
         slot_pos: &LIQUIFIER_SLOT_POS,
+        tail: &OXIDIZER_TAIL,
         progress_bar: [64.0, 40.0, 48.0, 8.0],
         ..electric(
             "mekanism:pigment_extractor",
@@ -1136,6 +1195,7 @@ pub const MACHINES: [Machine; 24] = [
         tanks: Some(&MIXER_TANKS),
         hidden: 1,
         slot_pos: &[],
+        tail: &INFUSER_TAIL,
         progress_bar: [0.0; 4],
         ..electric(
             "mekanism:pigment_mixer",
@@ -1149,6 +1209,7 @@ pub const MACHINES: [Machine; 24] = [
     Machine {
         tanks: Some(&PAINTING_TANKS),
         slot_pos: &PAINTING_SLOT_POS,
+        tail: &PAINTING_TAIL,
         progress_bar: [70.0, 40.0, 32.0, 8.0],
         ..electric(
             "mekanism:painting_machine",
@@ -1204,6 +1265,7 @@ pub const MACHINES: [Machine; 24] = [
         output: None,
         op: Op::Activate,
         tanks: Some(&CHEMICAL_TANKS),
+        tail: &ACTIVATOR_TAIL,
         hidden: 1,
         slot_pos: &[],
         energy_gauge: [0.0; 4],
@@ -2059,18 +2121,32 @@ mod tests {
 
     /// Tank item slots follow the energy and upgrade slots, name real tanks and, for a bucket, an output slot.
     #[test]
+    fn a_fill_needs_a_recipe_with_the_other_tank() {
+        let pairs = [("hydrogen", "chlorine"), ("sulfur_dioxide", "oxygen")];
+        assert!(pair_allows(&pairs, "hydrogen", None), "an empty other tank takes any partner");
+        assert!(pair_allows(&pairs, "chlorine", Some("hydrogen")), "either order");
+        assert!(!pair_allows(&pairs, "oxygen", Some("hydrogen")), "oxygen pairs only with sulfur dioxide");
+        assert!(!pair_allows(&pairs, "lava", None), "no recipe uses it");
+        assert!(pair_allows(&pairs, "oxygen", Some("sulfur_dioxide")));
+    }
+
+    #[test]
     fn tank_item_slots_are_well_formed() {
         let with: Vec<_> = MACHINES.iter().filter(|m| !m.tail.is_empty()).map(|m| m.block).collect();
-        assert_eq!(with.len(), 7, "{with:?}");
+        assert_eq!(with.len(), 13, "{with:?}");
         for m in MACHINES.iter().filter(|m| !m.tail.is_empty()) {
-            assert!(!m.solar(), "{}", m.block);
-            assert_eq!(m.tail_start(), m.slots() + EXTRA_SLOTS);
+            assert_eq!(m.tail_start(), m.slots() + if m.solar() { 0 } else { EXTRA_SLOTS });
             assert_eq!(m.all_slots(), m.tail_start() + m.tail.len());
             let tanks = m.tanks.expect("tank item slots need tanks").count();
             for s in m.tail {
                 match s.role {
                     Role::ChemicalFill(t) | Role::ChemicalDrain(t) | Role::FluidFill(t) => assert!(t < tanks, "{}", m.block),
+                    Role::ChemicalRotary(t) | Role::FluidRotary(t) | Role::FluidDrain(t) => assert!(t < tanks, "{}", m.block),
                     Role::Output => {}
+                }
+                // A slot that hands its item on names an output slot of the tail.
+                if let Some(out) = s.out {
+                    assert_eq!(m.tail[out].role, Role::Output, "{}", m.block);
                 }
             }
         }
@@ -2087,7 +2163,8 @@ mod tests {
         assert_eq!((crusher.energy_slot(), crusher.upgrade_slot(), crusher.upgrade_out_slot()), (Some(2), Some(3), Some(4)));
         // The Activator uses no energy and takes no upgrade.
         let sna = machine("mekanism:solar_neutron_activator");
-        assert_eq!((sna.all_slots(), sna.energy_slot(), sna.upgrade_out_slot()), (sna.slots(), None, None));
+        assert_eq!((sna.all_slots(), sna.energy_slot(), sna.upgrade_out_slot()), (sna.slots() + sna.tail.len(), None, None));
+        assert_eq!(sna.tail_start(), sna.slots(), "its tank item slots follow its own slot");
     }
 
     #[test]

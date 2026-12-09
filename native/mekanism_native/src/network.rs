@@ -224,6 +224,13 @@ impl Networks {
         self.nets.get(&net).map(|n| (n.members.len(), n.capacity, n.stored))
     }
 
+    /// Whether `fluid` may not enter member `pos`: its network already holds another fluid (an empty
+    /// member would take any, and then split off; upstream's network buffer refuses it at insert).
+    /// False for a block that is in no network.
+    pub fn refuses(&self, pos: Pos, fluid: &str) -> bool {
+        self.network_of(pos).and_then(|net| self.fluid(net)).is_some_and(|have| have != fluid)
+    }
+
     pub fn fluid(&self, net: u32) -> Option<&str> {
         self.nets.get(&net).and_then(|n| n.fluid.as_deref())
     }
@@ -855,6 +862,27 @@ mod tests {
         assert_eq!(lava, 1_500);
         assert!(w.cells.values().all(|c| c.node.amount == 0 || c.node.fluid.is_some()));
         assert_eq!(w.cells[&[1, 0, 0]].node.fluid.as_deref().unwrap_or("minecraft:water"), "minecraft:water");
+    }
+
+    /// An empty pipe in a water network refuses lava, takes water; a block outside any network refuses nothing.
+    #[test]
+    fn an_empty_pipe_of_a_network_refuses_another_fluid() {
+        let mut w = Fake::default();
+        w.pipe([0, 0, 0], 2_000, "minecraft:water", 1_000);
+        w.pipe([1, 0, 0], 2_000, "minecraft:water", 0);
+        let mut reg = Networks::default();
+        for now in 0..5 {
+            w.tick(&mut reg, now);
+        }
+        assert!(reg.refuses([1, 0, 0], "minecraft:lava"));
+        assert!(!reg.refuses([1, 0, 0], "minecraft:water"));
+        assert!(!reg.refuses([9, 9, 9], "minecraft:lava"), "no network, no refusal");
+        // An all-empty network holds no fluid yet: anything may enter.
+        let mut e = Fake::default();
+        e.pipe([0, 0, 0], 2_000, "minecraft:water", 0);
+        let mut reg = Networks::default();
+        e.tick(&mut reg, 0);
+        assert!(!reg.refuses([0, 0, 0], "minecraft:lava"));
     }
 
     #[test]

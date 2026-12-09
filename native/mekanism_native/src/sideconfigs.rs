@@ -114,7 +114,7 @@ fn machine_items(
     let d = c.sides[cube::relative(face as usize, facing_at(&*host, at))];
     // Only the container's output slots give, as through a side before (the game checks
     // `ModContainer::outputs` only for a lookup through a side, not for this one without).
-    let outputs = m.outputs();
+    let outputs = m.item_outputs();
     let slots = sc::slots_of(m, Transmission::Item, d)
         .map_or(Vec::new(), |s| s.of)
         .into_iter()
@@ -306,7 +306,7 @@ pub fn eject_items(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, 
         *left = ITEM_EJECT_DELAY - 1;
     }
     let facing = crate::facing(&*host, pos);
-    let outputs = m.outputs();
+    let outputs = m.item_outputs();
     let mut items = event.entity.items.clone();
     for d in [DataType::Output, DataType::InputOutput] {
         let Some(s) = sc::slots_of(m, Transmission::Item, d) else { continue };

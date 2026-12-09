@@ -25,6 +25,13 @@ Built, `cargo check` and 485 unit tests run locally against the pinned SDK, not 
 - Machine and factory items keep installed upgrades, energy, chemical and fluid contents and redstone mode when broken and restore them on placement.
 - Shift-click moves energy items and upgrades into the machine's energy and upgrade slots.
 
+### Wave 8: tank item slots 2, pair check, pipe fluid ingress
+Built, compiles (`cargo check` and `cargo test --lib` at the pin `11cd4438`), rules unit-tested, not tested in game; `docs/sessions/w8-tank-slots-2.md`.
+- Tank item slots for the Rotary Condensentrator (mode-dependent chemical and fluid slots with output slots), Nutritional Liquifier (bucket fill), Pigment Extractor, Mixer, Painting Machine and Solar Neutron Activator (upstream's layout of slots; positions approximate). The Reaction Chamber has none upstream.
+- Side config and hoppers reach the tank item slots (fills Input, drains and bucket outputs Output); only bucket output slots give.
+- Infuser and Mixer item fills check for a recipe with what the other tank holds (`machine::pair_allows`).
+- `fluid_filter` hands the block position to the accepts hook; an empty pipe or tube of a network refuses another fluid than the network's.
+
 ### Wave 7: tank item slots (M06/M07)
 Built, compiles (`cargo check` at the pin `11cd4438`), rules unit-tested (`logic/energy`), not tested in game; values with upstream sources, gaps and in-game checklist in `docs/sessions/w7-recipe-outputs.md`.
 - Chemical Oxidizer (drain), Chemical Infuser (fill left, fill right, drain), Chemical Washer (water bucket, empty bucket, slurry drain), Electrolytic Separator, Dissolution Chamber, Crystallizer and Isotopic Centrifuge get item slots that move chemicals between tank and item (`itemslots.rs`, `process::tank_slots`): Chemical Tanks (Creative stays full), Jetpack, Scuba Tank, Flamethrower, Gauge Dropper; filled buckets empty into the Washer's and Separator's fluid tank, the empty bucket lands in an output slot.
