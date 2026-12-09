@@ -372,11 +372,18 @@ def main():
     src = a.upstream / 'src'
     commit = a.upstream_commit
     if not commit:
+        # The checkout must be its own git repo: inside another repo `git rev-parse` would
+        # walk up and record that repo's commit as "Upstream".
         try:
+            top = subprocess.run(['git', '-C', str(a.upstream), 'rev-parse', '--show-toplevel'], capture_output=True,
+                                 text=True, check=True).stdout.strip()
+            if Path(top).resolve() != a.upstream.resolve():
+                sys.exit(f'{a.upstream} is not the root of its own git checkout (toplevel {top}); '
+                         'pass --upstream-commit <full hash> explicitly')
             commit = subprocess.run(['git', '-C', str(a.upstream), 'rev-parse', 'HEAD'], capture_output=True,
                                     text=True, check=True).stdout.strip()
         except (OSError, subprocess.CalledProcessError):
-            commit = old['meta']['upstream_commit'] if old else 'unknown'
+            sys.exit('cannot read the upstream commit; pass --upstream-commit <full hash>')
     entries = build(scan_upstream(src), loc)
     meta = {'upstream': 'mekanism/Mekanism@26.3', 'upstream_commit': commit, 'mods': MODS, 'categories': CATEGORIES,
             'statuses': STATUSES, 'entries': len(entries)}
