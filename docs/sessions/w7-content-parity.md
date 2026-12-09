@@ -4,7 +4,7 @@ Content/scripts only. Branch `claude/w7-content-parity`. Upstream: Mekanism 26.3
 
 ## Result
 
-Parity (all four mods, 13,069 entries): **582 missing -> 33 missing + 526 blocked; only 24 newly done** (done 12,486 -> 12,510; the other 23 of the 582 are blocked, not ported). 0 regressions in `parity.py --check`; `validate_content.py` OK. "Blocked" is used only for real Horizon/host limits (rule: could a native or generator change in this repo make it done without a Horizon change? then it stays `missing`).
+Parity (all four mods, 13,069 entries): **582 missing -> 370 missing + 189 blocked; only 24 newly done** (done 12,486 -> 12,510; no entry is blocked just to lower the count). 0 regressions in `parity.py --check`; `validate_content.py` OK. "Blocked" is used only for real Horizon/host limits (rule: could a native or generator change in this repo make it done without a Horizon change? then it stays `missing`).
 
 ## Changes
 
@@ -20,34 +20,19 @@ The generator chain was run in order (`gen_resources`, `import_upstream`, `impor
 
 ## Gap table
 
-Blocked (526; real Horizon/host limits):
+Blocked (189; real Horizon/host limits, per rule in `BLOCKERS`; the PARITY.md legend now says "named in BLOCKERS"):
 
 | Count | Gap | Reason |
 |---:|---|---|
-| 280 | `gui/sprites/*` textures | GUI screens are drawn by native code; ship when a screen draws them (`Host::gui_sprite`, unused). |
 | 45 | `ctm/*` textures | Horizon reads no connected-texture data. |
 | 43 | Additions baby mobs: spawn eggs, models, loot, textures, entity tags | Content mobs cannot subclass vanilla mobs (entity packaging, M12). |
-| 36 | `block/models/multipart/opaque/*`, `*_glass_colored` | Java render option. |
-| 28 | `mekanism/chemical/*`, `upgrade_support/*`, `data_component_type/*` tags | Mekanism registries, not a content type. |
+| 28 | `mekanism/chemical/*`, `upgrade_support/*`, `data_component_type/*` tags | Mekanism code registries. |
 | 27 | `block/transmitter/**`, `wind_generator_blades` models | `neoforge:obj` loader. |
-| 14 + 1 + 10 | Renderer-only parts; MekaSuit module renderer model; `entity/armor/*` | Java renderers/particles. |
+| 14 + 1 + 10 | Renderer-only parts; MekaSuit module renderer model; `entity/armor/*` | Java renderers/particles, worn armour models. |
 | 13 | Energy cube, fluid tank, seismic vibrator, meka tool models | Custom loaders; replacements under other ids. |
-| 9 / 8 / 4 | `block/overlay/*`, `mek_chemical`/`mek_liquid`, `colormap/*` | Java configurator view, no chemical sprites, GUI colours. |
 | 3 + 2 | `neoforge:*` tags; game event tags | Namespace fenced off; code registry. |
 
-Missing (33; native/generator work, not a Horizon limit):
-
-| Entries | What |
-|---|---|
-| `bin_extract`, `bin_insert`, `clear_configuration` | special crafting recipe types, need native recipe code |
-| `energy_conversion/redstone`, `redstone_block` | energy-slot item conversion, native work |
-| `chemical_conversion/sulfur_to_sulfuric_acid` | no machine fills a sulfuric acid buffer from items |
-| `minecraft:damage_type/{is_fire,is_lightning,is_player_attack,is_projectile,sulfur_cube_with_block_immune_to}`, `entity_type/impact_projectiles` | need the flamethrower/sps/disassembling damage types and the flame entity |
-| `mekanism:upgrade` item | upstream: one item + data component; port: one item per kind |
-| 19 unused upstream templates/textures (`item/{clump,crystal,dirty_dust,dust,ingot,nugget,shard}(_overlay)`, `block/resource_block`, ...) and models `machine_up_led`, `template/cube_all_led_glow` | no model uses them; could be imported mechanically |
-| `mekanismgenerators:superheating_element` | leftover blockstate in generators datagen; block is `mekanism:superheating_element` |
-
-Honest note: "blocked" for GUI sprites/CTM means "not used by anything yet"; they could be imported mechanically once a screen uses them.
+Missing (370; port work not done, no Horizon limit; each has a `note` in `parity.json`): 280 `gui/sprites/*`, 36 opaque/coloured-glass transmitter textures, 9 `block/overlay/*`, 8 `mek_chemical`/`mek_liquid`, 4 `colormap/*` and 19 unused templates/textures (all importable mechanically once something uses them; deliberately not imported just to raise the number); `bin_extract`, `bin_insert`, `clear_configuration`, `energy_conversion/*`, `chemical_conversion/sulfur_to_sulfuric_acid` (native work); 6 damage-type/entity tags (damage types flamethrower, sps, disassembling do not exist here); the `mekanism:upgrade` item (one item per kind here); generators `superheating_element` (leftover blockstate).
 
 ## Checks run
 
