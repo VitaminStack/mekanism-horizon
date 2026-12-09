@@ -19,7 +19,7 @@ As of 08.12.2026 (after Wave 5; last in-game acceptance: wave 1, 18.11.2026), ve
 - **Native tests do not run with `cargo test`.** The crate `native/mekanism_native` depends on Horizon's mod API SDK and is built only by the launcher (a local type check needs the SDK source, see the session doc). CI only checks content validation and `logic/energy`.
 - **Line-ending warnings** (`LF will be replaced by CRLF`) on `git add` under Windows are harmless.
 - **Parity "blocked" (Wave 7).** Since Wave 7 every non-done parity entry is `blocked` with a reason (GUI sprites and CTM textures unused, OBJ/custom-loader models, renderer-only parts, baby mobs, Mekanism registries as tags). Counts and reasons: [sessions/w7-content-parity.md](sessions/w7-content-parity.md). `docs/PARITY.md` named local commits as "Upstream" in Waves 6/7 before the fix; it now names `ae01d09`. `gen_additions.py` re-tints PNGs byte-differently with newer Pillow (no visible change).
-- **Inconsistent upstream reference.** TODO and `docs/CHEMISTRY.md` name Mekanism commit `31bb4906`. `docs/TESTLOG.md` names `330b7b4d`. `docs/PARITY.md` was regenerated on 30.11.2026 against `ae01d09` (branch `26.3`; compared with the previous parity base `d476f78` only lang keys changed). Unify them at the next upstream comparison.
+- **Inconsistent upstream reference.** TODO and `docs/CHEMISTRY.md` name Mekanism commit `31bb4906`, `docs/TESTLOG.md` names `330b7b4d` (older comparisons). The parity pin is `ae01d09a275377d697e466d54f9119dc809df32e` (branch `26.3`); `docs/PARITY.md` records it since Wave 7. Update the two older references at the next upstream comparison.
 
 ## Machines and generators
 
