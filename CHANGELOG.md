@@ -12,6 +12,13 @@ Built, not tested in game; values, gaps and checklist in `docs/sessions/w7-conte
 - Robit entity-type tags (`minecraft:entity_type/*`, `c:entity_type/radiation_immune`) and MekaSuit item tags imported; importer skips mixed-case lang codes (`ry_UA`).
 - Parity: **582 missing -> 370 missing + 189 blocked; only 24 newly done** (not 582 ported). `blocked` = real Horizon/host limits only, reason in `BLOCKERS`; empty upstream tags (`miner_blacklist`, `incorrect_for_*`, `speed_up_blacklist`) shipped. 0 regressions.
 
+### Wave 7: transport networks - conductors, transporter colours, stack merging (M06, M08)
+Built, `cargo check` passes (local, Horizon `11cd443`, Linux), 12 new host-free tests (494 in all) pass in `logic/energy`, not tested in game; values, gaps and in-game checklist in `docs/sessions/w7-transport-nets.md`.
+- Thermodynamic Conductors join the shared transmitter framework (`network.rs`, `Networks::heat_tick`): a connected group is one heat network whose first ticking member runs `HeatNetwork.onUpdate` for all (`transmitter::simulate`), with upstream's adjacent/environment transfer, statistics (`heatTransferred`, `heatLost`, mean) shown by the Network Reader, and arms redrawn by the registry.
+- Logistical Transporters carry colours (`LogisticalTransporter.color`): the Configurator in a Configurate mode cycles it (plain click; sneak still cycles the clicked side), stacks take the colour of the transporter or sorter that sent them, routing only enters transporters of the stack's colour or none, and two transporters of different colours do not join. The Logistical Sorter's default and filter colours now act.
+- Stacks merge in transit when a stack arrives that goes the same way (same item, colour, entry side, origin, target) and fits; colours are saved apart (`mekanism_transit_color`, `mekanism_color`), old saves read as colourless.
+- Pipes and tubes: Push and None sides no longer take fluids from other mods or Horizon's fluid path (`transmitters::fluid_gate`).
+
 ### Wave 6: Mekanism Additions folded into the native package, balloons (M12)
 Built, compiles (`cargo check` against `8a268c6`; API names found in the `11cd4438` prebuilt `libmod_vocab.rmeta`), not tested in game; packaging, migration, values, gaps and in-game checklist in `docs/sessions/w6-additions-fold.md`.
 - **Packaging:** `mekanismadditions` is a namespace of the native package `mekanism` (`namespaces` in `content/mekanism/horizon-mod.toml`, `scripts/package_layout.py`), like `mekanismgenerators`; `content/mekanismadditions/horizon-mod.toml` is gone, the content stays in `content/mekanismadditions`. Only `mekanismtools` is still a content-only mod. CI assembles the package.

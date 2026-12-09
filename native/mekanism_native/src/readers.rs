@@ -219,6 +219,23 @@ fn tell_network(host: &mut dyn ServerHost, player: u128, pos: Pos) {
                 let stored = compat::translate_with_fallback("network.mekanism.heat_stored", "%1$s above ambient", &[temperature(mean)]);
                 line(host, player, "buffer", " *Buffer: %1$s", stored);
             }
+            // `HeatNetwork.getFlowInfo`: what the last round passed to acceptors and lost to the air
+            // (Wave 7: the round is the network's own, `transmitters::heat_stats`).
+            let dimension = host.dimension().to_owned();
+            if let Some(f) = crate::transmitters::heat_stats(&dimension, pos) {
+                let (moved, lost) = (temperature(f.transferred), temperature(f.lost));
+                let flow = if f.transferred + f.lost == 0.0 {
+                    compat::translate_with_fallback("network.mekanism.heat_flow", "%1$s transferred to acceptors, %2$s lost to the environment.", &[moved, lost])
+                } else {
+                    let efficiency = Text::literal(format!("{}%", (f.transferred / (f.transferred + f.lost) * 10_000.0).round() / 100.0));
+                    compat::translate_with_fallback(
+                        "network.mekanism.heat_flow.efficiency",
+                        "%1$s transferred to acceptors, %2$s lost to the environment, %3$s efficiency.",
+                        &[moved, lost, efficiency],
+                    )
+                };
+                line(host, player, "flow", " *Flow: %1$s", flow);
+            }
             // The clicked conductor's own temperature (`Capabilities.HEAT` of the tile).
             let nbt = host.mod_block_entity(pos).map(|m| m.nbt.clone()).unwrap_or_default();
             let heat = generators::read_double(&nbt, generators::HEAT).unwrap_or_else(|| ambient(host, pos));

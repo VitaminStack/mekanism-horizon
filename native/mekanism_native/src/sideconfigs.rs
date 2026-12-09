@@ -356,7 +356,11 @@ pub fn use_on(host: &mut dyn ServerHost, pos: [i32; 3], face: [i32; 3]) -> bool 
         // Transmitters: the clicked side's connection mode (`transmitters::configure`).
         ConfiguratorMode::Configurate(t) => match crate::transmitters::configure(host, pos, dir, sneaking) {
             Some(acted) => acted,
-            None => configurate(host, pos, dir, t, sneaking),
+            // Transporters: colour, connection and diversion (`transporters::configure`).
+            None => match crate::transporters::configure(host, pos, dir, sneaking) {
+                Some(acted) => acted,
+                None => configurate(host, pos, dir, t, sneaking),
+            },
         },
         ConfiguratorMode::Empty => empty(host, pos, dir),
         // Sneaking turns the front away from the clicked face.
