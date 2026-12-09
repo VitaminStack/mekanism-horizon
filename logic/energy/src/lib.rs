@@ -10,6 +10,9 @@ pub mod cube;
 #[path = "../../../native/mekanism_native/src/infuser.rs"]
 pub mod infuser;
 
+/// Item slots that fill or drain machine tanks (Wave 7).
+#[path = "../../../native/mekanism_native/src/itemslots.rs"]
+pub mod itemslots;
 /// The electric machines' table and operation.
 #[path = "../../../native/mekanism_native/src/machine.rs"]
 pub mod machine;

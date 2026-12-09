@@ -84,6 +84,7 @@ mod heaters;
 mod induction;
 mod inductions;
 mod infuser;
+mod itemslots;
 mod items;
 mod machine;
 mod multiblock;
@@ -1027,6 +1028,8 @@ impl BlockEntityPart for MekBlock {
             Kind::Special(b) => matches!(special::accepts(&old, b), Flow::Cancel).then_some(false),
             // The Fusion Reactor Controller's slot holds only a Hohlraum.
             Kind::Multiblock(_) if !fusions::accepts_item(&entity.id, old.stack) => Some(false),
+            // The tank item slots of a machine take only their own items.
+            Kind::Machine(m) => compat::item_id_hostless(event.stack).and_then(|id| m.tail_accepts(event.slot as usize, id)).filter(|ok| !ok),
             _ => None,
         }
     }
@@ -1160,6 +1163,8 @@ impl MenuPart for MachineMenu {
             event.may_place = event.may_place && item_buffer(&item).is_some();
         } else if self.0.upgrade_slot() == Some(event.slot) {
             event.may_place = event.may_place && upgrade::Upgrade::from_item(&item).is_some();
+        } else if let Some(ok) = self.0.tail_accepts(event.slot, &item) {
+            event.may_place &= ok;
         }
     }
 }
