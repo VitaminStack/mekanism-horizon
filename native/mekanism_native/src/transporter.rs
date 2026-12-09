@@ -176,11 +176,31 @@ pub struct Link {
     pub connect: [bool; 6],
     /// Sides it may deliver an item out of (connected, and not a Pull side).
     pub send: [bool; 6],
+    /// The transporter's own colour (`LogisticalTransporter.getColor`, an index into
+    /// `sorter::COLORS`); none lets every stack and every neighbour through.
+    pub color: Option<u8>,
+}
+
+/// `LogisticalTransporterBase.isValidTransmitterBasic`: two transporters join up when either has
+/// no colour or both have the same one.
+pub fn colors_join(a: Option<u8>, b: Option<u8>) -> bool {
+    a.is_none() || b.is_none() || a == b
+}
+
+/// `TransporterStack.canTravelTo`/`TransporterPathfinder.checkPath`: a transporter lets a stack
+/// pass when it has no colour or the stack's colour.
+pub fn lets_pass(transporter: Option<u8>, stack: Option<u8>) -> bool {
+    transporter.is_none() || transporter == stack
 }
 
 impl Link {
+    pub fn colored(mut self, color: Option<u8>) -> Link {
+        self.color = color;
+        self
+    }
+
     pub fn of(t: &Tier, sides: &Sides, powered: bool) -> Link {
-        let mut link = Link { cost: cost(t), connect: [false; 6], send: [false; 6] };
+        let mut link = Link { cost: cost(t), connect: [false; 6], send: [false; 6], color: None };
         for d in 0..6 {
             let on = sides.connection[d] != Connection::None
                 && (t.variant != Variant::Diversion || sides.diversion[d].met(powered));
@@ -228,23 +248,24 @@ pub const SEARCH_LIMIT: usize = 512;
 /// from (never a destination), `avoid` an inventory that refused it (skipped
 /// anywhere on the way, so a stack does not shuttle to a full chest).
 /// Ties go to the lower side number. None when no inventory can be reached.
-pub fn route(g: &mut dyn Graph, start: Pos, link: &Link, from: Option<usize>, origin: Option<Pos>, avoid: Option<Pos>) -> Option<Hop> {
-    route_only(g, start, link, from, origin, avoid, None)
+pub fn route(g: &mut dyn Graph, start: Pos, link: &Link, from: Option<usize>, origin: Option<Pos>, avoid: Option<Pos>, color: Option<u8>) -> Option<Hop> {
+    route_only(g, start, link, from, origin, avoid, None, color)
 }
 
 /// `route`, limited to the inventory `only` when given (a round-robin destination).
-fn route_only(g: &mut dyn Graph, start: Pos, link: &Link, from: Option<usize>, origin: Option<Pos>, avoid: Option<Pos>, only: Option<Pos>) -> Option<Hop> {
-    search(g, start, link, from, origin, avoid, only, None).or_else(|| {
-        from.and_then(|_| search(g, start, link, None, origin, avoid, only, None))
+#[allow(clippy::too_many_arguments)]
+fn route_only(g: &mut dyn Graph, start: Pos, link: &Link, from: Option<usize>, origin: Option<Pos>, avoid: Option<Pos>, only: Option<Pos>, color: Option<u8>) -> Option<Hop> {
+    search(g, start, link, from, origin, avoid, only, color, None).or_else(|| {
+        from.and_then(|_| search(g, start, link, None, origin, avoid, only, color, None))
     })
 }
 
 /// Every inventory a stack in the transporter at `start` (entered by `from`, pulled from
 /// `origin`) can be delivered to, cheapest first (ties by the first side, then by position):
 /// the round-robin list of `TransporterPathfinder.getNewRRPath`.
-pub fn destinations(g: &mut dyn Graph, start: Pos, link: &Link, from: Option<usize>, origin: Option<Pos>) -> Vec<Pos> {
+pub fn destinations(g: &mut dyn Graph, start: Pos, link: &Link, from: Option<usize>, origin: Option<Pos>, color: Option<u8>) -> Vec<Pos> {
     let mut found = Vec::new();
-    search(g, start, link, from, origin, None, None, Some(&mut found));
+    search(g, start, link, from, origin, None, None, color, Some(&mut found));
     found.sort();
     let mut out: Vec<Pos> = Vec::new();
     for (_, _, at) in found {
@@ -274,6 +295,7 @@ fn search(
     origin: Option<Pos>,
     avoid: Option<Pos>,
     only: Option<Pos>,
+    color: Option<u8>,
     mut all: Option<&mut Vec<(u32, usize, Pos)>>,
 ) -> Option<Hop> {
     use std::cmp::Reverse;
@@ -322,6 +344,10 @@ fn search(
                 }
                 Cell::Transporter(next) => {
                     if !next.connect[cube::opposite(d)] || !link.send[d] {
+                        continue;
+                    }
+                    // Colours: the two transporters must join, and the stack may pass the next.
+                    if !colors_join(link.color, next.color) || !lets_pass(next.color, color) {
                         continue;
                     }
                     let nc = c + next.cost;
@@ -374,6 +400,10 @@ pub struct Transit {
     /// `mekanism_transit_target`, so old saves read as before); routes go there while it can
     /// be reached.
     pub target: Option<Pos>,
+    /// The stack's colour (`TransporterStack.color`, an index into `sorter::COLORS`): the
+    /// transporter that took it in, or the Logistical Sorter's. Kept apart in NBT
+    /// (`mekanism_transit_color`).
+    pub color: Option<u8>,
 }
 
 pub const NO_SIDE: u8 = 6;
@@ -382,7 +412,7 @@ impl Transit {
     pub const INTS: usize = 10;
 
     pub fn fresh(from: Option<usize>, origin: Option<Pos>) -> Transit {
-        Transit { progress: 0, from: from.map_or(NO_SIDE, |d| d as u8), origin, refused: None, target: None }
+        Transit { progress: 0, from: from.map_or(NO_SIDE, |d| d as u8), origin, refused: None, target: None, color: None }
     }
 
     pub fn to_ints(&self) -> [i32; Transit::INTS] {
@@ -399,6 +429,7 @@ impl Transit {
             origin: (get(2) != 0).then(|| [get(3), get(4), get(5)]),
             refused: (get(6) != 0).then(|| [get(7), get(8), get(9)]),
             target: None,
+            color: None,
         }
     }
 
@@ -431,11 +462,11 @@ pub fn advance(t: &mut Transit, speed: i32, g: &mut dyn Graph, pos: Pos, link: &
     }
     let from = Transit::side(t.from);
     // A round-robin target first; once it cannot be reached (gone, full), any inventory.
-    let targeted = t.target.and_then(|only| route_only(g, pos, link, from, t.origin, t.refused, Some(only)));
+    let targeted = t.target.and_then(|only| route_only(g, pos, link, from, t.origin, t.refused, Some(only), t.color));
     if targeted.is_none() {
         t.target = None;
     }
-    match targeted.or_else(|| route(g, pos, link, from, t.origin, t.refused)) {
+    match targeted.or_else(|| route(g, pos, link, from, t.origin, t.refused, t.color)) {
         Some(Hop { dir, deliver: true }) => Action::Deliver(dir),
         Some(Hop { dir, deliver: false }) => Action::Forward(dir),
         None => {
@@ -458,7 +489,46 @@ pub fn refused(t: &mut Transit, action: Action, at: Option<Pos>) {
 /// What the next block holds a stack by: entered through `entered` (the side
 /// of the next block it came through), `carry` progress over 100 kept.
 pub fn arrived(t: &Transit, entered: usize) -> Transit {
-    Transit { progress: t.progress % 100, from: entered as u8, origin: t.origin, refused: t.refused, target: t.target }
+    Transit { progress: t.progress % 100, from: entered as u8, origin: t.origin, refused: t.refused, target: t.target, color: t.color }
+}
+
+/// Whether a stack arriving as `incoming` may join the stack `held` in a transporter: everything
+/// that decides where it goes (entry side, origin, refusing inventory, round-robin target,
+/// colour) is the same. Only the progress differs, and the merged stack keeps `held`'s.
+pub fn mergeable(held: &Transit, incoming: &Transit) -> bool {
+    held.from == incoming.from
+        && held.origin == incoming.origin
+        && held.refused == incoming.refused
+        && held.target == incoming.target
+        && held.color == incoming.color
+}
+
+/// The count of `held` and `add` joined into one stack of at most `max` items; none when they
+/// do not fit together (nothing is split, so no item moves between stacks unseen).
+pub fn merged_count(held: u32, add: u32, max: u32) -> Option<u32> {
+    held.checked_add(add).filter(|n| *n <= max)
+}
+
+/// A stack's colours, one byte per slot (0: none, else the colour index + 1); none when no stack
+/// has a colour (the key is then left out of the save).
+pub fn colors_to_bytes(transit: &[Transit]) -> Option<Vec<u8>> {
+    transit.iter().any(|t| t.color.is_some()).then(|| transit.iter().map(|t| t.color.map_or(0, |c| c + 1)).collect())
+}
+
+/// Reads `colors_to_bytes` back; a byte that is no colour reads as none.
+pub fn colors_from_bytes(transit: &mut [Transit], bytes: &[u8]) {
+    for (t, b) in transit.iter_mut().zip(bytes) {
+        t.color = b.checked_sub(1).filter(|c| (*c as usize) < super::sorter::COLORS.len());
+    }
+}
+
+/// A transporter's colour as saved (`mekanism_color`): 0 none, else the colour index + 1.
+pub fn color_from_byte(b: i8) -> Option<u8> {
+    u8::try_from(b).ok().and_then(|b| b.checked_sub(1)).filter(|c| (*c as usize) < super::sorter::COLORS.len())
+}
+
+pub fn color_to_byte(c: Option<u8>) -> i8 {
+    c.map_or(0, |c| c as i8 + 1)
 }
 
 /// The side a player's look picks on a transporter at `pos`, as Mekanism's per-side hit boxes do:
@@ -666,11 +736,11 @@ mod tests {
         w.lines.insert(step(start, cube::SOUTH), (link(ULTIMATE), Vec::new()));
         w.lines.insert(step(step(start, cube::SOUTH), cube::SOUTH), (link(ULTIMATE), Vec::new()));
         w.inventories.insert([0, 0, 3], (0, 64));
-        let hop = route(&mut w, start, &link(BASIC), None, None, None);
+        let hop = route(&mut w, start, &link(BASIC), None, None, None, None);
         assert_eq!(hop, Some(Hop { dir: cube::SOUTH, deliver: false }));
         // Without the alternative it still goes through the Restrictive one.
         w.lines.remove(&step(start, cube::SOUTH));
-        let hop = route(&mut w, start, &link(BASIC), None, None, None);
+        let hop = route(&mut w, start, &link(BASIC), None, None, None, None);
         assert_eq!(hop, Some(Hop { dir: cube::NORTH, deliver: false }));
     }
 
@@ -681,12 +751,12 @@ mod tests {
         w.lines.insert(start, (link(BASIC), Vec::new()));
         w.inventories.insert(step(start, cube::EAST), (0, 64));
         w.inventories.insert(step(start, cube::WEST), (0, 64));
-        assert_eq!(route(&mut w, start, &link(BASIC), None, None, None), Some(Hop { dir: cube::WEST, deliver: true }));
+        assert_eq!(route(&mut w, start, &link(BASIC), None, None, None, None), Some(Hop { dir: cube::WEST, deliver: true }));
         // The chest the stack was pulled from is never a destination; a refusing one is skipped.
         let origin = Some(step(start, cube::WEST));
-        assert_eq!(route(&mut w, start, &link(BASIC), None, origin, None), Some(Hop { dir: cube::EAST, deliver: true }));
-        assert_eq!(route(&mut w, start, &link(BASIC), None, None, Some(step(start, cube::WEST))), Some(Hop { dir: cube::EAST, deliver: true }));
-        assert_eq!(route(&mut w, start, &link(BASIC), None, origin, Some(step(start, cube::EAST))), None);
+        assert_eq!(route(&mut w, start, &link(BASIC), None, origin, None, None), Some(Hop { dir: cube::EAST, deliver: true }));
+        assert_eq!(route(&mut w, start, &link(BASIC), None, None, Some(step(start, cube::WEST)), None), Some(Hop { dir: cube::EAST, deliver: true }));
+        assert_eq!(route(&mut w, start, &link(BASIC), None, origin, Some(step(start, cube::EAST)), None), None);
     }
 
     #[test]
@@ -697,7 +767,7 @@ mod tests {
         let end = w.line(start, cube::EAST, 3, BASIC);
         w.inventories.insert(end, (0, 64));
         w.inventories.insert(step(start, cube::WEST), (0, 64));
-        let list = destinations(&mut w, start, &link(BASIC), None, None);
+        let list = destinations(&mut w, start, &link(BASIC), None, None, None);
         assert_eq!(list, vec![step(start, cube::WEST), end], "cheapest first");
         assert_eq!(next_round_robin(&list, None), Some(list[0]));
         assert_eq!(next_round_robin(&list, Some(list[0])), Some(list[1]));
@@ -705,7 +775,7 @@ mod tests {
         assert_eq!(next_round_robin(&list, Some([9, 9, 9])), Some(list[0]), "unknown last: first");
         assert_eq!(next_round_robin(&[], None), None);
         // The origin is not a destination.
-        assert_eq!(destinations(&mut w, start, &link(BASIC), None, Some(end)), vec![step(start, cube::WEST)]);
+        assert_eq!(destinations(&mut w, start, &link(BASIC), None, Some(end), None), vec![step(start, cube::WEST)]);
         // A stack aimed at the far chest goes east, not into the near one, and keeps its target.
         let mut t = Transit { progress: 100, target: Some(end), ..Transit::default() };
         assert_eq!(advance(&mut t, 5, &mut w, start, &link(BASIC)), Action::Forward(cube::EAST));
@@ -724,10 +794,10 @@ mod tests {
         w.lines.insert([0, 0, 0], (link(BASIC), Vec::new()));
         w.inventories.insert([-1, 0, 0], (0, 64));
         // Came from the west, the only way on is back west.
-        assert_eq!(route(&mut w, start, &link(BASIC), Some(cube::WEST), None, None), Some(Hop { dir: cube::WEST, deliver: false }));
+        assert_eq!(route(&mut w, start, &link(BASIC), Some(cube::WEST), None, None, None), Some(Hop { dir: cube::WEST, deliver: false }));
         // With a chest on the east side it does not turn round.
         w.inventories.insert([2, 0, 0], (0, 64));
-        assert_eq!(route(&mut w, start, &link(BASIC), Some(cube::WEST), None, None), Some(Hop { dir: cube::EAST, deliver: true }));
+        assert_eq!(route(&mut w, start, &link(BASIC), Some(cube::WEST), None, None, None), Some(Hop { dir: cube::EAST, deliver: true }));
     }
 
     #[test]
@@ -771,15 +841,139 @@ mod tests {
 
     #[test]
     fn transit_is_saved_as_ints() {
-        let t = Transit { progress: 55, from: 3, origin: Some([-4, 70, 9]), refused: Some([1, 2, 3]), target: None };
+        let t = Transit { progress: 55, from: 3, origin: Some([-4, 70, 9]), refused: Some([1, 2, 3]), target: None, color: None };
         assert_eq!(Transit::from_ints(&t.to_ints()), t);
         let none = Transit::fresh(None, None);
         assert_eq!(Transit::from_ints(&none.to_ints()), none);
         // Nonsense from an edited save is clamped.
         let bad = Transit::from_ints(&[-5, 99, 0]);
         assert_eq!((bad.progress, bad.from, bad.refused), (0, NO_SIDE, None));
-        assert_eq!(Transit::from_ints(&[]), Transit { progress: 0, from: 0, origin: None, refused: None, target: None });
-        assert_eq!(arrived(&Transit { progress: 130, from: 2, origin: None, refused: None, target: None }, 5).progress, 30);
+        assert_eq!(Transit::from_ints(&[]), Transit { progress: 0, from: 0, origin: None, refused: None, target: None, color: None });
+        assert_eq!(arrived(&Transit { progress: 130, from: 2, origin: None, refused: None, target: None, color: None }, 5).progress, 30);
+    }
+
+    fn colored(block: &str, color: u8) -> Link {
+        link(block).colored(Some(color))
+    }
+
+    #[test]
+    fn colours_join_and_pass_as_upstream() {
+        assert!(colors_join(None, None) && colors_join(None, Some(3)) && colors_join(Some(3), None));
+        assert!(colors_join(Some(3), Some(3)) && !colors_join(Some(3), Some(4)));
+        assert!(lets_pass(None, None) && lets_pass(None, Some(2)) && lets_pass(Some(2), Some(2)));
+        assert!(!lets_pass(Some(2), None) && !lets_pass(Some(2), Some(5)));
+    }
+
+    #[test]
+    fn a_coloured_transporter_only_lets_its_colour_through() {
+        // start -> red transporter -> chest east; the other way round a plain one, longer.
+        let mut w = World::default();
+        let start = [0, 0, 0];
+        w.lines.insert(start, (link(BASIC), Vec::new()));
+        w.lines.insert(step(start, cube::EAST), (colored(BASIC, 1), Vec::new()));
+        w.inventories.insert(step(step(start, cube::EAST), cube::EAST), (0, 64));
+        // A colourless stack and a blue one cannot enter the red line; a red one can.
+        assert_eq!(route(&mut w, start, &link(BASIC), None, None, None, None), None);
+        assert_eq!(route(&mut w, start, &link(BASIC), None, None, None, Some(2)), None);
+        assert_eq!(route(&mut w, start, &link(BASIC), None, None, None, Some(1)), Some(Hop { dir: cube::EAST, deliver: false }));
+        // Two different colours never join, whatever the stack's colour.
+        w.lines.insert(step(start, cube::WEST), (colored(BASIC, 4), Vec::new()));
+        w.inventories.insert(step(step(start, cube::WEST), cube::WEST), (0, 64));
+        let red_start = colored(BASIC, 1);
+        assert_eq!(route(&mut w, start, &red_start, None, None, None, Some(4)), None);
+        assert_eq!(route(&mut w, start, &red_start, None, None, None, Some(1)), Some(Hop { dir: cube::EAST, deliver: false }));
+        // Both colours are listed as destinations only for the stack that may pass.
+        assert_eq!(destinations(&mut w, start, &link(BASIC), None, None, Some(4)), vec![[-2, 0, 0]]);
+    }
+
+    #[test]
+    fn a_coloured_stack_is_delivered_through_matching_transporters_only() {
+        let mut w = World::default();
+        let end = w.line([0, 0, 0], cube::EAST, 3, BASIC);
+        for p in [[0, 0, 0], [1, 0, 0], [2, 0, 0]] {
+            w.lines.get_mut(&p).unwrap().0 = colored(BASIC, 7);
+        }
+        w.inventories.insert(end, (0, 64));
+        w.lines.get_mut(&[0, 0, 0]).unwrap().1.push((5, Transit { color: Some(7), ..Transit::fresh(None, None) }));
+        w.lines.get_mut(&[0, 0, 0]).unwrap().1.push((3, Transit::fresh(None, None)));
+        for _ in 0..400 {
+            w.tick();
+        }
+        // The colourless stack has no way on and waits; the matching one arrived.
+        assert_eq!(w.inventories[&end].0, 5);
+        assert_eq!(w.total(), 8);
+    }
+
+    #[test]
+    fn stacks_merge_only_when_they_go_the_same_way() {
+        let a = Transit { progress: 40, from: 2, origin: Some([1, 2, 3]), color: Some(3), ..Transit::default() };
+        let same = Transit { progress: 0, ..a };
+        assert!(mergeable(&a, &same));
+        assert!(!mergeable(&a, &Transit { color: None, ..same }));
+        assert!(!mergeable(&a, &Transit { from: 3, ..same }));
+        assert!(!mergeable(&a, &Transit { origin: None, ..same }));
+        assert!(!mergeable(&a, &Transit { refused: Some([0; 3]), ..same }));
+        assert!(!mergeable(&a, &Transit { target: Some([0; 3]), ..same }));
+        assert_eq!(merged_count(40, 24, 64), Some(64));
+        assert_eq!(merged_count(40, 25, 64), None);
+        assert_eq!(merged_count(u32::MAX, 1, u32::MAX), None);
+    }
+
+    #[test]
+    fn colours_survive_a_save_and_a_reload() {
+        let mut stacks: Vec<Transit> = (0..SLOTS).map(|_| Transit::fresh(None, None)).collect();
+        assert_eq!(colors_to_bytes(&stacks), None);
+        stacks[2].color = Some(0);
+        stacks[5].color = Some(17);
+        let bytes = colors_to_bytes(&stacks).unwrap();
+        assert_eq!(bytes, [0, 0, 1, 0, 0, 18, 0, 0]);
+        let mut back: Vec<Transit> = (0..SLOTS).map(|_| Transit::fresh(None, None)).collect();
+        colors_from_bytes(&mut back, &bytes);
+        assert_eq!(back, stacks);
+        // Nonsense and short saves read as no colour.
+        colors_from_bytes(&mut back, &[99, 0]);
+        assert_eq!((back[0].color, back[1].color, back[2].color), (None, None, Some(0)));
+        assert_eq!((color_from_byte(0), color_from_byte(18), color_from_byte(19), color_from_byte(-3)), (None, Some(17), None, None));
+        assert_eq!(color_to_byte(Some(17)), 18);
+    }
+
+    /// What a transporter's save holds for its stacks (the ints and the colour bytes) and a load
+    /// reads back, as `transporters.rs` does it: a reload in the middle of a trip changes nothing.
+    #[test]
+    fn a_reload_in_transit_loses_and_makes_no_item() {
+        let mut w = World::default();
+        let end = w.line([0, 0, 0], cube::EAST, 5, BASIC);
+        for p in [[0, 0, 0], [1, 0, 0], [2, 0, 0], [3, 0, 0], [4, 0, 0]] {
+            w.lines.get_mut(&p).unwrap().0 = colored(BASIC, 9);
+        }
+        w.inventories.insert(end, (0, 1_000));
+        for i in 0..5u8 {
+            let t = Transit { color: Some(9), origin: Some([-1, 0, i as i32]), ..Transit::fresh(None, None) };
+            w.lines.get_mut(&[0, 0, 0]).unwrap().1.push((10 + i as u32, t));
+        }
+        let total = w.total();
+        for tick in 0..300 {
+            w.tick();
+            if tick % 37 == 0 {
+                // Save and load every transporter: ints + target-free colour bytes per stack.
+                for (_, stacks) in w.lines.values_mut() {
+                    let mut ts: Vec<Transit> = stacks.iter().map(|(_, t)| *t).collect();
+                    let flat: Vec<i32> = ts.iter().flat_map(|t| t.to_ints()).collect();
+                    let colors = colors_to_bytes(&ts);
+                    let mut loaded: Vec<Transit> = flat.chunks(Transit::INTS).map(Transit::from_ints).collect();
+                    if let Some(c) = &colors {
+                        colors_from_bytes(&mut loaded, c);
+                    }
+                    ts.clear();
+                    for ((_, t), l) in stacks.iter_mut().zip(loaded) {
+                        assert_eq!(*t, l);
+                        *t = l;
+                    }
+                }
+            }
+            assert_eq!(w.total(), total, "tick {tick}");
+        }
+        assert_eq!(w.inventories[&end].0, total);
     }
 
     #[test]
