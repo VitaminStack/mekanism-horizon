@@ -1516,7 +1516,7 @@ impl Hooks for MekanismMod {
                 r.block_energy(&key, e);
             }
             if let Some(t) = fluid_tanks(kind, block) {
-                let gate = sideconfigs::fluid_gate(kind);
+                let gate = sideconfigs::fluid_gate(kind).or_else(|| transmitters::fluid_gate(kind));
                 fluid_filter::register(r, block, t.clone(), move |host, tank, fluid| accepts_fluid(host, kind, block, tank, fluid), gate);
                 r.block_fluids(&key, t);
             }

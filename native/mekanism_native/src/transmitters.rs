@@ -200,6 +200,21 @@ pub(super) fn fluids(t: &Tier) -> ModFluidTanks {
     compat::fluid_tanks(vec![t.capacity], std::array::from_fn(|_| vec![0]), vec![0], Vec::new())
 }
 
+/// The side gate of a pipe's or tube's tank for `fluid_filter`: a side whose mode is Push or None
+/// (`ConnectionType.canAccept` false) takes nothing that another mod or Horizon's own fluid path
+/// pushes in, as a cable's side does through `give`. Normal and Pull sides fill as before. None for
+/// anything but pipes and tubes, and for the internal view (no side).
+pub(super) fn fluid_gate(kind: super::Kind) -> Option<std::sync::Arc<super::fluid_filter::Gate>> {
+    let super::Kind::Transmitter(t) = kind else { return None };
+    t.family()?;
+    Some(std::sync::Arc::new(move |host: &mut dyn ServerHost, at: mod_api::BlockSide, entity: Option<mod_api::BlockEntityRef>| {
+        let face = at.side? as usize;
+        let nbt = entity?.data(&*host)?;
+        let fills = network::accepts(read_modes(&nbt)[face]);
+        Some(vec![(0, fills, false)])
+    }))
+}
+
 /// A cable's buffer: its tier's capacity, any amount in on every side, nothing
 /// out through the capability (the network sends by itself).
 pub(super) fn energy_buffer(t: &Tier) -> Option<ModEnergyBuffer> {
