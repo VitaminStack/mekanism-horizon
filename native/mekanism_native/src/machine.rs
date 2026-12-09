@@ -384,6 +384,12 @@ impl Machine {
         if self.solar() { 0 } else { EXTRA_SLOTS }
     }
 
+    /// What a player may put in tank item slot `slot` (`itemslots::accepts`); None for another slot.
+    pub fn tail_accepts(&self, slot: usize, item: &str) -> Option<bool> {
+        let role = self.tail.get(slot.checked_sub(self.tail_start())?)?.role;
+        Some(itemslots::accepts(role, item))
+    }
+
     /// Index of the first tank item slot (`tail`).
     pub const fn tail_start(&self) -> usize {
         self.slots() + self.extra_slots()
@@ -622,11 +628,10 @@ const WASHER_TAIL: [itemslots::Slot; 3] = [
     itemslots::Slot { pos: [46.0, 56.0], role: Role::Output },
     itemslots::Slot { pos: [110.0, 35.0], role: Role::ChemicalDrain(2) },
 ];
-/// The Separator's bucket slot, empty bucket slot and left and right drain slots (Mekanism: fluid slot, two
-/// chemical output slots, energy slot).
-const SEPARATOR_TAIL: [itemslots::Slot; 4] = [
+/// The Separator's bucket slot and left and right drain slots (Mekanism: 26,35 / 59,52 / 101,52, which lie
+/// over this screen's gauges). As upstream, the emptied bucket stays in the fluid slot (no output slot).
+const SEPARATOR_TAIL: [itemslots::Slot; 3] = [
     itemslots::Slot { pos: [3.0, 17.0], role: Role::FluidFill(SEPARATOR_INPUT) },
-    itemslots::Slot { pos: [3.0, 37.0], role: Role::Output },
     itemslots::Slot { pos: [52.0, 17.0], role: Role::ChemicalDrain(SEPARATOR_LEFT) },
     itemslots::Slot { pos: [136.0, 17.0], role: Role::ChemicalDrain(SEPARATOR_RIGHT) },
 ];
@@ -2053,9 +2058,6 @@ mod tests {
                     Role::Output => {}
                 }
             }
-            let buckets = m.tail.iter().filter(|s| matches!(s.role, Role::FluidFill(_))).count();
-            let outputs = m.tail.iter().filter(|s| s.role == Role::Output).count();
-            assert_eq!(buckets, outputs, "{}: a bucket slot needs an output slot", m.block);
         }
         // The Washer: water bucket, empty bucket, slurry drain; the Infuser fills left and right, drains the middle.
         assert_eq!(machine("mekanism:chemical_washer").tail[0].role, Role::FluidFill(0));
@@ -2109,6 +2111,12 @@ mod tests {
             let text = std::fs::read_to_string(dir.join(format!("{id}.json"))).unwrap_or_else(|e| panic!("{id}: {e}"));
             assert_eq!(number(&text, "slots"), m.all_slots(), "{id} slots");
             assert_eq!(number(&text, "data_slots"), m.data_slots(), "{id} data slots");
+            // Output slots of the tail are take-only (`results`).
+            let results = &text[text.find("\"results\"").unwrap()..];
+            for i in (0..m.tail.len()).filter(|&i| m.tail[i].role == Role::Output) {
+                let at = m.tail_start() + i;
+                assert!(results.split(|c: char| !c.is_ascii_digit()).any(|n| n == at.to_string()), "{id}: result slot {at}");
+            }
         }
     }
 

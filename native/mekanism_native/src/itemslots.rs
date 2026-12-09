@@ -105,6 +105,17 @@ pub fn drain_into_item(tank: &mut Fluid, item: &mut Held, c: &Container) -> i32 
     moved
 }
 
+/// What a player may put in a slot of this role: chemical containers into the chemical slots, filled
+/// buckets into the bucket slot, nothing into an output slot (the validators of `ChemicalInventorySlot`
+/// and `FluidInventorySlot`).
+pub fn accepts(role: Role, item: &str) -> bool {
+    match role {
+        Role::ChemicalFill(_) | Role::ChemicalDrain(_) => container(item).is_some(),
+        Role::FluidFill(_) => chemicals::bucket_fluid(item).is_some(),
+        Role::Output => false,
+    }
+}
+
 /// One bucket in millibuckets.
 pub const BUCKET: i32 = 1_000;
 /// The empty bucket a filled one leaves.
@@ -212,6 +223,16 @@ mod tests {
         let tank_item = container("mekanism:advanced_chemical_tank").unwrap();
         assert_eq!(drain_into_item(&mut t, &mut held(&h, 10), &tank_item), 0, "no mixing");
         assert_eq!(t.amount, 1_000);
+    }
+
+    #[test]
+    fn slots_take_only_their_items() {
+        assert!(accepts(Role::ChemicalFill(0), "mekanism:jetpack"));
+        assert!(accepts(Role::ChemicalDrain(0), "mekanism:basic_chemical_tank"));
+        assert!(!accepts(Role::ChemicalFill(0), "minecraft:stone"));
+        assert!(accepts(Role::FluidFill(0), "minecraft:water_bucket"));
+        assert!(!accepts(Role::FluidFill(0), EMPTY_BUCKET));
+        assert!(!accepts(Role::Output, EMPTY_BUCKET));
     }
 
     #[test]

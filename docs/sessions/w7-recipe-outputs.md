@@ -37,12 +37,17 @@ Fluid items: every filled bucket of `chemicals::bucket_fluid`; a bucket is all o
 | Chemical Oxidizer | drain (output tank) |
 | Chemical Infuser | fill left, fill right, drain centre |
 | Chemical Washer | bucket (water), empty bucket, slurry drain |
-| Electrolytic Separator | bucket (input), empty bucket, drain left, drain right |
+| Electrolytic Separator | bucket (input; the empty bucket replaces a single bucket in place, as upstream), drain left, drain right |
 | Dissolution Chamber | fill acid, drain slurry |
 | Crystallizer | fill |
 | Isotopic Centrifuge | fill, drain |
 
 A fill slot only moves a chemical the machine's tank accepts (`process::accepts`: a recipe uses it) and only into an empty or same-chemical tank.
+
+Player input is restricted by `can_place_item` (`Machine::tail_accepts`, `itemslots::accepts`): chemical containers into chemical slots, filled buckets into the bucket slot, nothing into the Washer's empty-bucket slot, which is take-only (`results` of the menu, checked by `menu_files_match_the_table`). Package A's drop carry-over and shift-click must use `Machine::tail_start`/`extra_slots`/`all_slots`, not `slots() + EXTRA_SLOTS`.
+
+Deviation: Mekanism's Separator slots (26,35 / 59,52 / 101,52) lie over this screen's gauges, so the stand-in positions stay. A bucket stack larger than one is not emptied in the Separator (the empty bucket would have no place).
+Recipe-pair check: Infuser fills go through `process::accepts` (any chemical some infusing recipe uses); a chemical whose partner is not in the other tank is still taken, so the pair check stays open.
 
 ## Gaps
 - Not tested in game; no in-game screenshot of the layout. Slot positions are in free spots of the 176 x 166 screen, not Mekanism's (its screens are taller or use side panels); the Infuser's right fill slot sits right of the centre gauge. No slot tooltips.

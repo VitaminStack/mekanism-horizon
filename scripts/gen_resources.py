@@ -724,7 +724,7 @@ item('configurator', stack=1)
 # its own (redstone mode, installed speed, energy, muffling): `machine.rs` `all_slots` / `data_slots`
 # (checked by its test `menu_files_match_the_table`).
 # Wave 7: tank item slots (`itemslots.rs`, `machine.rs` `tail`) follow the three extras so no saved slot moves.
-TAIL_SLOTS = {'chemical_oxidizer': 1, 'chemical_infuser': 3, 'chemical_washer': 3, 'electrolytic_separator': 4,
+TAIL_SLOTS = {'chemical_oxidizer': 1, 'chemical_infuser': 3, 'chemical_washer': 3, 'electrolytic_separator': 3,
               'chemical_dissolution_chamber': 2, 'chemical_crystallizer': 1, 'isotopic_centrifuge': 2}
 for m in ['metallurgic_infuser', *MACHINE_MENUS, *CHEMICAL_MENUS]:
     if m == 'solar_neutron_activator':
@@ -732,6 +732,9 @@ for m in ['metallurgic_infuser', *MACHINE_MENUS, *CHEMICAL_MENUS]:
     menu_file = ROOT / 'content' / NS / f'data/{NS}/horizon/menu/{m}.json'
     menu = json.loads(menu_file.read_text(encoding='utf-8'))
     menu['results'] = [*menu['results'], menu['slots'] + 2]
+    # The Washer's empty-bucket slot (tail index 1) is take-only.
+    if m == 'chemical_washer':
+        menu['results'] = [*menu['results'], menu['slots'] + 3 + 1]
     menu['slots'] += 3 + TAIL_SLOTS.get(m, 0)
     menu['data_slots'] += 4
     put(f'data/{NS}/horizon/menu/{m}.json', menu)

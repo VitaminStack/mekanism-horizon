@@ -552,14 +552,23 @@ fn tank_slots(host: &mut dyn ServerHost, m: &Machine, recipes: &mut Recipes, ite
             }
             Role::FluidFill(tank) => {
                 let Some(fluid) = chemicals::bucket_fluid(&item) else { continue };
-                let Some(out) = m.tail.iter().position(|s| s.role == Role::Output).map(|o| start + o) else { continue };
                 let Some(empty) = compat::stack_of(host, itemslots::EMPTY_BUCKET, 1) else { continue };
-                let Some(placed) = merged(host, items[out].as_ref(), &empty) else { continue };
+                // The empty bucket goes to the output slot when the machine has one (Washer); without one
+                // (Separator, as upstream) it replaces a single bucket in place.
+                let out = m.tail.iter().position(|s| s.role == Role::Output).map(|o| start + o);
+                let placed = match out {
+                    Some(out) => merged(host, items[out].as_ref(), &empty).map(|p| (out, p)),
+                    None if stack.count() == 1 => Some((at, empty)),
+                    None => None,
+                };
+                let Some((to, placed)) = placed else { continue };
                 let ok = accepts(host, m, recipes, tank, fluid);
                 if itemslots::empty_bucket(&mut fluids[tank], t.tanks[tank].max, &item, &|_| ok).is_some() {
                     let rest = shrink(stack, 1);
-                    items[out] = Some(placed);
-                    items[at] = rest;
+                    if to != at {
+                        items[at] = rest;
+                    }
+                    items[to] = Some(placed);
                 }
             }
         }
