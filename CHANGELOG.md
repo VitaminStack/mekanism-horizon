@@ -4,7 +4,7 @@ All notable changes, grouped by milestone from [TODO.md](TODO.md). Source: Git h
 
 Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon `8a268c6` (2026-12-07; until 0.3.0 Nightly 2026-11-08 `fdc87ae`).
 
-## [Unreleased] (as of 2026-12-08)
+## [Unreleased] (as of 2026-12-09)
 
 ### Wave 7: content parity (M13)
 Built, not tested in game; values, gaps and checklist in `docs/sessions/w7-content-parity.md`.
@@ -18,6 +18,12 @@ Built, `cargo check` passes (local, Horizon `11cd443`, Linux), 12 new host-free 
 - Logistical Transporters carry colours (`LogisticalTransporter.color`): the Configurator in a Configurate mode cycles it (plain click; sneak still cycles the clicked side), stacks take the colour of the transporter or sorter that sent them, routing only enters transporters of the stack's colour or none, and two transporters of different colours do not join. The Logistical Sorter's default and filter colours now act.
 - Stacks merge in transit when a stack arrives that goes the same way (same item, colour, entry side, origin, target) and fits; colours are saved apart (`mekanism_transit_color`, `mekanism_color`), old saves read as colourless.
 - Pipes and tubes: Push and None sides no longer take fluids from other mods or Horizon's fluid path (`transmitters::fluid_gate`).
+
+### Wave 7: Chemical upgrade, machine items keep their contents, shift-click
+Built, `cargo check` and 485 unit tests run locally against the pinned SDK, not tested in game; values, gaps and in-game checklist in `docs/sessions/w7-upgrades-persist.md`.
+- Chemical Upgrade (max 8) on the Purification, Injection and Dissolution Chambers; per-tick chemical use follows `UpgradeUtils` (Poisson mean `10^(2*speed/8 - chemical/8)`; constant use for the Compressor and Infuser). Menu data of machines grew by one entry.
+- Machine and factory items keep installed upgrades, energy, chemical and fluid contents and redstone mode when broken and restore them on placement.
+- Shift-click moves energy items and upgrades into the machine's energy and upgrade slots.
 
 ### Wave 7: tank item slots (M06/M07)
 Built, compiles (`cargo check` at the pin `11cd4438`), rules unit-tested (`logic/energy`), not tested in game; values with upstream sources, gaps and in-game checklist in `docs/sessions/w7-recipe-outputs.md`.

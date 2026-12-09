@@ -15,7 +15,10 @@ use super::itemslots::{self, Role};
 /// Block entity NBT of the M07 machine framework: installed upgrades by `Upgrade::index`, the redstone
 /// control mode, whether the neighbours were powered the tick before (for Pulse), and a pending
 /// "take one out" request (`Upgrade::index` + 1, from the GUI button).
-const UPGRADE_KEYS: [&str; 3] = ["mekanism_upgrade_speed", "mekanism_upgrade_energy", "mekanism_upgrade_muffling"];
+pub(super) const UPGRADE_KEYS: [&str; 4] =
+    ["mekanism_upgrade_speed", "mekanism_upgrade_energy", "mekanism_upgrade_muffling", "mekanism_upgrade_chemical"];
+/// `SerializationConstants.USED_SO_FAR`: the per-tick chemical an operation has used so far (constant use).
+pub(super) const USED_SO_FAR: &str = "mekanism_used_so_far";
 const REDSTONE: &str = "mekanism_redstone";
 const POWERED: &str = "mekanism_powered";
 const UNINSTALL: &str = "mekanism_uninstall";
@@ -524,6 +527,22 @@ pub fn accepts(host: &mut dyn ServerHost, m: &Machine, recipes: &mut Recipes, ta
     }
 }
 
+/// This tick's multiplier of a recipe's per-tick chemical (`ChemicalUsageMultiplier`). `base` is the
+/// machine's table entry, `m` the upgraded one (its ticks), `used` what the operation took so far and
+/// `progress` its operating ticks. The advanced machines (Purification, Injection, Dissolution) roll
+/// `inversePoisson(10^(2 * speed/8 - chemical/8))`; the others spread `UpgradeUtils.getBaseUsage` over the
+/// operation's ticks (`constantUse`).
+fn chemical_multiplier(base: &Machine, m: &Machine, up: &Installed, used: u32, progress: i32) -> u32 {
+    let speed = if base.supports(Upgrade::Speed) { up[Upgrade::Speed.index()] } else { 0 };
+    let chemical = if base.supports(Upgrade::Chemical) { up[Upgrade::Chemical.index()] } else { 0 };
+    if base.advanced() {
+        upgrade::inverse_poisson(upgrade::gas_per_tick_mean(speed, chemical, true), machine::random())
+    } else {
+        let total = upgrade::base_usage(base.ticks as u32, speed, chemical, false);
+        upgrade::constant_use(total, used, m.ticks as u32, progress.max(0) as u32)
+    }
+}
+
 /// The machine's tank item slots (`itemslots.rs`), once a tick: chemical items fill or drain their
 /// tank, a bucket in the fluid slot empties into its tank and leaves the empty bucket in the output slot.
 fn tank_slots(host: &mut dyn ServerHost, m: &Machine, recipes: &mut Recipes, items: &mut [Option<ItemStack>], fluids: &mut [Fluid]) {
@@ -601,6 +620,7 @@ pub fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, m: &Mac
     let mut energy = read_energy(&entity.nbt, ENERGY).clamp(0, m.capacity());
     charge_from_slot(host, m, &mut items, &mut energy);
     let mut progress = read_energy(&entity.nbt, PROGRESS).clamp(0, m.max_progress());
+    let mut used = read_energy(&entity.nbt, USED_SO_FAR).max(0) as u32;
     // Redstone control (`isRedstoneActivated`); the Solar Neutron Activator is not gated.
     let powered = {
         let dimension = host.dimension().to_owned();
@@ -678,7 +698,10 @@ pub fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, m: &Mac
         active = nucleosynthesize(host, m, recipes, &mut items, &mut fluids, &mut energy, &mut progress);
     } else {
         match recipe {
-            None => progress = 0,
+            None => {
+                progress = 0;
+                used = 0;
+            }
             Some(r) => {
                 // Room for every output (the secondary in full, whatever its chance;
                 // a chemical whole, in its tank).
@@ -694,13 +717,23 @@ pub fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, m: &Mac
                 let room = chemical_room
                     && out.as_ref().is_none_or(Option::is_some)
                     && second.as_ref().is_none_or(|s| s.0.is_some());
-                let per_tick = r.chemical.as_ref().filter(|c| c.per_tick).and_then(|c| Some((chemical_kind(m, c)?, c.amount)));
+                // The multiplier of this tick's per-tick chemical (`ChemicalUsageMultiplier`): speed and
+                // chemical upgrades change it (`UpgradeUtils`), randomised on the advanced machines.
+                let mult = if r.chemical.as_ref().is_some_and(|c| c.per_tick) {
+                    chemical_multiplier(base, m, &up, used, progress)
+                } else {
+                    1
+                } as i32;
+                let per_tick = r.chemical.as_ref().filter(|c| c.per_tick).and_then(|c| Some((chemical_kind(m, c)?, c.amount.saturating_mul(mult))));
                 let fed = per_tick.is_none_or(|(kind, amount)| tank.is_some_and(|t| t.has(kind, amount)));
                 // The per-tick chemical of an input tank, as (tank, id, mB).
-                let feed = r.chemical.as_ref().filter(|c| c.per_tick).and_then(|c| Some((chem_tank?, chemicals::from_recipe(&c.id)?, c.amount)));
+                let feed = r.chemical.as_ref().filter(|c| c.per_tick).and_then(|c| Some((chem_tank?, chemicals::from_recipe(&c.id)?, c.amount.saturating_mul(mult))));
                 let fed = fed && feed.as_ref().is_none_or(|(i, id, n)| fluids[*i].has(id, *n));
                 if room && fed {
                     active = energy >= m.usage;
+                    if active {
+                        used += per_tick.map(|p| p.1).or(feed.as_ref().map(|f| f.2)).unwrap_or(0).max(0) as u32;
+                    }
                     if let (true, Some((_, amount)), Some(t)) = (active, per_tick, tank.as_mut()) {
                         t.take(amount);
                     }
@@ -708,6 +741,7 @@ pub fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, m: &Mac
                         fluids[*i].take(*n);
                     }
                     if machine::step(m.usage, m.ticks, &mut energy, &mut progress) {
+                        used = 0;
                         if let (Some(c), Some(t)) = (r.chemical.as_ref().filter(|c| !c.per_tick), tank.as_mut()) {
                             t.take(c.amount);
                         }
@@ -764,6 +798,7 @@ pub fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, m: &Mac
     }
     write_int(&mut e.nbt, ENERGY, energy);
     write_int(&mut e.nbt, PROGRESS, progress);
+    write_int(&mut e.nbt, USED_SO_FAR, used.min(i32::MAX as u32) as i32);
     if !m.solar() {
         for (key, n) in UPGRADE_KEYS.into_iter().zip(up) {
             write_int(&mut e.nbt, key, n as i32);
@@ -902,7 +937,7 @@ fn draw_controls(host: &dyn ClientHost, event: &mut ScreenDrawEvent, m: &Machine
         host.text(event.batch, label, [x + rx + 3.0, y + ry + 1.0], 0xFFFFFF, true);
     };
     button(host, event, machine::REDSTONE_BUTTON, &format!("RS:{}", &mode.label()[..1]));
-    for kind in upgrade::KINDS {
+    for kind in upgrade::KINDS.into_iter().filter(|k| m.supports(*k)) {
         button(host, event, machine::uninstall_button(kind), &format!("{}{}", &kind.label()[..1], installed[kind.index()]));
     }
 }
@@ -914,7 +949,7 @@ pub fn click(m: &Machine, at: [f32; 2]) -> Option<i32> {
         if machine::inside(machine::REDSTONE_BUTTON, at) {
             return Some(machine::BUTTON_REDSTONE);
         }
-        if let Some(kind) = upgrade::KINDS.into_iter().find(|k| machine::inside(machine::uninstall_button(*k), at)) {
+        if let Some(kind) = upgrade::KINDS.into_iter().find(|k| m.supports(*k) && machine::inside(machine::uninstall_button(*k), at)) {
             return Some(machine::BUTTON_UNINSTALL + kind.index() as i32);
         }
     }
@@ -942,5 +977,48 @@ pub fn button(m: &Machine, nbt: &mut Compound, id: i32) {
     if matches!(m.op, Op::Rotate(_)) && id == machine::BUTTON_MODE {
         let mode = read_energy(nbt, MODE) != 0;
         write_int(nbt, MODE, !mode as i32);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn machine(block: &str) -> &'static Machine {
+        machine::find(block).unwrap()
+    }
+
+    #[test]
+    fn only_the_advanced_machines_take_chemical_upgrades() {
+        for block in ["mekanism:purification_chamber", "mekanism:chemical_injection_chamber", "mekanism:chemical_dissolution_chamber"] {
+            assert!(machine(block).supports(Upgrade::Chemical), "{block}");
+        }
+        for block in ["mekanism:crusher", "mekanism:osmium_compressor", "mekanism:metallurgic_infuser", "mekanism:chemical_oxidizer"] {
+            assert!(!machine(block).supports(Upgrade::Chemical), "{block}");
+        }
+    }
+
+    #[test]
+    fn constant_use_machines_keep_the_total_whatever_the_speed() {
+        // Osmium Compressor: no chemical upgrade, so the 200 base ticks' worth is spread over the fewer ticks.
+        let base = machine("mekanism:osmium_compressor");
+        let up = [8, 0, 0, 0];
+        let m = base.upgraded(&up);
+        assert!(m.ticks < base.ticks);
+        let first = chemical_multiplier(base, &m, &up, 0, 0);
+        assert_eq!(first, (base.ticks as u32 / m.ticks as u32).max(1));
+        // No upgrades: one a tick.
+        let m0 = base.upgraded(&[0; 4]);
+        assert_eq!(chemical_multiplier(base, &m0, &[0; 4], 0, 0), 1);
+    }
+
+    #[test]
+    fn advanced_machines_roll_the_poisson_use() {
+        // At no upgrades the mean is 1: always small, never beyond 3 * ceil(1).
+        let base = machine("mekanism:purification_chamber");
+        let m = base.upgraded(&[0; 4]);
+        for _ in 0..200 {
+            assert!(chemical_multiplier(base, &m, &[0; 4], 0, 0) <= 3);
+        }
     }
 }

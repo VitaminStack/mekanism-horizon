@@ -354,6 +354,16 @@ pub fn install(host: &mut dyn ServerHost, pos: [i32; 3], installer: &str) -> boo
         m.nbt = nbt.clone();
     });
     let at = [pos[0] as f64 + 0.5, pos[1] as f64 + 0.5, pos[2] as f64 + 0.5];
+    // Factories take no upgrades here: a machine's installed ones come back as items.
+    for (kind, n) in super::upgrade::KINDS.into_iter().zip(super::process::installed(&old.nbt)) {
+        if n == 0 {
+            continue;
+        }
+        let Some(stack) = crate::compat::stack_of(host, kind.item(), n) else { continue };
+        if let Some(level) = host.level(&dimension) {
+            let _ = level.spawn_item(host, at[0], at[1] + 0.5, at[2], stack, 10);
+        }
+    }
     host.play_sound("minecraft:block.anvil.use", at, 4, 0.5, 1.2);
     true
 }

@@ -15,15 +15,16 @@ pub enum Upgrade {
     Speed,
     Energy,
     Muffling,
+    Chemical,
 }
 
 /// All kinds in the order the machines store them.
-pub const KINDS: [Upgrade; 3] = [Upgrade::Speed, Upgrade::Energy, Upgrade::Muffling];
+pub const KINDS: [Upgrade; 4] = [Upgrade::Speed, Upgrade::Energy, Upgrade::Muffling, Upgrade::Chemical];
 
-/// Items for the upstream upgrades whose effect needs systems that do not exist here yet (chemical:
-/// the gas use of some machines is not modelled; anchor: chunk loading; filter: Electric Pump; stone
-/// generator: Cobblestone Generator; XP containment: Xp). A machine does not take them.
-pub const ITEM_ONLY: [&str; 5] = ["chemical", "anchor", "filter", "stone_generator", "xp_containment"];
+/// Items for the upstream upgrades whose effect needs systems that do not exist here (anchor, filter and
+/// stone generator belong to the Digital Miner / Electric Pump, which have no upgrade slots here; XP
+/// containment: no machine here produces XP). A machine does not take them.
+pub const ITEM_ONLY: [&str; 4] = ["anchor", "filter", "stone_generator", "xp_containment"];
 
 impl Upgrade {
     /// The item's id (`mekanism:upgrade_<name>`).
@@ -32,14 +33,15 @@ impl Upgrade {
             Upgrade::Speed => "speed",
             Upgrade::Energy => "energy",
             Upgrade::Muffling => "muffling",
+            Upgrade::Chemical => "chemical",
         }
     }
 
-    /// `Upgrade.max()` from `MekanismDatapackRegistries` (26.3): speed and energy 8, muffling 1
+    /// `Upgrade.max()` from `MekanismDatapackRegistries` (26.3): speed, energy and chemical 8, muffling 1
     /// (`Upgrade.create` without a maximum is 1).
     pub fn max(self) -> u32 {
         match self {
-            Upgrade::Speed | Upgrade::Energy => 8,
+            Upgrade::Speed | Upgrade::Energy | Upgrade::Chemical => 8,
             Upgrade::Muffling => 1,
         }
     }
@@ -49,6 +51,7 @@ impl Upgrade {
             Upgrade::Speed => "Speed",
             Upgrade::Energy => "Energy",
             Upgrade::Muffling => "Muffling",
+            Upgrade::Chemical => "Chemical",
         }
     }
 
@@ -57,6 +60,7 @@ impl Upgrade {
             Upgrade::Speed => "mekanism:upgrade_speed",
             Upgrade::Energy => "mekanism:upgrade_energy",
             Upgrade::Muffling => "mekanism:upgrade_muffling",
+            Upgrade::Chemical => "mekanism:upgrade_chemical",
         }
     }
 
@@ -74,7 +78,7 @@ impl Upgrade {
 }
 
 /// Installed upgrades of one machine, by `Upgrade::index`.
-pub type Installed = [u32; 3];
+pub type Installed = [u32; 4];
 
 /// `UpgradeUtils.fractionUpgrades`: installed over the maximum.
 fn fraction(installed: u32, kind: Upgrade) -> f64 {
@@ -92,6 +96,58 @@ pub fn ticks(def: u32, speed: u32) -> u32 {
 pub fn energy_per_tick(def: u64, speed: u32, energy: u32) -> u64 {
     let exp = 2.0 * fraction(speed, Upgrade::Speed) - fraction(energy, Upgrade::Energy);
     (def as f64 * MULTIPLIER.powf(exp)).ceil() as u64
+}
+
+/// `UpgradeUtils.getGasPerTickMeanMultiplier` of a machine that takes chemical upgrades:
+/// `10^(2 * speed/8 - chemical/8)`. One that does not (`chemical` 0 then) has `10^(speed/8)`.
+pub fn gas_per_tick_mean(speed: u32, chemical: u32, supports_chemical: bool) -> f64 {
+    if supports_chemical {
+        MULTIPLIER.powf(2.0 * fraction(speed, Upgrade::Speed) - fraction(chemical, Upgrade::Chemical))
+    } else {
+        MULTIPLIER.powf(fraction(speed, Upgrade::Speed))
+    }
+}
+
+/// `UpgradeUtils.getBaseUsage`: the chemical a whole operation takes, from the default ticks:
+/// `round(def * 10^((speed - chemical)/8))` with chemical upgrades, else `def`.
+pub fn base_usage(def: u32, speed: u32, chemical: u32, supports_chemical: bool) -> u32 {
+    if !supports_chemical {
+        return def;
+    }
+    let exp = fraction(speed, Upgrade::Speed) - fraction(chemical, Upgrade::Chemical);
+    (def as f64 * MULTIPLIER.powf(exp)).round().min(i32::MAX as f64) as u32
+}
+
+/// `ChemicalUsageMultiplier.constantUse`: this tick's multiplier, spreading `base_total` over the
+/// operation's `ticks_required`; `used` so far, `operating` ticks done.
+pub fn constant_use(base_total: u32, used: u32, ticks_required: u32, operating: u32) -> u32 {
+    let remaining_base = base_total as i64 - used as i64;
+    let remaining_ticks = ticks_required as i64 - operating as i64;
+    if remaining_base < remaining_ticks {
+        0
+    } else if remaining_base == remaining_ticks || remaining_ticks <= 0 {
+        1
+    } else {
+        (remaining_base as f64 / remaining_ticks as f64) as u32
+    }
+}
+
+/// `StatUtils.inversePoisson(mean)` with `r01` the uniform random number in `[0, 1)` (injected so it
+/// is testable): the randomised per-tick chemical of the Purification and Injection Chambers and the
+/// Dissolution Chamber (`general randomizedConsumption`, default on).
+pub fn inverse_poisson(mean: f64, r01: f64) -> u32 {
+    // `StatUtils.STIRLING_COEFF`.
+    const STIRLING_COEFF: f64 = 0.398_942_280_401_432_7;
+    let r = r01 * mean.exp();
+    let mut m = 0u32;
+    let mut p = 1.0f64;
+    let stirling = mean * std::f64::consts::E;
+    let bound = 3.0 * mean.ceil();
+    while p < r && (m as f64) < bound {
+        m += 1;
+        p += STIRLING_COEFF / (m as f64).sqrt() * (stirling / m as f64).powf(m as f64);
+    }
+    m
 }
 
 /// `UpgradeUtils.getMaxEnergy`: `def * 10^(energy/8)`, truncated.
@@ -176,7 +232,7 @@ mod tests {
 
     #[test]
     fn maximums_match_upstream() {
-        assert_eq!((Upgrade::Speed.max(), Upgrade::Energy.max(), Upgrade::Muffling.max()), (8, 8, 1));
+        assert_eq!((Upgrade::Speed.max(), Upgrade::Energy.max(), Upgrade::Muffling.max(), Upgrade::Chemical.max()), (8, 8, 1, 8));
     }
 
     #[test]
@@ -203,6 +259,43 @@ mod tests {
     }
 
     #[test]
+    fn chemical_upgrades_ease_the_gas_use() {
+        // 10^(2*8/8 - 0) = 100, eased by chemical: 10^(2 - 1) = 10, none at all: 1.
+        assert_eq!(gas_per_tick_mean(8, 0, true), 100.0);
+        assert!((gas_per_tick_mean(8, 8, true) - 10.0).abs() < 1e-9);
+        assert_eq!(gas_per_tick_mean(0, 0, true), 1.0);
+        // A machine without chemical upgrades: 10^(speed/8).
+        assert!((gas_per_tick_mean(8, 0, false) - 10.0).abs() < 1e-9);
+        assert_eq!(base_usage(200, 8, 0, true), 2000);
+        assert_eq!(base_usage(200, 0, 8, true), 20);
+        assert_eq!(base_usage(200, 8, 8, true), 200);
+        assert_eq!(base_usage(200, 8, 0, false), 200, "no chemical support: the operation's total stays");
+    }
+
+    #[test]
+    fn constant_use_spreads_the_total_over_the_ticks() {
+        // 200 total over 200 ticks: 1 each.
+        assert_eq!(constant_use(200, 0, 200, 0), 1);
+        // Speed 8 on a machine without chemical upgrades: still 200 in all, over 20 ticks: 10 each.
+        assert_eq!(constant_use(200, 0, 20, 0), 10);
+        assert_eq!(constant_use(200, 100, 20, 10), 10);
+        // Used more than needed (an upgrade removed): nothing this tick.
+        assert_eq!(constant_use(20, 100, 20, 10), 0);
+        // Exactly one per remaining tick.
+        assert_eq!(constant_use(10, 0, 10, 0), 1);
+    }
+
+    #[test]
+    fn inverse_poisson_is_bounded_and_grows_with_the_roll() {
+        assert_eq!(inverse_poisson(1.0, 0.0), 0);
+        let low = inverse_poisson(10.0, 0.1);
+        let high = inverse_poisson(10.0, 0.999);
+        assert!(low <= high);
+        assert!(high <= 30, "at most 3 * ceil(mean)");
+        assert!(inverse_poisson(100.0, 0.9999) <= 300);
+    }
+
+    #[test]
     fn capacity_grows_with_energy_upgrades() {
         assert_eq!(max_energy(20_000, 0), 20_000);
         assert_eq!(max_energy(20_000, 8), 200_000);
@@ -218,9 +311,10 @@ mod tests {
 
     #[test]
     fn upgrade_slot_takes_only_upgrades_with_room() {
-        let mut installed: Installed = [0; 3];
+        let mut installed: Installed = [0; 4];
         assert!(accepts(&installed, "mekanism:upgrade_speed"));
-        assert!(!accepts(&installed, "mekanism:upgrade_chemical"));
+        assert!(accepts(&installed, "mekanism:upgrade_chemical"));
+        assert!(!accepts(&installed, "mekanism:upgrade_anchor"));
         assert!(!accepts(&installed, "minecraft:stone"));
         installed[Upgrade::Muffling.index()] = 1;
         assert!(!accepts(&installed, "mekanism:upgrade_muffling"));

@@ -721,7 +721,7 @@ for kind in UPGRADE_KINDS:
 item('configurator', stack=1)
 # Every machine (but the Solar Neutron Activator, which has neither energy slot nor upgrades) gets three
 # slots after its own (energy, upgrade input, upgrade output = a results slot) and four data entries after
-# its own (redstone mode, installed speed, energy, muffling): `machine.rs` `all_slots` / `data_slots`
+# its own (redstone mode, installed speed, energy, muffling, chemical): `machine.rs` `all_slots` / `data_slots`
 # (checked by its test `menu_files_match_the_table`).
 # Wave 7: tank item slots (`itemslots.rs`, `machine.rs` `tail`) follow the three extras so no saved slot moves.
 TAIL_SLOTS = {'chemical_oxidizer': 1, 'chemical_infuser': 3, 'chemical_washer': 3, 'electrolytic_separator': 3,
@@ -736,7 +736,7 @@ for m in ['metallurgic_infuser', *MACHINE_MENUS, *CHEMICAL_MENUS]:
     if m == 'chemical_washer':
         menu['results'] = [*menu['results'], menu['slots'] + 3 + 1]
     menu['slots'] += 3 + TAIL_SLOTS.get(m, 0)
-    menu['data_slots'] += 4
+    menu['data_slots'] += 5
     put(f'data/{NS}/horizon/menu/{m}.json', menu)
 # Wave 4 sided I/O: every machine's menu ends with its side config, two data entries per transmission
 # (items, fluids, chemicals, energy): `sideconfig::DATA_LEN`, `machine.rs` `data_side_config`.

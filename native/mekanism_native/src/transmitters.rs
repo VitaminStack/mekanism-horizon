@@ -273,7 +273,7 @@ fn connects(host: &mut dyn ServerHost, pos: [i32; 3], dir: usize, t: &Tier, mode
         // mods' blocks with energy.
         Kind::Cable => {
             block == induction::PORT
-                || energy::acceptor(&block, &[0; 3]).is_some()
+                || energy::acceptor(&block, &[0; 4]).is_some()
                 || (kind(&block).is_none() && host.has_energy(np, direction(cube::opposite(dir))))
         }
         Kind::Pipe | Kind::Tube => {
