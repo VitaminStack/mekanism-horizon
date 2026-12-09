@@ -1397,9 +1397,19 @@ impl MekanismNative {
         if let Some(contents) = self.broken_tanks.lock().unwrap().remove(&place) {
             tanks::fill_drops(host, event.drops, contents);
         }
-        if let Some(kept) = self.broken_machines.lock().unwrap().remove(&place) {
+        // A player's break was snapshotted in `break_block`; for any other removal (an explosion, a
+        // command) the entity is still there when the loot is rolled (as the cube's drop relies on),
+        // so its state is read now. Only the item of that very block takes it.
+        let snapshot = self.broken_machines.lock().unwrap().remove(&place);
+        let live = || {
+            host.mod_block_entity(pos)
+                .filter(|e| keeps_state(kind(&e.id)))
+                .map(|e| (Some(e.id.clone()), persist::collect(&e.nbt)))
+        };
+        if let Some((only, kept)) = snapshot.map(|k| (None, k)).or_else(live).filter(|(_, k)| !k.is_empty()) {
             for drop in event.drops.iter_mut() {
-                if keeps_state(kind(&compat::item_id(host, drop))) {
+                let item = compat::item_id(host, drop);
+                if keeps_state(kind(&item)) && only.as_ref().is_none_or(|id| *id == item) {
                     let data = persist::into_item(compat::custom_data(drop), kept.clone());
                     compat::set_custom_data(drop, data);
                 }
