@@ -37,7 +37,7 @@ Pigment items: pigments live in Chemical Tank items (any chemical), there are no
 - The Washer's wrong-slurry blockage (`accepts` does not know the other tank) is unchanged; the position is now available for it.
 
 ## In-game checklist
-1. Rotary: mode fluid->chemical: a filled bucket of the recipe fluid (Liquid Hydrogen has a bucket) in the fluid slot empties and the empty bucket lands in the output slot; a Basic Chemical Tank in the chemical slot fills with the chemical and moves to the output slot when full. Mode chemical->fluid: a tank with hydrogen empties into the gauge, an empty bucket fills.
+1. Rotary: mode fluid->chemical: a filled bucket of the recipe fluid (`mekanism:hydrogen_bucket`, if the fluid has one in this build; else test with the chemical tank item only) in the fluid slot empties and the empty bucket lands in the output slot; a Basic Chemical Tank in the chemical slot fills with the chemical and moves to the output slot when full. Mode chemical->fluid: a tank with hydrogen empties into the gauge, an empty bucket fills.
 2. Liquifier: empty bucket in the slot with 1,000+ mB paste in the tank gives a Nutritional Paste Bucket in the output slot.
 3. Mixer: a pigment tank item in the left slot, then a pigment that has no recipe with it in the right slot: it stays in the slot.
 4. Painting Machine: a pigment tank item in the fill slot fills the pigment gauge; Extractor drain slot fills a Chemical Tank.
