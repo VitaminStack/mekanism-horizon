@@ -59,6 +59,26 @@ pub fn config(m: &Machine, nbt: &Compound, t: Transmission) -> Option<Config> {
     saved(nbt, t).or_else(|| sc::legacy(m, t))
 }
 
+/// NBT key of a machine's strict input (`sideconfig::Strict`).
+const STRICT: &str = "mekanism_strict_input";
+
+/// The strict input saved in a machine's `nbt`; off without the key.
+pub fn strict(nbt: &Compound) -> sc::Strict {
+    match nbt.get(&crate::key(nbt, STRICT)) {
+        Some(Tag::ByteArray(b)) => sc::Strict::from_bytes(b).unwrap_or_default(),
+        _ => sc::Strict::default(),
+    }
+}
+
+fn write_strict(nbt: &mut Compound, s: &sc::Strict) {
+    let k = crate::key(nbt, STRICT);
+    if *s == sc::Strict::default() {
+        nbt.remove(&k);
+    } else {
+        nbt.insert(k, Tag::ByteArray(s.to_bytes()));
+    }
+}
+
 fn write(nbt: &mut Compound, t: Transmission, c: &Config) {
     let k = crate::key(nbt, t.key());
     nbt.insert(k, Tag::ByteArray(c.to_bytes()));
@@ -524,6 +544,7 @@ pub fn menu_data(m: &Machine, nbt: &Compound) -> [i32; sc::DATA_LEN] {
         out[2 * t as usize] = a;
         out[2 * t as usize + 1] = b;
     }
+    out[8..8 + sc::STRICT_LEN].copy_from_slice(&strict(nbt).pack());
     out
 }
 
@@ -553,6 +574,11 @@ pub fn click(m: &Machine, data: &[i32], at: [f32; 2], right: bool) -> Option<Opt
     let rows: Vec<Transmission> = shown(m, data).into_iter().map(|(t, _)| t).collect();
     if let Some((t, rel)) = sc::hit(&rows, at) {
         return Some(Some(sc::button_id(t, rel, right)));
+    }
+    if !rows.is_empty() {
+        if let Some(rel) = sc::strict_hit(rows.len(), at) {
+            return Some(Some(sc::strict_button_id(rel, right)));
+        }
     }
     sc::inside(sc::PANEL, at).then_some(None)
 }
@@ -591,6 +617,28 @@ pub fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent, m: &Machine) {
             host.text(event.batch, label, [bx + 3.0, by + 2.0], 0xFFFFFF, true);
         }
     }
+    if rows.is_empty() {
+        return;
+    }
+    // The strict input row: the colour each side wants, and the strict toggle.
+    let row = rows.len();
+    let strict = sc::Strict::unpack(std::array::from_fn(|i| event.data.get(m.data_side_config() + 8 + i).copied().unwrap_or(0)));
+    let [lx, ly] = sc::row_label(row);
+    host.text(event.batch, "Input", [x + lx, y + ly], 0x404040, false);
+    for rel in 0..7 {
+        let [bx, by, bw, bh] = rect(sc::button_rect(row, rel));
+        let (color, label) = match rel {
+            6 if strict.strict => (0xFF278447, "On"),
+            6 => (0xFF6B7075, "Off"),
+            _ => match strict.colors[rel] {
+                Some(c) => (0xFF00_0000 | crate::sorter::COLORS[c as usize].2, ""),
+                None => (0xFF8B8B8B, "-"),
+            },
+        };
+        host.fill(event.batch, [bx, by, bw, bh], 0xFF262A2F);
+        host.fill(event.batch, [bx + 1.0, by + 1.0, bw - 2.0, bh - 2.0], color);
+        host.text(event.batch, label, [bx + 3.0, by + 2.0], 0xFFFFFF, true);
+    }
 }
 
 /// Tooltips of the tab and the panel's buttons.
@@ -603,6 +651,15 @@ pub fn tooltip_at(m: &Machine, data: &[i32], at: [f32; 2]) -> Vec<String> {
     }
     let all = shown(m, data);
     let rows: Vec<Transmission> = all.iter().map(|(t, _)| *t).collect();
+    if !rows.is_empty() {
+        if let Some(rel) = sc::strict_hit(rows.len(), at) {
+            let s = sc::Strict::unpack(std::array::from_fn(|i| data.get(m.data_side_config() + 8 + i).copied().unwrap_or(0)));
+            return match rel {
+                6 => vec![format!("Strict input {}: logistical transporters only insert the colour set per side", if s.strict { "on" } else { "off" })],
+                _ => vec![format!("Input color {}: {}", cube::REL_NAMES[rel], s.colors[rel].map_or("none", |c| crate::sorter::COLORS[c as usize].1))],
+            };
+        }
+    }
     let Some((t, rel)) = sc::hit(&rows, at) else { return Vec::new() };
     let Some((_, c)) = all.iter().find(|(r, _)| *r == t) else { return Vec::new() };
     match rel {
@@ -613,6 +670,14 @@ pub fn tooltip_at(m: &Machine, data: &[i32], at: [f32; 2]) -> Vec<String> {
 
 /// A side config menu button pressed on machine `m` (server). Whether it was one.
 pub fn button(host: &mut dyn ServerHost, pos: [i32; 3], m: &Machine, nbt: &mut Compound, id: i32) -> bool {
+    if let Some((rel, back)) = sc::strict_button_action(id) {
+        let mut s = strict(nbt);
+        s.click(rel, back);
+        write_strict(nbt, &s);
+        // A route found for a colour may not hold any more.
+        crate::transporters::topology_changed();
+        return true;
+    }
     let Some((t, rel, back)) = sc::button_action(id) else { return false };
     let Some(mut c) = config(m, nbt, t) else { return true };
     if rel == 6 {

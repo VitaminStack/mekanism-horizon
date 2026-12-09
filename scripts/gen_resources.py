@@ -743,7 +743,7 @@ for m in ['metallurgic_infuser', *MACHINE_MENUS, *CHEMICAL_MENUS]:
 for m in ['metallurgic_infuser', *MACHINE_MENUS, *CHEMICAL_MENUS]:
     menu_file = ROOT / 'content' / NS / f'data/{NS}/horizon/menu/{m}.json'
     menu = json.loads(menu_file.read_text(encoding='utf-8'))
-    menu['data_slots'] += 8
+    menu['data_slots'] += 8 + 3  # + sideconfig::STRICT_LEN (strict input)
     put(f'data/{NS}/horizon/menu/{m}.json', menu)
 # --- M08 frequencies: Teleporter, Teleporter Frame, Portable Teleporter, Quantum Entangloporter ---
 # Native side: native/.../teleporters.rs and entangloporter.rs. BlockTile strength 3.5 / 16 as for machines;

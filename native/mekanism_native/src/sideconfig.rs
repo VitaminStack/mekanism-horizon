@@ -302,7 +302,64 @@ pub fn legacy(m: &Machine, t: Transmission) -> Option<Config> {
 /// Menu data the machine's screen draws its side config from: two entries per transmission (16-bit
 /// on the wire): sides 0-2 in four bits each, then sides 3-5, the eject flag (bit 12) and whether
 /// the machine has this config (bit 13).
-pub const DATA_LEN: usize = 8;
+pub const DATA_LEN: usize = 8 + STRICT_LEN;
+
+/// Strict input (`TileComponentEjector.strictInput`, `inputColors`): with it on, a Logistical
+/// Transporter may only insert a stack whose colour is the colour set for the side it enters by;
+/// a side without a colour takes any (`TransporterUtils.canInsert`, `InventoryNetwork`).
+/// Saved as NBT `mekanism_strict_input`: one byte for the flag, then six (by relative side, `cube`'s
+/// order): 0 none, else colour index + 1.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct Strict {
+    pub strict: bool,
+    pub colors: [Option<u8>; 6],
+}
+
+/// Menu entries of `Strict`: the flag, then the colours of sides 0-2 and 3-5 in five bits each.
+pub const STRICT_LEN: usize = 3;
+
+impl Strict {
+    /// `TransporterUtils.canInsert`'s check for a stack of `color` entering through relative side `rel`.
+    pub fn accepts(&self, rel: usize, color: Option<u8>) -> bool {
+        !self.strict || self.colors.get(rel).copied().flatten().is_none_or(|want| Some(want) == color)
+    }
+
+    pub fn to_bytes(&self) -> Vec<u8> {
+        std::iter::once(self.strict as u8).chain(self.colors.iter().map(|c| c.map_or(0, |c| c + 1))).collect()
+    }
+
+    /// None unless the seven bytes are there; a byte that is no colour reads as none.
+    pub fn from_bytes(b: &[u8]) -> Option<Strict> {
+        let [flag, colors @ ..] = b else { return None };
+        (colors.len() >= 6).then(|| Strict {
+            strict: *flag != 0,
+            colors: std::array::from_fn(|i| colors[i].checked_sub(1).filter(|c| (*c as usize) < super::sorter::COLORS.len())),
+        })
+    }
+
+    pub fn pack(&self) -> [i32; STRICT_LEN] {
+        let five = |from: usize| (0..3).fold(0, |acc, i| acc | (self.colors[from + i].map_or(0, |c| i32::from(c) + 1) << (5 * i)));
+        [self.strict as i32, five(0), five(3)]
+    }
+
+    pub fn unpack(d: [i32; STRICT_LEN]) -> Strict {
+        let color = |i: usize| {
+            u8::try_from(((d[1 + i / 3] >> (5 * (i % 3))) & 0x1F) - 1).ok().filter(|c| (*c as usize) < super::sorter::COLORS.len())
+        };
+        Strict { strict: d[0] & 1 != 0, colors: std::array::from_fn(color) }
+    }
+
+    /// A click on side `rel` (0-5: next colour, `back`: previous; none between the last and the
+    /// first, `TransporterUtils.increment`/`decrement`) or the strict toggle (6).
+    pub fn click(&mut self, rel: usize, back: bool) {
+        if rel == 6 {
+            self.strict = !self.strict;
+        } else if rel < 6 {
+            let c = self.colors[rel];
+            self.colors[rel] = if back { super::sorter::previous_color(c) } else { super::sorter::next_color(c) };
+        }
+    }
+}
 
 pub fn pack(config: Option<Config>) -> [i32; 2] {
     let Some(c) = config else { return [0, 0] };
@@ -395,7 +452,7 @@ const SIDE_STEP: f32 = 18.0;
 const BUTTON: [f32; 2] = [17.0, 11.0];
 const EJECT_X: f32 = 150.0;
 /// The panel the rows are drawn on.
-pub const PANEL: [f32; 4] = [6.0, 15.0, 166.0, 56.0];
+pub const PANEL: [f32; 4] = [6.0, 15.0, 166.0, 70.0];
 
 /// Menu buttons: `BUTTON_BASE + 16 * transmission + 2 * side + back`; the eject toggle is side 6.
 pub const BUTTON_BASE: i32 = 200;
@@ -427,6 +484,26 @@ pub fn inside([x, y, w, h]: [f32; 4], [px, py]: [f32; 2]) -> bool {
 /// The menu button for a click on side `rel` (6: eject) of `t`.
 pub fn button_id(t: Transmission, rel: usize, back: bool) -> i32 {
     BUTTON_BASE + 16 * t as i32 + 2 * rel as i32 + back as i32
+}
+
+/// The strict input row's buttons come after the transmissions' (`16 * 4`): side 0-5 and the
+/// strict toggle (6), like a transmission row.
+pub const STRICT_BASE: i32 = BUTTON_BASE + 64;
+
+pub fn strict_button_id(rel: usize, back: bool) -> i32 {
+    STRICT_BASE + 2 * rel as i32 + back as i32
+}
+
+/// A strict input menu button id back: (side or 6, back).
+pub fn strict_button_action(id: i32) -> Option<(usize, bool)> {
+    let n = id.checked_sub(STRICT_BASE).filter(|n| (0..16).contains(n))?;
+    let rel = (n / 2) as usize;
+    (rel <= 6).then_some((rel, n % 2 == 1))
+}
+
+/// The side a click at `at` hits in the strict input row drawn as row `row`.
+pub fn strict_hit(row: usize, at: [f32; 2]) -> Option<usize> {
+    (0..7).find(|&rel| inside(button_rect(row, rel), at))
 }
 
 /// A menu button id back: (transmission, side or 6, back).
@@ -563,6 +640,57 @@ mod tests {
         let rows = [Transmission::Item, Transmission::Energy];
         let [x, y, ..] = button_rect(1, 6);
         assert_eq!(hit(&rows, [x + 1.0, y + 1.0]), Some((Transmission::Energy, 6)));
-        assert!(button_rect(3, 6)[1] + BUTTON[1] <= PANEL[1] + PANEL[3]);
+        assert!(button_rect(4, 6)[1] + BUTTON[1] <= PANEL[1] + PANEL[3]);
+    }
+
+    #[test]
+    fn strict_input_accepts_by_side_colour() {
+        let mut s = Strict::default();
+        // Off: everything goes in, whatever the colours.
+        s.colors[0] = Some(3);
+        assert!(s.accepts(0, None) && s.accepts(0, Some(5)));
+        s.strict = true;
+        assert!(s.accepts(0, Some(3)) && !s.accepts(0, Some(4)) && !s.accepts(0, None));
+        // A side without a colour takes anything.
+        assert!(s.accepts(1, None) && s.accepts(1, Some(9)));
+    }
+
+    #[test]
+    fn strict_input_saves_and_packs_in_15_bits() {
+        let s = Strict { strict: true, colors: [Some(0), None, Some(17), Some(5), None, Some(1)] };
+        assert_eq!(Strict::from_bytes(&s.to_bytes()), Some(s));
+        assert_eq!(Strict::unpack(s.pack()), s);
+        assert!(s.pack().iter().all(|&v| (0..=0x7FFF).contains(&v)));
+        let all = Strict { strict: true, colors: [Some(17); 6] };
+        assert_eq!(Strict::unpack(all.pack()), all);
+        assert!(all.pack().iter().all(|&v| (0..=0x7FFF).contains(&v)));
+        assert_eq!(Strict::from_bytes(&[1, 2]), None);
+        // Nonsense colours read as none.
+        assert_eq!(Strict::from_bytes(&[0, 99, 0, 0, 0, 0, 0]).unwrap().colors[0], None);
+        assert_eq!(Strict::unpack([0, 0, 0]), Strict::default());
+    }
+
+    #[test]
+    fn strict_input_buttons_cycle_colours_and_toggle() {
+        let mut s = Strict::default();
+        s.click(2, false);
+        assert_eq!(s.colors[2], Some(0));
+        s.click(2, true);
+        assert_eq!(s.colors[2], None);
+        s.click(2, true);
+        assert_eq!(s.colors[2], Some(17));
+        s.click(6, false);
+        assert!(s.strict);
+        for rel in 0..7 {
+            for back in [false, true] {
+                assert_eq!(strict_button_action(strict_button_id(rel, back)), Some((rel, back)));
+                assert_eq!(button_action(strict_button_id(rel, back)), None);
+            }
+        }
+        assert_eq!(strict_button_action(button_id(Transmission::Item, 0, false)), None);
+        // The row sits under four transmission rows inside the panel.
+        assert_eq!(strict_hit(4, [SIDE_X + 1.0, ROW_Y + ROW_STEP * 4.0 + 1.0]), Some(0));
+        assert_eq!(strict_hit(4, [EJECT_X + 1.0, ROW_Y + ROW_STEP * 4.0 + 1.0]), Some(6));
+        assert_eq!(DATA_LEN, 11);
     }
 }

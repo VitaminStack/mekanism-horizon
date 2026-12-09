@@ -17,13 +17,14 @@
 //! on `Host`), so pulling from an inventory scans its slots with `extract_item`.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use mod_api::{Compound, Direction, ItemStack, ModContainer, ServerHost, Tag, Text};
 
 use crate::compat::{BlockEntityTickEvent, HostExt, ModBlockEntity, ServerExt};
 
-use crate::transporter::{self, Action, Cell, Connection, Graph, Link, Pos, Sides, Tier, Transit, Variant};
+use crate::transporter::{self, Action, Cell, Connection, Graph, Link, PathCache, Pos, Sides, Tier, Transit, Variant};
 use crate::{cube, key, offset};
 
 /// Slot 0 takes what is put in; slots 1.. hold what travels.
@@ -46,6 +47,30 @@ const SCAN_SLOTS: usize = 54;
 
 /// Ticks until each transporter may pull next (not saved).
 static PULL: Mutex<Option<HashMap<(String, Pos), u8>>> = Mutex::new(None);
+
+/// The path caches, one per dimension (`transporter::PathCache`, upstream's `PathfinderCache`).
+static CACHES: Mutex<Option<HashMap<String, PathCache>>> = Mutex::new(None);
+/// Counts topology changes: a cache taken out for a tick is only put back if none happened since.
+static GENERATION: AtomicU64 = AtomicU64::new(0);
+
+/// Every cached route is dropped: a block was replaced, a chunk loaded or unloaded, a world closed,
+/// or a transporter's sides or colour or a machine's strict input changed.
+pub(super) fn topology_changed() {
+    GENERATION.fetch_add(1, Ordering::Relaxed);
+    if let Ok(mut guard) = CACHES.lock() {
+        if let Some(map) = guard.as_mut() {
+            map.clear();
+        }
+    }
+}
+
+/// A block changed (`lib.rs` `block_changed`): only another block matters, a state change (an arm
+/// drawn, a machine turning on) changes no route.
+pub(super) fn block_changed(replaced: bool) {
+    if replaced {
+        topology_changed();
+    }
+}
 
 fn direction(dir: usize) -> Direction {
     Direction::ALL[dir]
@@ -170,6 +195,19 @@ struct World<'a> {
 }
 
 impl Graph for World<'_> {
+    /// Strict input (`TransporterUtils.canInsert`): a machine whose strict input is on wants the
+    /// colour set for the side the stack enters by.
+    fn takes(&mut self, inv: Pos, side: usize, color: Option<u8>) -> bool {
+        let Some(crate::Kind::Machine(_)) = crate::kind(&self.host.block(inv)) else { return true };
+        let Some(m) = self.host.mod_block_entity(inv) else { return true };
+        let strict = crate::sideconfigs::strict(&m.nbt);
+        if !strict.strict {
+            return true;
+        }
+        let rel = cube::relative(side, crate::facing(&*self.host, inv));
+        strict.accepts(rel, color)
+    }
+
     fn at(&mut self, pos: Pos) -> Cell {
         if let Some(c) = self.cache.get(&pos) {
             return *c;
@@ -339,10 +377,12 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, 
     }
     pull(host, e, pos, t, &sides, color, &mut transit);
 
+    let generation = GENERATION.load(Ordering::Relaxed);
+    let mut routes = CACHES.lock().ok().and_then(|mut g| g.get_or_insert_with(HashMap::new).remove(&dimension)).unwrap_or_default();
     let mut world = World { host, cache: HashMap::new() };
     for i in 1..SLOTS {
         let Some(stack) = e.items[i].clone() else { continue };
-        let action = transporter::advance(&mut transit[i], t.speed, &mut world, pos, &link);
+        let action = transporter::advance(&mut transit[i], t.speed, &mut world, pos, &link, Some(&mut routes));
         match action {
             Action::Stay => {}
             Action::Forward(d) => {
@@ -361,6 +401,12 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, 
                     e.items[i] = None;
                 }
             }
+        }
+    }
+    // The cache goes back unless the topology changed meanwhile (a host call may change a block).
+    if GENERATION.load(Ordering::Relaxed) == generation {
+        if let Ok(mut g) = CACHES.lock() {
+            g.get_or_insert_with(HashMap::new).insert(dimension, routes);
         }
     }
     write_transit(&mut e.nbt, &transit);
@@ -413,6 +459,7 @@ pub(super) fn right_click(host: &mut dyn ServerHost, pos: Pos, face: [i32; 3], t
         });
         write_sides(&mut m.nbt, &sides);
     });
+    topology_changed();
     let Some(line) = line else { return false };
     if let Some(p) = host.acting_player() {
         host.action_bar(p.uuid, Text::literal(line));
@@ -450,6 +497,7 @@ pub(super) fn configure(host: &mut dyn ServerHost, pos: Pos, face: usize, sneaki
             write_sides(&mut m.nbt, &sides);
         }
     });
+    topology_changed();
     if let (Some(line), Some(p)) = (line, host.acting_player()) {
         host.action_bar(p.uuid, Text::literal(line));
     }
