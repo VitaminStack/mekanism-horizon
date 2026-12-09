@@ -1178,6 +1178,8 @@ impl MenuPart for MachineMenu {
                 only_extras |= itemslots::container(&item).is_some() || chemicals::bucket_fluid(&item).is_some();
             }
             event.may_place = event.may_place && !only_extras;
+        } else if let Some(ok) = self.0.tail_accepts(event.slot, &item) {
+            event.may_place &= ok;
         }
     }
 }
