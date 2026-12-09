@@ -724,7 +724,8 @@ item('configurator', stack=1)
 # its own (redstone mode, installed speed, energy, muffling): `machine.rs` `all_slots` / `data_slots`
 # (checked by its test `menu_files_match_the_table`).
 # Wave 7: tank item slots (`itemslots.rs`, `machine.rs` `tail`) follow the three extras so no saved slot moves.
-TAIL_SLOTS = {'chemical_oxidizer': 1, 'chemical_infuser': 3, 'chemical_washer': 3}
+TAIL_SLOTS = {'chemical_oxidizer': 1, 'chemical_infuser': 3, 'chemical_washer': 3, 'electrolytic_separator': 4,
+              'chemical_dissolution_chamber': 2, 'chemical_crystallizer': 1, 'isotopic_centrifuge': 2}
 for m in ['metallurgic_infuser', *MACHINE_MENUS, *CHEMICAL_MENUS]:
     if m == 'solar_neutron_activator':
         continue

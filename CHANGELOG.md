@@ -6,6 +6,11 @@ Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon `8a268c6` (2026-12-07; unti
 
 ## [Unreleased] (as of 2026-12-08)
 
+### Wave 7: tank item slots (M06/M07)
+Built, compiles (`cargo check` at the pin `11cd4438`), rules unit-tested (`logic/energy`), not tested in game; values with upstream sources, gaps and in-game checklist in `docs/sessions/w7-recipe-outputs.md`.
+- Chemical Oxidizer (drain), Chemical Infuser (fill left, fill right, drain), Chemical Washer (water bucket, empty bucket, slurry drain), Electrolytic Separator, Dissolution Chamber, Crystallizer and Isotopic Centrifuge get item slots that move chemicals between tank and item (`itemslots.rs`, `process::tank_slots`): Chemical Tanks (Creative stays full), Jetpack, Scuba Tank, Flamethrower, Gauge Dropper; filled buckets empty into the Washer's and Separator's fluid tank, the empty bucket lands in an output slot.
+- Recipe system check: upstream has no item recipe with a chemical second output besides the Reaction Chamber (built) and no fluid-output recipe machine besides Rotary and Liquifier (built); the stale gap notes are corrected.
+
 ### Wave 6: Mekanism Additions folded into the native package, balloons (M12)
 Built, compiles (`cargo check` against `8a268c6`; API names found in the `11cd4438` prebuilt `libmod_vocab.rmeta`), not tested in game; packaging, migration, values, gaps and in-game checklist in `docs/sessions/w6-additions-fold.md`.
 - **Packaging:** `mekanismadditions` is a namespace of the native package `mekanism` (`namespaces` in `content/mekanism/horizon-mod.toml`, `scripts/package_layout.py`), like `mekanismgenerators`; `content/mekanismadditions/horizon-mod.toml` is gone, the content stays in `content/mekanismadditions`. Only `mekanismtools` is still a content-only mod. CI assembles the package.

@@ -622,6 +622,26 @@ const WASHER_TAIL: [itemslots::Slot; 3] = [
     itemslots::Slot { pos: [46.0, 56.0], role: Role::Output },
     itemslots::Slot { pos: [110.0, 35.0], role: Role::ChemicalDrain(2) },
 ];
+/// The Separator's bucket slot, empty bucket slot and left and right drain slots (Mekanism: fluid slot, two
+/// chemical output slots, energy slot).
+const SEPARATOR_TAIL: [itemslots::Slot; 4] = [
+    itemslots::Slot { pos: [3.0, 17.0], role: Role::FluidFill(SEPARATOR_INPUT) },
+    itemslots::Slot { pos: [3.0, 37.0], role: Role::Output },
+    itemslots::Slot { pos: [52.0, 17.0], role: Role::ChemicalDrain(SEPARATOR_LEFT) },
+    itemslots::Slot { pos: [136.0, 17.0], role: Role::ChemicalDrain(SEPARATOR_RIGHT) },
+];
+/// The Dissolution Chamber's acid fill slot and slurry drain slot.
+const DISSOLUTION_TAIL: [itemslots::Slot; 2] = [
+    itemslots::Slot { pos: [28.0, 56.0], role: Role::ChemicalFill(0) },
+    itemslots::Slot { pos: [110.0, 17.0], role: Role::ChemicalDrain(1) },
+];
+/// The Crystallizer's fill slot.
+const CRYSTALLIZER_TAIL: [itemslots::Slot; 1] = [itemslots::Slot { pos: [8.0, 35.0], role: Role::ChemicalFill(0) }];
+/// The Isotopic Centrifuge's fill and drain slots.
+const CENTRIFUGE_TAIL: [itemslots::Slot; 2] = [
+    itemslots::Slot { pos: [6.0, 56.0], role: Role::ChemicalFill(0) },
+    itemslots::Slot { pos: [114.0, 17.0], role: Role::ChemicalDrain(1) },
+];
 
 /// The Chemical Oxidizer (`GuiChemicalOxidizer`): the item at (26, 36), the
 /// progress bar right of it and the output gauge (`GaugeType.STANDARD`) at
@@ -976,6 +996,7 @@ pub const MACHINES: [Machine; 24] = [
         tanks: Some(&SEPARATOR_TANKS),
         hidden: 1,
         slot_pos: &[],
+        tail: &SEPARATOR_TAIL,
         progress_bar: [0.0; 4],
         ..electric(
             "mekanism:electrolytic_separator",
@@ -1009,6 +1030,7 @@ pub const MACHINES: [Machine; 24] = [
         output: None,
         tanks: Some(&DISSOLUTION_TANKS),
         slot_pos: &DISSOLUTION_SLOT_POS,
+        tail: &DISSOLUTION_TAIL,
         progress_bar: [50.0, 40.0, 48.0, 8.0],
         ..electric(
             "mekanism:chemical_dissolution_chamber",
@@ -1044,6 +1066,7 @@ pub const MACHINES: [Machine; 24] = [
         op: Op::Crystallize,
         tanks: Some(&CRYSTALLIZER_TANKS),
         slot_pos: &CRYSTALLIZER_SLOT_POS,
+        tail: &CRYSTALLIZER_TAIL,
         progress_bar: [54.0, 40.0, 56.0, 8.0],
         ..electric(
             "mekanism:chemical_crystallizer",
@@ -1142,6 +1165,7 @@ pub const MACHINES: [Machine; 24] = [
         tanks: Some(&CHEMICAL_TANKS),
         hidden: 1,
         slot_pos: &[],
+        tail: &CENTRIFUGE_TAIL,
         energy_gauge: [164.0, 16.0, 6.0, 54.0],
         progress_bar: [64.0, 43.0, 48.0, 8.0],
         ..electric(
@@ -2011,6 +2035,32 @@ mod tests {
         let data = menu_data(900, 25, 2, true, None, &[water(1), fluid("hydrogen", 100), Fluid::default()]);
         assert_eq!(tooltip(prc, &data, [90.0, 46.0]), vec!["Progress: 25%"]);
         assert_eq!(tooltip(prc, &data, [166.0, 40.0]), vec!["Energy: 900 / 1800 FE", "Usage: 2 FE/t"]);
+    }
+
+    /// Tank item slots follow the energy and upgrade slots, name real tanks and, for a bucket, an output slot.
+    #[test]
+    fn tank_item_slots_are_well_formed() {
+        let with: Vec<_> = MACHINES.iter().filter(|m| !m.tail.is_empty()).map(|m| m.block).collect();
+        assert_eq!(with.len(), 7, "{with:?}");
+        for m in MACHINES.iter().filter(|m| !m.tail.is_empty()) {
+            assert!(!m.solar(), "{}", m.block);
+            assert_eq!(m.tail_start(), m.slots() + EXTRA_SLOTS);
+            assert_eq!(m.all_slots(), m.tail_start() + m.tail.len());
+            let tanks = m.tanks.expect("tank item slots need tanks").count();
+            for s in m.tail {
+                match s.role {
+                    Role::ChemicalFill(t) | Role::ChemicalDrain(t) | Role::FluidFill(t) => assert!(t < tanks, "{}", m.block),
+                    Role::Output => {}
+                }
+            }
+            let buckets = m.tail.iter().filter(|s| matches!(s.role, Role::FluidFill(_))).count();
+            let outputs = m.tail.iter().filter(|s| s.role == Role::Output).count();
+            assert_eq!(buckets, outputs, "{}: a bucket slot needs an output slot", m.block);
+        }
+        // The Washer: water bucket, empty bucket, slurry drain; the Infuser fills left and right, drains the middle.
+        assert_eq!(machine("mekanism:chemical_washer").tail[0].role, Role::FluidFill(0));
+        assert_eq!(machine("mekanism:chemical_infuser").tail[2].role, Role::ChemicalDrain(2));
+        assert_eq!(machine("mekanism:chemical_oxidizer").tail[0].role, Role::ChemicalDrain(0));
     }
 
     #[test]
