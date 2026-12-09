@@ -10,7 +10,7 @@ Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon `8a268c6` (2026-12-07; unti
 Built, not tested in game; values, gaps and checklist in `docs/sessions/w7-content-parity.md`.
 - `scripts/parity.py` refuses a checkout that is not its own git root (it had recorded local commits as "Upstream"); `docs/PARITY.md` pinned to `ae01d09`.
 - Robit entity-type tags (`minecraft:entity_type/*`, `c:entity_type/radiation_immune`) and MekaSuit item tags imported; importer skips mixed-case lang codes (`ry_UA`).
-- Parity: missing 582 -> 0, blocked 563 (each with a reason in `BLOCKERS`), 0 regressions.
+- Parity: **582 missing -> 33 missing + 526 blocked; only 24 newly done** (not 582 ported). `blocked` = real Horizon/host limits only, reason in `BLOCKERS`; empty upstream tags (`miner_blacklist`, `incorrect_for_*`, `speed_up_blacklist`) shipped. 0 regressions.
 
 ### Wave 6: Mekanism Additions folded into the native package, balloons (M12)
 Built, compiles (`cargo check` against `8a268c6`; API names found in the `11cd4438` prebuilt `libmod_vocab.rmeta`), not tested in game; packaging, migration, values, gaps and in-game checklist in `docs/sessions/w6-additions-fold.md`.

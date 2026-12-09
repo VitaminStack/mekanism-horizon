@@ -59,7 +59,7 @@ STATUSES = ['done', 'partial', 'blocked', 'missing']
 BLOCKERS = [
     (r'^mekanism:(basic|advanced|elite|ultimate)_universal_cable$', {'items', 'blocks'},
      'Horizon native API has no energy helpers for mods (TODO M05)'),
-    # --- W7 (docs/sessions/w7-content-parity.md): what Horizon content cannot carry, per cause. ---
+    # --- W7 (docs/sessions/w7-content-parity.md): real Horizon/host limits only. Unported native work stays `missing`. ---
     (r'^mekanism:gui/sprites/', {'textures'},
      'GUI screens are drawn by native code; ship sprites when a screen draws them (Host::gui_sprite)'),
     (r'^mekanism:ctm/', {'textures'}, 'Horizon reads no connected-texture data'),
@@ -78,32 +78,14 @@ BLOCKERS = [
     (r'^mekanism:(mek_chemical|mek_liquid)/', {'textures'},
      'chemicals are tank-only here (no chemical sprites drawn); energy/heat are GUI gauge sprites'),
     (r'^mekanism:colormap/', {'textures'}, 'Java GUI colour config'),
-    (r'^mekanism:item/(clump|crystal|dirty_dust|dust|ingot|nugget|shard|empty|leds)(_overlay)?$|'
-     r'^mekanism:block/(resource_block|factory/smelting/smelting_factory_top_plain|thermal_evaporation_valve_backup|'
-     r'ultimate_induction_provider_glow)$|^mekanism:block/(machine_up_led|template/cube_all_led_glow)$',
-     {'models', 'textures'}, 'unused upstream template/texture: no upstream model names it (tinted in Java for resources)'),
-    (r'^mekanism:(bin_extract|bin_insert|clear_configuration)$', {'recipes'},
-     'special crafting recipe types need native recipe code'),
-    (r'^mekanism:energy_conversion/', {'recipes'}, 'no native reader (energy slots take no items)'),
-    (r'^mekanism:chemical_conversion/sulfur_to_sulfuric_acid$', {'recipes'},
-     'no machine here fills a sulfuric acid buffer from items'),
-    (r'^mekanism:upgrade$', {'items'},
-     'upstream uses one item plus a data component (mekanism:component_item); the port has one item per kind (upgrade_<kind>)'),
-    (r'^mekanismgenerators:superheating_element$', {'blocks'},
-     'only a leftover blockstate in the generators datagen; the block is registered as mekanism:superheating_element'),
     (r'^mekanismadditions:(baby_|entities/baby_|item/baby_|entity/baby/)|^c:entity_type/(bogged|parched|stray)$|'
      r'^minecraft:entity_type/(burn_in_daylight|no_anger_from_wind_charge|skeletons)$', {'items', 'loot', 'models', 'textures', 'tags'},
      'baby mobs: Horizon content mobs cannot subclass vanilla mobs (entity packaging, TODO M12)'),
-    (r'^mekanismadditions:(damage_type|entity_type)/', {'tags'}, 'tag members are baby mobs / balloon damage'),
-    (r'^mekanism:mekanism/(chemical|upgrade)/|^mekanismgenerators:mekanism/chemical/|:data_component_type/config/clearable$|'
-     r'^mekanism:mob_effect/speed_up_blacklist$', {'tags'},
+    (r'^mekanism:mekanism/(chemical|upgrade)/|^mekanismgenerators:mekanism/chemical/|:data_component_type/config/clearable$',
+     {'tags'},
      "Mekanism's own registries (chemicals, upgrade support, data components); not a Horizon content type"),
     (r'^neoforge:', {'tags'}, 'namespace fenced off (content mods add tags only in mekanism, minecraft, c)'),
     (r'^minecraft:game_event/', {'tags'}, "Mekanism's game events are a code registry"),
-    (r'^minecraft:damage_type/|^minecraft:entity_type/impact_projectiles$', {'tags'},
-     'native code deals none of these damage types and spawns no flame entity (flamethrower, sps, disassembling)'),
-    (r'^mekanism:block/(miner_blacklist|incorrect_for_disassembler|incorrect_for_meka_tool)$', {'tags'},
-     'empty upstream and nothing here reads them; an empty file would count as done without effect'),
 ]
 
 

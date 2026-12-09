@@ -429,7 +429,10 @@ def main(up):
                     # W6 content parity: Horizon's tag loader reads NeoForge's `remove` (the Hazmat Suit leaves
                     # `minecraft:trimmable_armor`); only ids that exist here are kept.
                     remove = [v for v in up_tag.get('remove', []) if keep_value(v, kind)]
-                    if not keep and not remove:
+                    # W7: upstream's empty Mekanism block/mob_effect tags (miner_blacklist, incorrect_for_*) ship as
+                    # empty tags: parity, harmless.
+                    if not keep and not remove and not (data_ns.name == NS and kind in ('block', 'mob_effect')
+                                                        and not up_tag.get('values')):
                         continue
                     dst = content(ns) / 'data' / data_ns.name / 'tags' / kind / src.relative_to(tag_dir)
                     old = json.loads(dst.read_text(encoding='utf-8')) if dst.exists() else {}
