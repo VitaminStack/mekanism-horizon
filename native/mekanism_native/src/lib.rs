@@ -1684,7 +1684,7 @@ impl Hooks for MekanismMod {
     fn chunk_unload(&self, host: &mut dyn ServerHost, event: &mut ChunkUnloadEvent<'_>) {
         entangloporter::unloaded(host, event.dimension, event.chunk);
         transmitters::chunk_unloaded(event.chunk);
-        transporters::topology_changed();
+        transporters::chunk_changed(event.dimension);
     }
 
     /// Transmitter networks are dropped with the world (`transmitters.rs`).
@@ -1697,7 +1697,7 @@ impl Hooks for MekanismMod {
     /// Transmitter networks next to a loaded chunk look for their acceptors again (`transmitters.rs`).
     fn chunk_load(&self, _host: &mut dyn ServerHost, event: &mut mod_api::ChunkLoadEvent<'_>) {
         transmitters::chunk_loaded(event.chunk);
-        transporters::topology_changed();
+        transporters::chunk_changed(event.dimension);
     }
 
     /// Frequencies are saved with the chunks, never between saves (see `teleporters`).

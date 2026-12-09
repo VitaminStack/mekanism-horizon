@@ -64,6 +64,20 @@ pub(super) fn topology_changed() {
     }
 }
 
+/// A chunk of `dimension` loaded or unloaded: that dimension's cache is dropped. If no cache is
+/// kept under that spelling of the dimension (the events and `host.dimension()` are not shown to
+/// spell it alike), every cache is dropped instead, as `topology_changed` does.
+pub(super) fn chunk_changed(dimension: &str) {
+    GENERATION.fetch_add(1, Ordering::Relaxed);
+    if let Ok(mut guard) = CACHES.lock() {
+        if let Some(map) = guard.as_mut() {
+            if map.remove(dimension).is_none() {
+                map.clear();
+            }
+        }
+    }
+}
+
 /// A block changed (`lib.rs` `block_changed`): only another block matters, a state change (an arm
 /// drawn, a machine turning on) changes no route.
 pub(super) fn block_changed(replaced: bool) {
