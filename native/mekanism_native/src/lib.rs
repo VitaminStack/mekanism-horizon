@@ -254,6 +254,14 @@ pub(crate) fn may_break(host: &mut dyn ServerHost, pos: [i32; 3]) -> bool {
     !matches!(kind(&host.block(pos)), Some(Kind::Storage(_))) || storages::allowed(host, pos)
 }
 
+/// The blocks whose item keeps energy, contents and upgrades (`persist.rs`).
+fn keeps_state(kind: Option<Kind>) -> bool {
+    matches!(
+        kind,
+        Some(Kind::Machine(_) | Kind::Factory(_) | Kind::Pump { .. } | Kind::Special(special::Block::DigitalMiner))
+    )
+}
+
 fn kind(block: &str) -> Option<Kind> {
     if let Some((capacity, rate)) = cube::tier(block) {
         return Some(Kind::Cube { capacity, rate });
@@ -962,6 +970,7 @@ impl BlockEntityPart for MekBlock {
             Kind::Multiblock(_) => multiblocks::click(event.block, event.at, event.right),
             Kind::Teleporter | Kind::Entangloporter => teleporters::panel_click(event.at),
             Kind::Special(b) => special::click(b, event.at, event.right),
+            Kind::Pump { plenisher } => pumps::click(plenisher, event.at),
             _ => None,
         }
     }
@@ -1067,6 +1076,7 @@ fn menu_button(host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>, kind:
             let entity = &mut **event.entity; // one DerefMut to the fields, so nbt and data borrow apart
             multiblocks::button(host, event.pos, &mut entity.nbt, &mut entity.data, event.id)
         }
+        Kind::Pump { plenisher } => pumps::button(&mut event.entity.nbt, plenisher, event.id),
         Kind::Teleporter => teleporters::panel_button(host, &mut event.entity.nbt, frequency::Kind::Teleporter, event.id),
         Kind::Entangloporter => teleporters::panel_button(host, &mut event.entity.nbt, frequency::Kind::Inventory, event.id),
         Kind::Cube { .. } => {
@@ -1346,7 +1356,7 @@ impl MekanismNative {
                 Some(Kind::Tank(_)) => {
                     self.broken_tanks.lock().unwrap().insert(place, tanks::contents(&entity.nbt));
                 }
-                Some(Kind::Machine(_) | Kind::Factory(_)) => {
+                k if keeps_state(k) => {
                     let kept = persist::collect(&entity.nbt);
                     let mut map = self.broken_machines.lock().unwrap();
                     if kept.is_empty() {
@@ -1389,7 +1399,7 @@ impl MekanismNative {
         }
         if let Some(kept) = self.broken_machines.lock().unwrap().remove(&place) {
             for drop in event.drops.iter_mut() {
-                if matches!(kind(&compat::item_id(host, drop)), Some(Kind::Machine(_) | Kind::Factory(_))) {
+                if keeps_state(kind(&compat::item_id(host, drop))) {
                     let data = persist::into_item(compat::custom_data(drop), kept.clone());
                     compat::set_custom_data(drop, data);
                 }
@@ -1432,22 +1442,21 @@ impl MekanismNative {
         if cardboards::place(host, pos, stack) {
             return;
         }
+        if keeps_state(kind(&item)) {
+            self.broken_machines.lock().unwrap().remove(&(host.dimension().to_owned(), pos));
+            if let Some(kept) = compat::custom_data(stack).as_ref().and_then(persist::of_item) {
+                host.change_mod_block_entity(pos, &mut |m| {
+                    if keeps_state(kind(&m.id)) {
+                        persist::restore(&mut m.nbt, &kept);
+                    }
+                });
+            }
+        }
         if special::place_block(host, &item, pos) {
             return;
         }
         if generator::is_multiblock(&item) {
             generators::place_multiblock(host, pos, &item);
-            return;
-        }
-        if matches!(kind(&item), Some(Kind::Machine(_) | Kind::Factory(_))) {
-            self.broken_machines.lock().unwrap().remove(&(host.dimension().to_owned(), pos));
-            if let Some(kept) = compat::custom_data(stack).as_ref().and_then(persist::of_item) {
-                host.change_mod_block_entity(pos, &mut |m| {
-                    if matches!(kind(&m.id), Some(Kind::Machine(_) | Kind::Factory(_))) {
-                        persist::restore(&mut m.nbt, &kept);
-                    }
-                });
-            }
             return;
         }
         if let Some(t) = bin::tier_of(&item) {
@@ -1518,7 +1527,7 @@ impl MekanismNative {
             event.lines.push(bins::tooltip(host, event.stack, t));
             return;
         }
-        if matches!(kind(&item), Some(Kind::Machine(_) | Kind::Factory(_))) {
+        if keeps_state(kind(&item)) {
             if let Some(kept) = compat::custom_data(event.stack).as_ref().and_then(persist::of_item) {
                 event.lines.extend(persist::tooltip(&kept).into_iter().map(|l| (Text::literal(l), 0xFF_AAAAAA)));
             }
@@ -1627,6 +1636,8 @@ impl Hooks for MekanismMod {
         }
         r.menu_part(assemblicator::MENU, assemblicators::Menu);
         r.menu_part(miner::MENU, UpgradeMenu { kinds: &upgrade::MINER_KINDS, input: miner::UPGRADE_IN });
+        r.menu_part(pump::PUMP_MENU, UpgradeMenu { kinds: &upgrade::PUMP_KINDS, input: 1 });
+        r.menu_part(pump::PLENISHER_MENU, UpgradeMenu { kinds: &upgrade::PLENISHER_KINDS, input: 1 });
         r.menu_part(module::STATION, modules::Menu);
         worn::register(r);
         suit::register(r);

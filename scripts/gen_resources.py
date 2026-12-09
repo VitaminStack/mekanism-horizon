@@ -462,7 +462,7 @@ block('personal_barrel', 'minecraft:barrel', 3.5, 16.0, extra={'default_state': 
 # walk is over). `facing` is turned toward the placer. Not full cubes: `occludes: false`.
 for pid in ('electric_pump', 'fluidic_plenisher'):
     block(pid, 'minecraft:barrel', 3.5, 16.0, extra=MACHINE_STATE, occludes=False)
-    put(f'data/{NS}/horizon/menu/{pid}.json', {'slots': 1, 'data_slots': 6, 'results': []})
+    put(f'data/{NS}/horizon/menu/{pid}.json', {'slots': 3, 'data_slots': 11, 'results': [2]})  # W8: hidden slot, upgrade input (1) and output (2); data +capacity, usage, 3 upgrades
 
 # --- transmitters (M06): Mechanical Pipes, Pressurized Tubes, Thermodynamic Conductors; Universal Cables (M03);
 # Logistical, Restrictive and Diversion Transporters (M08) ---
