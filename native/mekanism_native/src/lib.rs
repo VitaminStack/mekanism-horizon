@@ -554,6 +554,8 @@ fn configure(host: &mut dyn ServerHost, pos: [i32; 3], face: [i32; 3]) -> bool {
         return false;
     }
     host.set_block_property_at(pos, "facing", cube::DIR_NAMES[dir]);
+    // A machine's strict input follows its facing, so cached transporter routes may be stale.
+    transporters::topology_changed();
     true
 }
 

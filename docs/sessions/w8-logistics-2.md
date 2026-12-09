@@ -24,6 +24,8 @@ State: **built; `cargo check`, `cargo test --lib` (510) and the `logic/energy` t
 ## What differs
 
 - **Cache scope.** There is no `InventoryNetwork` object: each transporter is still its own block entity, so there is no per-network invalidation. One global generation counter clears every cache on any topology event of the world; a cache is rebuilt as stacks route again. Only the topology answer is cached (the search does not look at fullness; a full chest is handled by `refused`), so a cached route does not go stale through item flow. Diversion Transporters follow redstone and are never cached; the Network Reader and the Sorter's round-robin list (`destinations`) do not use the cache.
+- **The cache is cold often:** chunk loads and unloads clear it (they carry no dimension), so while a player moves through new chunks it is cleared nearly every tick; it pays off in loaded, quiet areas. A machine turned by the Configurator also clears it (its strict input follows its facing); a facing change by other means (placing against a face) happens at placement, which replaces the block.
+- **Merge note:** `data_slots` +3 in 24 menu JSONs and `sideconfig::DATA_LEN` 11: whoever merges with other waves that regenerate menus must rerun `gen_resources.py` and `cargo test --lib menu_files`.
 - **Strict input is set on the I/O panel only**, for machines with a side config (not factories, not the Energy Cube); the Configuration Card does not copy it. The row shows on every machine panel that has at least one transmission row.
 - Menu data grew by 3 entries per machine with a panel; the data is not saved, but the machine menu JSONs changed (`data_slots`).
 
