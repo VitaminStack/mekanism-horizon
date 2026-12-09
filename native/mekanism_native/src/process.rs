@@ -10,6 +10,7 @@ use super::recipe::{ChemicalInput, Nucleosynthesis, Reaction, Recipes};
 use super::upgrade::{self, Installed, Redstone, Upgrade};
 use super::{ENERGY, ITEM_ENERGY, PROGRESS, cube, facing, gauge, generator, infuser, item_buffer, key, merged, offset, read_energy, shrink, write_int};
 use super::chemicals;
+use super::itemslots::{self, Role};
 
 /// Block entity NBT of the M07 machine framework: installed upgrades by `Upgrade::index`, the redstone
 /// control mode, whether the neighbours were powered the tick before (for Pulse), and a pending
@@ -542,6 +543,57 @@ fn chemical_multiplier(base: &Machine, m: &Machine, up: &Installed, used: u32, p
     }
 }
 
+/// The machine's tank item slots (`itemslots.rs`), once a tick: chemical items fill or drain their
+/// tank, a bucket in the fluid slot empties into its tank and leaves the empty bucket in the output slot.
+fn tank_slots(host: &mut dyn ServerHost, m: &Machine, recipes: &mut Recipes, items: &mut [Option<ItemStack>], fluids: &mut [Fluid]) {
+    let Some(t) = m.tanks else { return };
+    let start = m.tail_start();
+    for (i, slot) in m.tail.iter().enumerate() {
+        let at = start + i;
+        let Some(stack) = items[at].as_ref() else { continue };
+        let item = compat::item_id(host, stack);
+        match slot.role {
+            Role::Output => {}
+            Role::ChemicalFill(tank) | Role::ChemicalDrain(tank) => {
+                let Some(c) = itemslots::container(&item) else { continue };
+                let mut held = super::items::fluid_of(stack);
+                let moved = if matches!(slot.role, Role::ChemicalDrain(_)) {
+                    itemslots::drain_into_item(&mut fluids[tank], &mut held, &c)
+                } else {
+                    let ok = held.0.as_deref().is_some_and(|id| accepts(host, m, recipes, tank, id));
+                    itemslots::fill_from_item(&mut fluids[tank], t.tanks[tank].max, &mut held, &c, &|_| ok)
+                };
+                if moved > 0 && !c.infinite {
+                    if let Some(stack) = items[at].as_mut() {
+                        super::items::set_fluid(stack, held.0.as_deref(), held.1);
+                    }
+                }
+            }
+            Role::FluidFill(tank) => {
+                let Some(fluid) = chemicals::bucket_fluid(&item) else { continue };
+                let Some(empty) = compat::stack_of(host, itemslots::EMPTY_BUCKET, 1) else { continue };
+                // The empty bucket goes to the output slot when the machine has one (Washer); without one
+                // (Separator, as upstream) it replaces a single bucket in place.
+                let out = m.tail.iter().position(|s| s.role == Role::Output).map(|o| start + o);
+                let placed = match out {
+                    Some(out) => merged(host, items[out].as_ref(), &empty).map(|p| (out, p)),
+                    None if stack.count() == 1 => Some((at, empty)),
+                    None => None,
+                };
+                let Some((to, placed)) = placed else { continue };
+                let ok = accepts(host, m, recipes, tank, fluid);
+                if itemslots::empty_bucket(&mut fluids[tank], t.tanks[tank].max, &item, &|_| ok).is_some() {
+                    let rest = shrink(stack, 1);
+                    if to != at {
+                        items[at] = rest;
+                    }
+                    items[to] = Some(placed);
+                }
+            }
+        }
+    }
+}
+
 /// The buffer type a recipe's chemical is, if the machine's buffer takes it.
 fn chemical_kind(m: &Machine, c: &ChemicalInput) -> Option<usize> {
     m.buffer?.type_index(&c.id)
@@ -597,6 +649,7 @@ pub fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, m: &Mac
         }
     }
 
+    tank_slots(host, m, recipes, &mut items, &mut fluids);
     let chem_tank = m.chemical_tank();
     let h: &dyn Host = &*host;
     let extra = |n: u32, test: &dyn Fn(&ItemStack) -> bool| {
@@ -806,7 +859,8 @@ pub fn screen(m: &Machine) -> NativeScreen {
             .iter()
             .map(|&p| Some(p))
             .chain((0..m.hidden).map(|_| None))
-            .chain([machine::ENERGY_SLOT_POS, machine::UPGRADE_SLOT_POS, machine::UPGRADE_OUT_POS].into_iter().take(m.all_slots() - m.slots()).map(Some))
+            .chain([machine::ENERGY_SLOT_POS, machine::UPGRADE_SLOT_POS, machine::UPGRADE_OUT_POS].into_iter().take(m.extra_slots()).map(Some))
+            .chain(m.tail.iter().map(|s| Some(s.pos)))
             .collect(),
         inventory_y: machine::INVENTORY_Y,
         inventory_x: 8.0,
