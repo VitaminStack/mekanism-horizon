@@ -37,6 +37,14 @@ Built, `cargo check` and 485 unit tests run locally against the pinned SDK, not 
 - Machine and factory items keep installed upgrades, energy, chemical and fluid contents and redstone mode when broken and restore them on placement.
 - Shift-click moves energy items and upgrades into the machine's energy and upgrade slots.
 
+### Wave 8: upgrades for the Digital Miner, Electric Pump, Fluidic Plenisher and factories (M07)
+Built, `cargo check` and unit tests run locally against the pinned SDK `11cd4438`, not tested in game; values, upstream sources, gaps and in-game checklist in `docs/sessions/w8-upgrades-miner-pump.md`.
+- Digital Miner: Speed, Energy and Anchor upgrades (Anchor holds the miner's chunk and the chunk being mined through the stabilizer's chunk tickets). Electric Pump: Speed, Energy and Filter (10 mB heavy water per water source). Fluidic Plenisher: Speed and Energy.
+- All 32 factories take Speed, Energy and Muffling upgrades, the purifying and injecting ones also Chemical.
+- Tier Installer: machine upgrades move into the new factory; items in the energy, upgrade and tank slots drop instead of vanishing.
+- Machine, factory, miner and pump items keep upgrades and energy also on explosion or command removal; radioactive contents are not kept (they leave as a radiation source).
+- Gaps: Stone Generator and XP Containment upgrades still have no effect; anchor-only blocks have no upgrade slot; hoppers do not reach the new slots.
+
 ### Wave 8: tank item slots 2, pair check, pipe fluid ingress
 Built, compiles (`cargo check` and `cargo test --lib` at the pin `11cd4438`), rules unit-tested, not tested in game; `docs/sessions/w8-tank-slots-2.md`.
 - Tank item slots for the Rotary Condensentrator (mode-dependent chemical and fluid slots with output slots), Nutritional Liquifier (bucket fill), Pigment Extractor, Mixer, Painting Machine and Solar Neutron Activator (upstream's layout of slots; positions approximate). The Reaction Chamber has none upstream.
