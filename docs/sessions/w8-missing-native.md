@@ -23,6 +23,8 @@ Rules (as upstream): extract needs one bin (one item) alone in the grid and give
 - **Energy conversion** only in the energy slot of the `process.rs` machines. Not wired in the Energy Cube, factories, generators and other special machines' energy slots.
 - **`chemical_conversion/sulfur_to_sulfuric_acid`**: the Dissolution Chamber's acid is a Horizon fluid tank; filling it from items needs a new conversion role in `itemslots.rs`/`machine.rs`, the files the Wave 8 machine workers edit. Not done to avoid conflicts.
 - **`minecraft:damage_type/*` tags and `entity_type/impact_projectiles`**: they only list `mekanism:flamethrower`, `sps` and `disassembling` (and the flame entity). The port defines only `mekanism:laser` and `mekanism:radiation` (`data/mekanism/damage_type`), whose upstream tags are none of these. Defining those three types and dealing them is gameplay work (flamethrower uses `minecraft:on_fire`), not done.
+- Clear-configuration reads and removes keys both at the top level of `custom_data` and inside Wave 7's `mekanism_kept` compound (redstone and rotary mode of a machine item); energy, upgrades and contents are kept as upstream. `mekanism_config_*`, `mekanism_sides` and the Sorter/Miner/Oredictionificator keys are listed for later carry-over: today's items do not hold them (KNOWN_ISSUES).
+- Energy slot rule: `energy_slot_accepts` runs on the client too, which gets no data-pack recipes; it uses `try_lock` and allows the item when the conversion table is empty or busy, so the server decides and nothing bounces.
 - Clear-configuration keys: only keys the port stores in item `custom_data` that map to upstream's components; Robit contents and QIO frequency stay.
 
 ## Checks run

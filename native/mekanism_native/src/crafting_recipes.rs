@@ -4,10 +4,11 @@
 //! `special_recipes.rs`; this file turns the grid into its cells and the plan back into stacks.
 //! Values: see there. Not ported: the excess-moving follow-up of the bin insert.
 
-use mod_api::{CraftingGrid, CraftingRecipeCodec, CraftingRecipeKind, ItemStack};
+use mod_api::{CraftingGrid, CraftingRecipeCodec, CraftingRecipeKind, ItemStack, Tag};
 
 use crate::bins;
 use crate::compat;
+use crate::persist;
 use crate::special_recipes::{self as rules, Cell};
 
 /// The three kinds share one decode: the recipe file is only `{"type": ...}`.
@@ -51,8 +52,15 @@ fn bin_with(stack: &ItemStack, after: &crate::bin::Contents) -> ItemStack {
     out
 }
 
+/// The `custom_data` keys of a stack, those inside Wave 7's `mekanism_kept` compound (a machine item's
+/// redstone and rotary mode) included.
 fn keys_of(stack: &ItemStack) -> Vec<String> {
-    compat::custom_data(stack).map(|d| d.keys().filter_map(|k| k.to_string().ok()).collect()).unwrap_or_default()
+    let Some(data) = compat::custom_data(stack) else { return Vec::new() };
+    let mut keys: Vec<String> = data.keys().filter_map(|k| k.to_string().ok()).collect();
+    if let Some(Tag::Compound(kept)) = data.get(&persist::KEPT.into()) {
+        keys.extend(kept.keys().filter_map(|k| k.to_string().ok()));
+    }
+    keys
 }
 
 fn clear_plan(grid: &CraftingGrid) -> Option<(usize, Vec<String>)> {
@@ -108,6 +116,14 @@ impl CraftingRecipeKind for Kind {
                 let mut data = compat::custom_data(stack)?;
                 for k in &clear {
                     data.remove(&k.as_str().into());
+                }
+                if let Some(Tag::Compound(kept)) = data.get_mut(&persist::KEPT.into()) {
+                    for k in &clear {
+                        kept.remove(&k.as_str().into());
+                    }
+                    if kept.is_empty() {
+                        data.remove(&persist::KEPT.into());
+                    }
                 }
                 let mut out = stack.clone();
                 out.set_count(1).ok()?;

@@ -100,9 +100,16 @@ fn charge_from_slot(host: &dyn Host, m: &Machine, items: &mut [Option<ItemStack>
     }
 }
 
-/// Whether `stack` is an energy item or has an energy conversion: what an energy slot takes.
-pub fn energy_slot_accepts(host: &dyn Host, recipes: &mut Recipes, stack: &ItemStack) -> bool {
-    item_buffer(&compat::item_id(host, stack)).is_some() || recipes.energy_conversions(host).iter().any(|c| c.input.test(host, stack))
+/// Whether `stack` is an energy item or has an energy conversion: what an energy slot takes. The client
+/// does not get the data pack's recipes, so with none known (or the table busy) it allows the item and the
+/// server decides.
+pub fn energy_slot_accepts(host: &dyn Host, recipes: &std::sync::Mutex<Recipes>, stack: &ItemStack) -> bool {
+    if item_buffer(&compat::item_id(host, stack)).is_some() {
+        return true;
+    }
+    let Ok(mut recipes) = recipes.try_lock() else { return true };
+    let conversions = recipes.energy_conversions(host);
+    conversions.is_empty() || conversions.iter().any(|c| c.input.test(host, stack))
 }
 
 /// Block entity NBT of a machine with a chemical buffer: `Buffer::types`
