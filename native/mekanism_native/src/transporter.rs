@@ -168,7 +168,7 @@ impl Sides {
 }
 
 /// What a transporter block offers its neighbours, given the redstone state.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Link {
     /// Per-block cost of entering it (`cost`).
     pub cost: u32,
@@ -179,6 +179,9 @@ pub struct Link {
     /// The transporter's own colour (`LogisticalTransporter.getColor`, an index into
     /// `sorter::COLORS`); none lets every stack and every neighbour through.
     pub color: Option<u8>,
+    /// The links depend on something other than the blocks and their saved sides (a Diversion
+    /// Transporter's redstone), so a route through it is not cached.
+    pub volatile: bool,
 }
 
 /// `LogisticalTransporterBase.isValidTransmitterBasic`: two transporters join up when either has
@@ -200,7 +203,7 @@ impl Link {
     }
 
     pub fn of(t: &Tier, sides: &Sides, powered: bool) -> Link {
-        let mut link = Link { cost: cost(t), connect: [false; 6], send: [false; 6], color: None };
+        let mut link = Link { cost: cost(t), connect: [false; 6], send: [false; 6], color: None, volatile: t.variant == Variant::Diversion };
         for d in 0..6 {
             let on = sides.connection[d] != Connection::None
                 && (t.variant != Variant::Diversion || sides.diversion[d].met(powered));
@@ -223,10 +226,51 @@ pub enum Cell {
 
 pub trait Graph {
     fn at(&mut self, pos: Pos) -> Cell;
+    /// Whether the inventory at `inv` takes a stack of `color` through its side `side`
+    /// (`TransporterUtils.canInsert`: a machine with strict input and a colour on that side only
+    /// takes stacks of that colour). Everything takes everything by default.
+    fn takes(&mut self, _inv: Pos, _side: usize, _color: Option<u8>) -> bool {
+        true
+    }
+}
+
+/// What a cached route was asked: everything its answer depends on besides the world's topology.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct RouteKey {
+    start: Pos,
+    link: Link,
+    from: Option<usize>,
+    origin: Option<Pos>,
+    avoid: Option<Pos>,
+    only: Option<Pos>,
+    color: Option<u8>,
+}
+
+/// Cached routes (`PathfinderCache`): the answer of a search for the same question, kept until the
+/// topology changes (`clear`: a block replaced, a chunk loaded or unloaded, a transporter's sides or
+/// colour or a machine's strict input changed). A route is only cached when no Diversion Transporter
+/// was met on the way (its links follow redstone), and an answer of "no way" is cached too.
+#[derive(Debug, Default)]
+pub struct PathCache {
+    routes: std::collections::HashMap<RouteKey, Option<Hop>>,
+    pub hits: u64,
+    pub misses: u64,
+}
+
+impl PathCache {
+    pub fn clear(&mut self) {
+        self.routes.clear();
+    }
+    pub fn len(&self) -> usize {
+        self.routes.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.routes.is_empty()
+    }
 }
 
 /// Where a stack goes next.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Hop {
     pub dir: usize,
     /// The block in that direction is the inventory itself.
@@ -249,15 +293,37 @@ pub const SEARCH_LIMIT: usize = 512;
 /// anywhere on the way, so a stack does not shuttle to a full chest).
 /// Ties go to the lower side number. None when no inventory can be reached.
 pub fn route(g: &mut dyn Graph, start: Pos, link: &Link, from: Option<usize>, origin: Option<Pos>, avoid: Option<Pos>, color: Option<u8>) -> Option<Hop> {
-    route_only(g, start, link, from, origin, avoid, None, color)
+    route_only(g, start, link, from, origin, avoid, None, color, &mut false)
 }
 
 /// `route`, limited to the inventory `only` when given (a round-robin destination).
 #[allow(clippy::too_many_arguments)]
-fn route_only(g: &mut dyn Graph, start: Pos, link: &Link, from: Option<usize>, origin: Option<Pos>, avoid: Option<Pos>, only: Option<Pos>, color: Option<u8>) -> Option<Hop> {
-    search(g, start, link, from, origin, avoid, only, color, None).or_else(|| {
-        from.and_then(|_| search(g, start, link, None, origin, avoid, only, color, None))
+fn route_only(g: &mut dyn Graph, start: Pos, link: &Link, from: Option<usize>, origin: Option<Pos>, avoid: Option<Pos>, only: Option<Pos>, color: Option<u8>, volatile: &mut bool) -> Option<Hop> {
+    *volatile |= link.volatile;
+    search(g, start, link, from, origin, avoid, only, color, volatile, None).or_else(|| {
+        from.and_then(|_| search(g, start, link, None, origin, avoid, only, color, volatile, None))
     })
+}
+
+/// `route_only` through the cache.
+#[allow(clippy::too_many_arguments)]
+fn route_cached(g: &mut dyn Graph, cache: &mut Option<&mut PathCache>, start: Pos, link: &Link, from: Option<usize>, origin: Option<Pos>, avoid: Option<Pos>, only: Option<Pos>, color: Option<u8>) -> Option<Hop> {
+    let key = RouteKey { start, link: *link, from, origin, avoid, only, color };
+    if let Some(c) = cache.as_deref_mut() {
+        if let Some(hit) = c.routes.get(&key) {
+            c.hits += 1;
+            return *hit;
+        }
+        c.misses += 1;
+    }
+    let mut volatile = false;
+    let found = route_only(g, start, link, from, origin, avoid, only, color, &mut volatile);
+    if let Some(c) = cache.as_deref_mut() {
+        if !volatile {
+            c.routes.insert(key, found);
+        }
+    }
+    found
 }
 
 /// Every inventory a stack in the transporter at `start` (entered by `from`, pulled from
@@ -265,7 +331,7 @@ fn route_only(g: &mut dyn Graph, start: Pos, link: &Link, from: Option<usize>, o
 /// the round-robin list of `TransporterPathfinder.getNewRRPath`.
 pub fn destinations(g: &mut dyn Graph, start: Pos, link: &Link, from: Option<usize>, origin: Option<Pos>, color: Option<u8>) -> Vec<Pos> {
     let mut found = Vec::new();
-    search(g, start, link, from, origin, None, None, color, Some(&mut found));
+    search(g, start, link, from, origin, None, None, color, &mut false, Some(&mut found));
     found.sort();
     let mut out: Vec<Pos> = Vec::new();
     for (_, _, at) in found {
@@ -296,6 +362,7 @@ fn search(
     avoid: Option<Pos>,
     only: Option<Pos>,
     color: Option<u8>,
+    volatile: &mut bool,
     mut all: Option<&mut Vec<(u32, usize, Pos)>>,
 ) -> Option<Hop> {
     use std::cmp::Reverse;
@@ -332,7 +399,7 @@ fn search(
             let lead = if pos == start { d } else { first };
             match g.at(at) {
                 Cell::Inventory => {
-                    if link.send[d] && origin != Some(at) && avoid != Some(at) && only.is_none_or(|o| o == at) {
+                    if link.send[d] && origin != Some(at) && avoid != Some(at) && only.is_none_or(|o| o == at) && g.takes(at, cube::opposite(d), color) {
                         if let Some(all) = all.as_deref_mut() {
                             all.push((c, lead, at));
                         }
@@ -350,6 +417,7 @@ fn search(
                     if !colors_join(link.color, next.color) || !lets_pass(next.color, color) {
                         continue;
                     }
+                    *volatile |= next.volatile;
                     let nc = c + next.cost;
                     if best.get(&at).is_none_or(|&b| (nc, lead) < b) {
                         best.insert(at, (nc, lead));
@@ -453,7 +521,7 @@ pub enum Action {
 /// it asks for a route. No route, or none that accepts it, and it waits where
 /// it is for another block's time (`progress` back to 0). The caller carries
 /// out the action and, when the receiver refuses, calls `refused`.
-pub fn advance(t: &mut Transit, speed: i32, g: &mut dyn Graph, pos: Pos, link: &Link) -> Action {
+pub fn advance(t: &mut Transit, speed: i32, g: &mut dyn Graph, pos: Pos, link: &Link, mut cache: Option<&mut PathCache>) -> Action {
     if t.progress < 100 {
         t.progress = (t.progress + speed).min(1_000);
         if t.progress < 100 {
@@ -462,11 +530,11 @@ pub fn advance(t: &mut Transit, speed: i32, g: &mut dyn Graph, pos: Pos, link: &
     }
     let from = Transit::side(t.from);
     // A round-robin target first; once it cannot be reached (gone, full), any inventory.
-    let targeted = t.target.and_then(|only| route_only(g, pos, link, from, t.origin, t.refused, Some(only), t.color));
+    let targeted = t.target.and_then(|only| route_cached(g, &mut cache, pos, link, from, t.origin, t.refused, Some(only), t.color));
     if targeted.is_none() {
         t.target = None;
     }
-    match targeted.or_else(|| route(g, pos, link, from, t.origin, t.refused, t.color)) {
+    match targeted.or_else(|| route_cached(g, &mut cache, pos, link, from, t.origin, t.refused, None, t.color)) {
         Some(Hop { dir, deliver: true }) => Action::Deliver(dir),
         Some(Hop { dir, deliver: false }) => Action::Forward(dir),
         None => {
@@ -602,9 +670,16 @@ mod tests {
         lines: HashMap<Pos, (Link, Vec<(u32, Transit)>)>,
         inventories: HashMap<Pos, (u32, u32)>, // held, capacity
         speed: HashMap<Pos, i32>,
+        /// Strict input: the colour an inventory's side (position, side) wants.
+        strict: HashMap<(Pos, usize), u8>,
+        asked: usize,
     }
 
     impl Graph for World {
+        fn takes(&mut self, inv: Pos, side: usize, color: Option<u8>) -> bool {
+            self.asked += 1;
+            self.strict.get(&(inv, side)).is_none_or(|want| Some(*want) == color)
+        }
         fn at(&mut self, pos: Pos) -> Cell {
             if let Some((l, _)) = self.lines.get(&pos) {
                 Cell::Transporter(*l)
@@ -640,7 +715,7 @@ mod tests {
                 let speed = self.speed[&pos];
                 let mut keep = Vec::new();
                 for (count, mut t) in stacks.drain(..) {
-                    let action = advance(&mut t, speed, self, pos, &l);
+                    let action = advance(&mut t, speed, self, pos, &l, None);
                     match action {
                         Action::Stay => keep.push((count, t)),
                         Action::Forward(d) => {
@@ -778,11 +853,11 @@ mod tests {
         assert_eq!(destinations(&mut w, start, &link(BASIC), None, Some(end), None), vec![step(start, cube::WEST)]);
         // A stack aimed at the far chest goes east, not into the near one, and keeps its target.
         let mut t = Transit { progress: 100, target: Some(end), ..Transit::default() };
-        assert_eq!(advance(&mut t, 5, &mut w, start, &link(BASIC)), Action::Forward(cube::EAST));
+        assert_eq!(advance(&mut t, 5, &mut w, start, &link(BASIC), None), Action::Forward(cube::EAST));
         assert_eq!(arrived(&t, cube::WEST).target, Some(end));
         // A target that cannot be reached is dropped: the stack takes the cheapest way.
         let mut lost = Transit { progress: 100, target: Some([50, 0, 0]), ..Transit::default() };
-        assert_eq!(advance(&mut lost, 5, &mut w, start, &link(BASIC)), Action::Deliver(cube::WEST));
+        assert_eq!(advance(&mut lost, 5, &mut w, start, &link(BASIC), None), Action::Deliver(cube::WEST));
         assert_eq!(lost.target, None);
     }
 
@@ -974,6 +1049,99 @@ mod tests {
             assert_eq!(w.total(), total, "tick {tick}");
         }
         assert_eq!(w.inventories[&end].0, total);
+    }
+
+    fn hop(w: &mut World, start: Pos, cache: Option<&mut PathCache>, color: Option<u8>) -> Action {
+        let mut t = Transit { progress: 100, color, ..Transit::default() };
+        advance(&mut t, 5, w, start, &link(BASIC), cache)
+    }
+
+    #[test]
+    fn a_cached_route_is_used_until_the_topology_changes() {
+        let mut w = World::default();
+        let start = [0, 0, 0];
+        let end = w.line(start, cube::EAST, 3, BASIC);
+        w.inventories.insert(end, (0, 64));
+        let mut cache = PathCache::default();
+        let first = hop(&mut w, start, Some(&mut cache), None);
+        assert_eq!(first, Action::Forward(cube::EAST));
+        assert_eq!((cache.hits, cache.misses, cache.len()), (0, 1, 1));
+        // Same question: answered from the cache, the graph is not asked again.
+        let asked = w.asked;
+        assert_eq!(hop(&mut w, start, Some(&mut cache), None), first);
+        assert_eq!((cache.hits, w.asked), (1, asked));
+        // A stack of another colour is another question.
+        hop(&mut w, start, Some(&mut cache), Some(2));
+        assert_eq!(cache.misses, 2);
+        // The chest goes away; the cache still says east until it is cleared (the host clears it on
+        // every block change), then there is no way.
+        w.inventories.clear();
+        assert_eq!(hop(&mut w, start, Some(&mut cache), None), first);
+        cache.clear();
+        assert!(cache.is_empty());
+        assert_eq!(hop(&mut w, start, Some(&mut cache), None), Action::Stay);
+        // "No way" is cached as well: a chest that appears later is found after a clear.
+        assert_eq!(cache.len(), 1);
+        w.inventories.insert(end, (0, 64));
+        cache.clear();
+        assert_eq!(hop(&mut w, start, Some(&mut cache), None), Action::Forward(cube::EAST));
+    }
+
+    #[test]
+    fn a_route_through_a_diversion_transporter_is_never_cached() {
+        let mut w = World::default();
+        let start = [0, 0, 0];
+        w.lines.insert(start, (link(BASIC), Vec::new()));
+        w.lines.insert(step(start, cube::EAST), (link("mekanism:diversion_transporter"), Vec::new()));
+        w.inventories.insert([2, 0, 0], (0, 64));
+        let mut cache = PathCache::default();
+        assert_eq!(hop(&mut w, start, Some(&mut cache), None), Action::Forward(cube::EAST));
+        assert_eq!(hop(&mut w, start, Some(&mut cache), None), Action::Forward(cube::EAST));
+        assert_eq!((cache.len(), cache.hits), (0, 0));
+    }
+
+    #[test]
+    fn strict_input_sends_only_the_matching_colour_to_a_side() {
+        // One chest east of the start (adjacent), a machine north with strict input wanting colour 3
+        // on the side facing the transporter.
+        let mut w = World::default();
+        let start = [0, 0, 0];
+        w.lines.insert(start, (link(BASIC), Vec::new()));
+        let machine = step(start, cube::NORTH);
+        w.inventories.insert(machine, (0, 64));
+        w.strict.insert((machine, cube::opposite(cube::NORTH)), 3);
+        assert_eq!(hop(&mut w, start, None, Some(3)), Action::Deliver(cube::NORTH));
+        assert_eq!(hop(&mut w, start, None, Some(4)), Action::Stay);
+        assert_eq!(hop(&mut w, start, None, None), Action::Stay);
+        // Another side of the machine is unrestricted, and so is a machine without strict input.
+        w.strict.clear();
+        assert_eq!(hop(&mut w, start, None, None), Action::Deliver(cube::NORTH));
+    }
+
+    #[test]
+    fn a_cached_world_still_conserves_items_across_reloads() {
+        let mut w = World::default();
+        let end = w.line([0, 0, 0], cube::EAST, 6, BASIC);
+        w.inventories.insert(end, (0, 1_000));
+        for i in 0..4 {
+            w.lines.get_mut(&[0, 0, 0]).unwrap().1.push((8 + i, Transit::fresh(None, None)));
+        }
+        let total = w.total();
+        // The tick of the test world has no cache; this one checks the cached answers equal the
+        // searched ones for every block along the line.
+        let mut cache = PathCache::default();
+        for x in 0..6 {
+            let p = [x, 0, 0];
+            let cached = hop(&mut w, p, Some(&mut cache), None);
+            let again = hop(&mut w, p, Some(&mut cache), None);
+            let plain = hop(&mut w, p, None, None);
+            assert_eq!((cached, again), (plain, plain), "block {x}");
+        }
+        assert_eq!(cache.hits, 6);
+        for _ in 0..1_500 {
+            w.tick();
+            assert_eq!(w.total(), total);
+        }
     }
 
     #[test]
