@@ -755,7 +755,7 @@ fn bucket_on_tanks(host: &mut dyn ServerHost, pos: [i32; 3], face: [i32; 3]) -> 
 
 /// Fluid tanks take no chemicals and chemical tanks no fluids (the old `block_entity_accepts_fluid`
 /// hook; asked by `fluid_filter` for every fill).
-fn accepts_fluid(host: &mut dyn ServerHost, kind: Kind, block: &str, tank: usize, fluid: &str) -> bool {
+fn accepts_fluid(host: &mut dyn ServerHost, kind: Kind, block: &str, pos: [i32; 3], tank: usize, fluid: &str) -> bool {
     match kind {
         Kind::Tank(t) => tank::accepts(t.family, fluid),
         Kind::Generator(generator::GAS) => generator::gas_fuel(fluid).is_some(),
@@ -767,7 +767,10 @@ fn accepts_fluid(host: &mut dyn ServerHost, kind: Kind, block: &str, tank: usize
         // The plenisher places only what a world holds.
         Kind::Pump { plenisher: true } => pump::Liquid::from_id(fluid).is_some(),
         // Pipes take fluids, tubes chemicals.
-        Kind::Transmitter(t) => !t.family().is_some_and(|f| !tank::accepts(f, fluid)),
+        // An empty pipe of a network takes only that network's fluid (`transmitters::network_refuses`).
+        Kind::Transmitter(t) => {
+            !t.family().is_some_and(|f| !tank::accepts(f, fluid)) && !transmitters::network_refuses(&*host, t, pos, fluid)
+        }
         Kind::Machine(m) if m.tanks.is_some() => {
             process::accepts(host, m, &mut NATIVE.recipes.lock().unwrap(), tank, fluid)
         }
@@ -1177,7 +1180,9 @@ impl MenuPart for MachineMenu {
             let mut only_extras = upgrade::Upgrade::from_item(&item).is_some() || item_buffer(&item).is_some();
             // With tank item slots (`Machine::tail`) chemical tanks and buckets belong there, not in an input.
             if !self.0.tail.is_empty() {
-                only_extras |= itemslots::container(&item).is_some() || chemicals::bucket_fluid(&item).is_some();
+                only_extras |= itemslots::container(&item).is_some()
+                    || chemicals::bucket_fluid(&item).is_some()
+                    || (item == itemslots::EMPTY_BUCKET && self.0.tail.iter().any(|s| matches!(s.role, itemslots::Role::FluidDrain(_) | itemslots::Role::FluidRotary(_))));
             }
             event.may_place = event.may_place && !only_extras;
         } else if let Some(ok) = self.0.tail_accepts(event.slot, &item) {
@@ -1573,7 +1578,7 @@ impl Hooks for MekanismMod {
             }
             if let Some(t) = fluid_tanks(kind, block) {
                 let gate = sideconfigs::fluid_gate(kind).or_else(|| transmitters::fluid_gate(kind));
-                fluid_filter::register(r, block, t.clone(), move |host, tank, fluid| accepts_fluid(host, kind, block, tank, fluid), gate);
+                fluid_filter::register(r, block, t.clone(), move |host, pos, tank, fluid| accepts_fluid(host, kind, block, pos, tank, fluid), gate);
                 r.block_fluids(&key, t);
             }
             sideconfigs::register(r, block, kind);

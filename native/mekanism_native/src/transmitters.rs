@@ -138,6 +138,16 @@ fn with_networks<R>(dimension: &str, kind: Kind, f: impl FnOnce(&mut Networks) -
     Some(f(registry.entry((dimension.to_owned(), kind)).or_default()))
 }
 
+/// Whether the network of the pipe or tube at `pos` holds a fluid other than `fluid`, so that the fill is
+/// refused (the empty-pipe gap of Wave 5). Looks only: when the registry is held (a network tick is
+/// inserting right now) the answer is no and the fill goes through as before.
+pub(super) fn network_refuses(host: &dyn ServerHost, t: &Tier, pos: [i32; 3], fluid: &str) -> bool {
+    if matches!(t.kind, Kind::Cable | Kind::Conductor) {
+        return false;
+    }
+    with_networks(host.dimension(), t.kind, |nets| nets.refuses(pos, fluid)).unwrap_or(false)
+}
+
 /// Counts server ticks (`lib.rs` `server_tick`).
 pub(super) fn server_tick() {
     TICK.fetch_add(1, Ordering::Relaxed);

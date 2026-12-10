@@ -543,24 +543,46 @@ fn chemical_multiplier(base: &Machine, m: &Machine, up: &Installed, used: u32, p
     }
 }
 
+/// Moves the item of slot `at` on to its `out` slot when that one takes it whole (`merged`); true when moved.
+fn hand_on(host: &dyn Host, items: &mut [Option<ItemStack>], at: usize, out: Option<usize>) -> bool {
+    let Some(out) = out else { return false };
+    let Some(stack) = items[at].clone() else { return false };
+    let Some(placed) = merged(host, items[out].as_ref(), &stack) else { return false };
+    items[out] = Some(placed);
+    items[at] = None;
+    true
+}
+
 /// The machine's tank item slots (`itemslots.rs`), once a tick: chemical items fill or drain their
-/// tank, a bucket in the fluid slot empties into its tank and leaves the empty bucket in the output slot.
-fn tank_slots(host: &mut dyn ServerHost, m: &Machine, recipes: &mut Recipes, items: &mut [Option<ItemStack>], fluids: &mut [Fluid]) {
+/// tank, a bucket in a fluid slot empties into or fills from its tank, and the item moves on to the slot's
+/// output slot when it has one (a bucket goes there whenever it changed; a chemical item only in the
+/// Rotary Condensentrator, once it is empty or full, as `fillTankFromSlot(outputSlot)`). `rotary` is the
+/// Rotary Condensentrator's mode (fluid into chemical).
+fn tank_slots(host: &mut dyn ServerHost, m: &Machine, recipes: &mut Recipes, items: &mut [Option<ItemStack>], fluids: &mut [Fluid], rotary: bool) {
     let Some(t) = m.tanks else { return };
     let start = m.tail_start();
     for (i, slot) in m.tail.iter().enumerate() {
         let at = start + i;
+        let out = slot.out.map(|o| start + o);
         let Some(stack) = items[at].as_ref() else { continue };
         let item = compat::item_id(host, stack);
-        match slot.role {
-            Role::Output => {}
+        // What the slot does this tick: the Rotary's follow its mode.
+        let role = match slot.role {
+            Role::ChemicalRotary(tank) if rotary => Role::ChemicalDrain(tank),
+            Role::ChemicalRotary(tank) => Role::ChemicalFill(tank),
+            Role::FluidRotary(tank) if rotary => Role::FluidFill(tank),
+            Role::FluidRotary(tank) => Role::FluidDrain(tank),
+            other => other,
+        };
+        match role {
+            Role::Output | Role::FluidRotary(_) | Role::ChemicalRotary(_) => {}
             Role::ChemicalFill(tank) | Role::ChemicalDrain(tank) => {
                 let Some(c) = itemslots::container(&item) else { continue };
                 let mut held = super::items::fluid_of(stack);
-                let moved = if matches!(slot.role, Role::ChemicalDrain(_)) {
+                let moved = if matches!(role, Role::ChemicalDrain(_)) {
                     itemslots::drain_into_item(&mut fluids[tank], &mut held, &c)
                 } else {
-                    let ok = held.0.as_deref().is_some_and(|id| accepts(host, m, recipes, tank, id));
+                    let ok = held.0.as_deref().is_some_and(|id| accepts_filling(host, m, recipes, tank, id, fluids));
                     itemslots::fill_from_item(&mut fluids[tank], t.tanks[tank].max, &mut held, &c, &|_| ok)
                 };
                 if moved > 0 && !c.infinite {
@@ -568,22 +590,31 @@ fn tank_slots(host: &mut dyn ServerHost, m: &Machine, recipes: &mut Recipes, ite
                         super::items::set_fluid(stack, held.0.as_deref(), held.1);
                     }
                 }
+                // Rotary: the item is done when empty (fill) or full (drain).
+                let done = if matches!(role, Role::ChemicalDrain(_)) { held.1 >= c.capacity } else { held.0.is_none() };
+                if moved > 0 && done && !c.infinite {
+                    hand_on(host, items, at, out);
+                }
             }
             Role::FluidFill(tank) => {
                 let Some(fluid) = chemicals::bucket_fluid(&item) else { continue };
                 let Some(empty) = compat::stack_of(host, itemslots::EMPTY_BUCKET, 1) else { continue };
-                // The empty bucket goes to the output slot when the machine has one (Washer); without one
-                // (Separator, as upstream) it replaces a single bucket in place.
-                let out = m.tail.iter().position(|s| s.role == Role::Output).map(|o| start + o);
-                let placed = match out {
-                    Some(out) => merged(host, items[out].as_ref(), &empty).map(|p| (out, p)),
-                    None if stack.count() == 1 => Some((at, empty)),
-                    None => None,
-                };
-                let Some((to, placed)) = placed else { continue };
+                let Some((to, placed)) = bucket_target(host, items, at, out, empty) else { continue };
                 let ok = accepts(host, m, recipes, tank, fluid);
                 if itemslots::empty_bucket(&mut fluids[tank], t.tanks[tank].max, &item, &|_| ok).is_some() {
-                    let rest = shrink(stack, 1);
+                    let rest = items[at].as_ref().and_then(|s| shrink(s, 1));
+                    if to != at {
+                        items[at] = rest;
+                    }
+                    items[to] = Some(placed);
+                }
+            }
+            Role::FluidDrain(tank) => {
+                let Some(bucket) = fluids[tank].id.as_deref().and_then(chemicals::fluid_bucket) else { continue };
+                let Some(full) = compat::stack_of(host, &bucket, 1) else { continue };
+                let Some((to, placed)) = bucket_target(host, items, at, out, full) else { continue };
+                if itemslots::fill_bucket(&mut fluids[tank], &item).is_some() {
+                    let rest = items[at].as_ref().and_then(|s| shrink(s, 1));
                     if to != at {
                         items[at] = rest;
                     }
@@ -592,6 +623,28 @@ fn tank_slots(host: &mut dyn ServerHost, m: &Machine, recipes: &mut Recipes, ite
             }
         }
     }
+}
+
+/// Where the bucket a fluid slot makes goes and what lands there: the output slot when the slot has one
+/// and the bucket fits, else (no output slot) a lone bucket is replaced in place. None when it has no place.
+fn bucket_target(host: &dyn Host, items: &[Option<ItemStack>], at: usize, out: Option<usize>, made: ItemStack) -> Option<(usize, ItemStack)> {
+    match out {
+        Some(out) => merged(host, items[out].as_ref(), &made).map(|p| (out, p)),
+        None if items[at].as_ref().is_some_and(|s| s.count() == 1) => Some((at, made)),
+        None => None,
+    }
+}
+
+/// `accepts` for a fill from an item, which knows both tanks: an Infuser or Mixer input tank also needs
+/// a recipe with what the other tank holds (`machine::pair_allows`).
+fn accepts_filling(host: &mut dyn ServerHost, m: &Machine, recipes: &mut Recipes, tank: usize, fluid: &str, fluids: &[Fluid]) -> bool {
+    if m.op != Op::Infuse {
+        return accepts(host, m, recipes, tank, fluid);
+    }
+    let h: &dyn Host = &*host;
+    let pairs: Vec<(&str, &str)> = recipes.infusing(h, m.recipe).iter().map(|r| (r.left.0.as_str(), r.right.0.as_str())).collect();
+    let other = fluids.get(1 - tank.min(1)).and_then(|f| f.id.as_deref());
+    machine::pair_allows(&pairs, fluid, other.filter(|_| tank < 2))
 }
 
 /// The buffer type a recipe's chemical is, if the machine's buffer takes it.
@@ -649,7 +702,7 @@ pub fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, m: &Mac
         }
     }
 
-    tank_slots(host, m, recipes, &mut items, &mut fluids);
+    tank_slots(host, m, recipes, &mut items, &mut fluids, mode);
     let chem_tank = m.chemical_tank();
     let h: &dyn Host = &*host;
     let extra = |n: u32, test: &dyn Fn(&ItemStack) -> bool| {
@@ -841,11 +894,14 @@ pub fn container(m: &Machine) -> ModContainer {
     let side: Vec<usize> = second.or(m.input).into_iter().collect();
     let mut inputs: Vec<usize> = second.into_iter().collect();
     inputs.extend(m.input);
+    // The tank item slots take items in through a side that reaches them (`sideconfigs::machine_items`);
+    // the legacy faces below do not list them, so a machine without a saved config behaves as before.
+    inputs.extend(m.tail_where_not_output());
     ModContainer {
         slots: m.all_slots(),
         faces: [m.outputs(), m.input.into_iter().collect(), side.clone(), side.clone(), side.clone(), side],
         inputs,
-        outputs: m.outputs(),
+        outputs: m.item_outputs(),
         menu: Some(m.menu.to_owned()),
     }
 }

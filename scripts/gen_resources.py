@@ -725,16 +725,24 @@ item('configurator', stack=1)
 # (checked by its test `menu_files_match_the_table`).
 # Wave 7: tank item slots (`itemslots.rs`, `machine.rs` `tail`) follow the three extras so no saved slot moves.
 TAIL_SLOTS = {'chemical_oxidizer': 1, 'chemical_infuser': 3, 'chemical_washer': 3, 'electrolytic_separator': 3,
-              'chemical_dissolution_chamber': 2, 'chemical_crystallizer': 1, 'isotopic_centrifuge': 2}
+              'chemical_dissolution_chamber': 2, 'chemical_crystallizer': 1, 'isotopic_centrifuge': 2,
+              # Wave 8
+              'rotary_condensentrator': 4, 'nutritional_liquifier': 2, 'pigment_extractor': 1, 'pigment_mixer': 3,
+              'painting_machine': 1, 'solar_neutron_activator': 2}
+# Tail slots that only take what another slot hands on (`Role::Output`), by tail index: take-only `results`.
+TAIL_RESULTS = {'chemical_washer': [1], 'rotary_condensentrator': [1, 3], 'nutritional_liquifier': [1]}
 for m in ['metallurgic_infuser', *MACHINE_MENUS, *CHEMICAL_MENUS]:
     if m == 'solar_neutron_activator':
+        # No energy or upgrade slots: only the tank item slots (Wave 8).
+        menu_file = ROOT / 'content' / NS / f'data/{NS}/horizon/menu/{m}.json'
+        menu = json.loads(menu_file.read_text(encoding='utf-8'))
+        menu['slots'] += TAIL_SLOTS[m]
+        put(f'data/{NS}/horizon/menu/{m}.json', menu)
         continue
     menu_file = ROOT / 'content' / NS / f'data/{NS}/horizon/menu/{m}.json'
     menu = json.loads(menu_file.read_text(encoding='utf-8'))
     menu['results'] = [*menu['results'], menu['slots'] + 2]
-    # The Washer's empty-bucket slot (tail index 1) is take-only.
-    if m == 'chemical_washer':
-        menu['results'] = [*menu['results'], menu['slots'] + 3 + 1]
+    menu['results'] = [*menu['results'], *(menu['slots'] + 3 + i for i in TAIL_RESULTS.get(m, []))]
     menu['slots'] += 3 + TAIL_SLOTS.get(m, 0)
     menu['data_slots'] += 5
     put(f'data/{NS}/horizon/menu/{m}.json', menu)
