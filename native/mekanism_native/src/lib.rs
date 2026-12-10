@@ -1166,7 +1166,8 @@ impl MenuPart for MachineMenu {
         }
         let item = compat::item_id(host, event.stack);
         if self.0.energy_slot() == Some(event.slot) {
-            event.may_place = event.may_place && item_buffer(&item).is_some();
+            event.may_place = event.may_place
+                && (item_buffer(&item).is_some() || process::energy_slot_accepts(host, &mut NATIVE.recipes.lock().unwrap(), event.stack));
         } else if self.0.upgrade_slot() == Some(event.slot) {
             event.may_place = event.may_place && upgrade::Upgrade::from_item(&item).is_some_and(|k| self.0.supports(k));
         } else if self.0.upgrade_out_slot() != Some(event.slot) && event.slot < self.0.slots() {

@@ -76,7 +76,9 @@ MACHINE_RECIPES = {'mekanism:metallurgic_infusing', 'mekanism:chemical_conversio
                    'mekanism:painting', 'mekanism:reaction', 'mekanism:centrifuging', 'mekanism:activating',
                    'mekanism:nucleosynthesizing'}
 # W8: Mekanism's special crafting recipes, crafting serializers registered by native/mekanism_native/src/crafting_recipes.rs.
-SPECIAL_CRAFTING = {'mekanism:bin_extract', 'mekanism:bin_insert', 'mekanism:clear_configuration'}
+SPECIAL_CRAFTING = {'mekanism:bin_extract', 'mekanism:bin_insert', 'mekanism:clear_configuration',
+                    # W8: read by process.rs `charge_from_slot` (energy slots), shipped as upstream's.
+                    'mekanism:energy_conversion'}
 # Recipes whose `input` and `output` are both chemicals.
 CHEMICAL_TO_CHEMICAL = {'mekanism:centrifuging', 'mekanism:activating'}
 # Chemicals with Mekanism's infuse-type attribute: what the Metallurgic Infuser takes.

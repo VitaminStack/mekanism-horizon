@@ -65,11 +65,30 @@ fn manage_upgrades(host: &dyn Host, m: &Machine, items: &mut [Option<ItemStack>]
     }
 }
 
-/// The energy slot: an Energy Tablet or cube gives the machine energy, at its charge rate.
-fn charge_from_slot(host: &dyn Host, m: &Machine, items: &mut [Option<ItemStack>], energy: &mut i32) {
+/// The energy slot: an Energy Tablet or cube gives the machine energy, at its charge rate; any other
+/// item with an energy conversion recipe (redstone) is used up for its energy when it all fits
+/// (`EnergyInventorySlot.fillContainerOrConvert`).
+fn charge_from_slot(host: &dyn Host, m: &Machine, items: &mut [Option<ItemStack>], energy: &mut i32, recipes: &mut Recipes) {
     let Some(slot) = m.energy_slot() else { return };
     let Some(stack) = items[slot].as_mut() else { return };
-    let Some((_, rate)) = item_buffer(&compat::item_id(host, stack)) else { return };
+    let Some((_, rate)) = item_buffer(&compat::item_id(host, stack)) else {
+        let found = recipes
+            .energy_conversions(host)
+            .iter()
+            .find(|c| c.input.test(host, stack) && stack.count() >= c.count)
+            .map(|c| (c.count, c.output));
+        if let Some((count, output)) = found
+            && let Some((now, left)) = crate::special_recipes::convert_energy(*energy, m.capacity(), stack.count(), count, output)
+        {
+            *energy = now;
+            if left > 0 {
+                let _ = stack.set_count(left);
+            } else {
+                items[slot] = None;
+            }
+        }
+        return;
+    };
     let held = compat::custom_data(stack).map_or(0, |d| read_energy(&d, ITEM_ENERGY)).max(0);
     let moved = upgrade::charge(*energy, m.capacity(), held, rate);
     if moved > 0 {
@@ -79,6 +98,11 @@ fn charge_from_slot(host: &dyn Host, m: &Machine, items: &mut [Option<ItemStack>
         d.insert(key(&d, ITEM_ENERGY), Tag::Int(held - moved));
         compat::set_custom_data(stack, d);
     }
+}
+
+/// Whether `stack` is an energy item or has an energy conversion: what an energy slot takes.
+pub fn energy_slot_accepts(host: &dyn Host, recipes: &mut Recipes, stack: &ItemStack) -> bool {
+    item_buffer(&compat::item_id(host, stack)).is_some() || recipes.energy_conversions(host).iter().any(|c| c.input.test(host, stack))
 }
 
 /// Block entity NBT of a machine with a chemical buffer: `Buffer::types`
@@ -618,7 +642,7 @@ pub fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, m: &Mac
     let upgraded = m.upgraded(&up);
     let m = &upgraded;
     let mut energy = read_energy(&entity.nbt, ENERGY).clamp(0, m.capacity());
-    charge_from_slot(host, m, &mut items, &mut energy);
+    charge_from_slot(host, m, &mut items, &mut energy, recipes);
     let mut progress = read_energy(&entity.nbt, PROGRESS).clamp(0, m.max_progress());
     let mut used = read_energy(&entity.nbt, USED_SO_FAR).max(0) as u32;
     // Redstone control (`isRedstoneActivated`); the Solar Neutron Activator is not gated.

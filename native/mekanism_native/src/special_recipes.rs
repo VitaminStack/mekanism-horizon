@@ -161,6 +161,15 @@ pub fn clear_configuration<'a>(grid: &[Option<Vec<&'a str>>]) -> Option<Vec<&'a 
     (!keys.is_empty()).then_some(keys)
 }
 
+/// `EnergyInventorySlot.fillContainerOrConvert`: `need` of the `have` items in the slot become `output`
+/// FE when all of it fits into the container; returns the new energy and the items left.
+pub fn convert_energy(energy: i32, capacity: i32, have: u32, need: u32, output: i32) -> Option<(i32, u32)> {
+    if need == 0 || have < need || output <= 0 || energy.checked_add(output)? > capacity {
+        return None;
+    }
+    Some((energy + output, have - need))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -252,5 +261,14 @@ mod tests {
         assert!(clear_configuration(&[Some(vec!["horizon_energy", "mekanism_upgrade_speed"])]).is_none());
         assert!(clear_configuration(&[None, None]).is_none());
         assert!(clear_configuration(&[Some(vec![])]).is_none());
+    }
+
+    #[test]
+    fn energy_conversion_needs_room_for_the_whole_output() {
+        assert_eq!(convert_energy(0, 20_000, 3, 1, 10_000), Some((10_000, 2)));
+        assert_eq!(convert_energy(10_001, 20_000, 3, 1, 10_000), None, "no partial conversion");
+        assert_eq!(convert_energy(10_000, 20_000, 1, 1, 10_000), Some((20_000, 0)));
+        assert_eq!(convert_energy(0, 20_000, 0, 1, 10_000), None);
+        assert_eq!(convert_energy(i32::MAX, i32::MAX, 1, 1, 10), None, "no overflow");
     }
 }
