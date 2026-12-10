@@ -7,7 +7,7 @@ Built; `cargo check` and `cargo test --lib` (512 tests) run locally on Linux aga
 |---|---|---|---|
 | Digital Miner | Speed 8, Energy 8, Anchor 1 | ticks per mine `getTicks(80)`; use `getEnergyPerTick(40)` then silk/radius/height factors; anchor = chunk tickets of the miner's chunk and the target chunk | `TileEntityDigitalMiner.recalculateUpgrades`, `MinerEnergyContainer.calculateEnergyPerTick`, `TileEntityDigitalMiner.getChunkSet`, tag `upgrade_support/digital_miner` |
 | Electric Pump | Speed 8, Energy 8, Filter 1 | ticks `getTicks(19)`, use `getEnergyPerTick(2)`; a water source gives 10 mB heavy water (`heavyWaterAmount` = bucket/100), room check by `estimateIncrementAmount` | `TileEntityElectricPump` (`getOutput`, `suck`, `recalculateUpgrades`), `GeneralConfig.pumpHeavyWaterAmount`, tag `electric_pump` |
-| Fluidic Plenisher | Speed 8, Energy 8 | ticks `getTicks(20)`, use | `TileEntityFluidicPlenisher`, `SIMPLE_MACHINE_UPGRADES` |
+| Fluidic Plenisher | Speed 8, Energy 8 | ticks `getTicks(20)`, use | `TileEntityFluidicPlenisher` (`recalculateUpgrades`), `MekanismBlockTypes.FLUIDIC_PLENISHER` `.with(AttributeUpgradeSupport.SIMPLE_MACHINE_UPGRADES)` (tag `upgrade_support/simple_machine` = energy, speed; no datagen tag of its own) |
 | Factories (32) | Speed, Energy, Muffling, Chemical on purifying/injecting | as the base machine (`MachineEntry.upgraded`); per-tick chemical per process as on the machines (Poisson on purifying/injecting, constant use on compressing/infusing, `usedSoFar` per process in `mekanism_factory_used`) | `TileEntityFactory`, `TileEntityItemStackChemicalToItemStackFactory`, `Factory` attribute |
 
 Slots and screens: Miner slots 36/37 under the filters (screen 288 -> 308 high), pumps slots 1/2 (slot 0 is the hidden placeholder) at (136, 18/40), factories after the last work slot (screens +22 high). The upgrade buttons `S2 E0 A1` show the count and take one out on click, as on the machines. Shared code: `upgradehost.rs` (install and uninstall, used by `process.rs` too), `lib.rs` `UpgradeMenu` (slot rules: the upgrade slot takes the block's kinds, the other slots refuse upgrade items so a shift-click reaches it).
@@ -39,3 +39,5 @@ Energy: Horizon's buffer is one size per block type. The pump/plenisher/factory 
 5. Tier Installer on a machine with upgrades and items in its upgrade/energy slot: the factory has the upgrades, the slot items drop.
 6. Break each block (also by explosion): the item keeps upgrades and energy; place it again.
 7. Shift-click an upgrade from the inventory into each of these screens: it lands in the upgrade slot.
+
+- Radioactive contents are not kept on the item (`persist::collect_of`): they leave as a radiation source on removal.

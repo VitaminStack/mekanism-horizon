@@ -47,6 +47,18 @@ pub fn collect(nbt: &Compound) -> Compound {
     kept
 }
 
+/// `collect` of a block entity: radioactive contents are let out as radiation on removal
+/// (`radiations::dumped_by`), so the item does not keep them as well.
+pub fn collect_of(id: &str, nbt: &Compound) -> Compound {
+    let mut kept = collect(nbt);
+    if super::radiations::dumped_by(id, nbt, false) > 0.0 {
+        for name in [BUFFER, BUFFER_TYPE, "fluids"] {
+            kept.remove(&key(&kept, name));
+        }
+    }
+    kept
+}
+
 /// Writes kept entries back into a placed block entity's NBT (only the known names, whatever the
 /// item's data holds).
 pub fn restore(nbt: &mut Compound, kept: &Compound) {

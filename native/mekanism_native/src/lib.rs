@@ -1357,7 +1357,7 @@ impl MekanismNative {
                     self.broken_tanks.lock().unwrap().insert(place, tanks::contents(&entity.nbt));
                 }
                 k if keeps_state(k) => {
-                    let kept = persist::collect(&entity.nbt);
+                    let kept = persist::collect_of(&entity.id, &entity.nbt);
                     let mut map = self.broken_machines.lock().unwrap();
                     if kept.is_empty() {
                         map.remove(&place);
@@ -1404,7 +1404,7 @@ impl MekanismNative {
         let live = || {
             host.mod_block_entity(pos)
                 .filter(|e| keeps_state(kind(&e.id)))
-                .map(|e| (Some(e.id.clone()), persist::collect(&e.nbt)))
+                .map(|e| (Some(e.id.clone()), persist::collect_of(&e.id, &e.nbt)))
         };
         if let Some((only, kept)) = snapshot.map(|k| (None, k)).or_else(live).filter(|(_, k)| !k.is_empty()) {
             for drop in event.drops.iter_mut() {
