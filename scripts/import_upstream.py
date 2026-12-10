@@ -75,6 +75,10 @@ MACHINE_RECIPES = {'mekanism:metallurgic_infusing', 'mekanism:chemical_conversio
                    'mekanism:crystallizing', 'mekanism:pigment_extracting', 'mekanism:pigment_mixing',
                    'mekanism:painting', 'mekanism:reaction', 'mekanism:centrifuging', 'mekanism:activating',
                    'mekanism:nucleosynthesizing'}
+# W8: Mekanism's special crafting recipes, crafting serializers registered by native/mekanism_native/src/crafting_recipes.rs.
+SPECIAL_CRAFTING = {'mekanism:bin_extract', 'mekanism:bin_insert', 'mekanism:clear_configuration',
+                    # W8: read by process.rs `charge_from_slot` (energy slots), shipped as upstream's.
+                    'mekanism:energy_conversion'}
 # Recipes whose `input` and `output` are both chemicals.
 CHEMICAL_TO_CHEMICAL = {'mekanism:centrifuging', 'mekanism:activating'}
 # Chemicals with Mekanism's infuse-type attribute: what the Metallurgic Infuser takes.
@@ -327,6 +331,8 @@ def main(up):
                 # type yet, so it is plain shaped crafting: a crafted cube starts empty.
                 recipe['type'] = 'minecraft:crafting_shaped'
                 text = json.dumps(recipe, indent=2)
+            elif kind in SPECIAL_CRAFTING:
+                pass  # shipped as upstream's `{"type": ...}`
             elif kind in MACHINE_RECIPES:
                 # Read by native/mekanism_native (Horizon keeps mod recipe types as their JSON).
                 # Conversions only into a machine's buffer; the others feed later machines.

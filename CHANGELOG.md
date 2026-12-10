@@ -4,13 +4,19 @@ All notable changes, grouped by milestone from [TODO.md](TODO.md). Source: Git h
 
 Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon `8a268c6` (2026-12-07; until 0.3.0 Nightly 2026-11-08 `fdc87ae`).
 
-## [Unreleased] (as of 2026-12-09)
+## [Unreleased] (as of 2026-12-10)
 
 ### Wave 8: transporter path cache, strict input colours (M08)
 Built, `cargo check` and `cargo test --lib` pass (local, Horizon `11cd443`), not tested in game; details, gaps and in-game checklist in `docs/sessions/w8-logistics-2.md`.
 - Logistical Transporters cache their routes per dimension (`transporter::PathCache`, upstream `PathfinderCache`); the cache is dropped on every block replacement, chunk load/unload, transporter side or colour change and strict input change; routes through Diversion Transporters are never cached.
 - Machine strict input (`TileComponentEjector.strictInput`/`inputColors`): a new "Input" row on the machine's I/O panel sets a colour per side and the strict toggle; a Logistical Transporter only delivers a stack to a machine side whose colour matches (or is unset). Menu files get 3 more data entries (`sideconfig::STRICT_LEN`).
 - Bin: upstream has no side config or redstone control (`createBin` removes redstone, no `withSideConfig`), so nothing to port; items with components stay refused (host item calls work by item id).
+
+### Wave 8: native work behind missing parity entries
+Built, compiles and `cargo test --lib` passes (514 tests, Linux, SDK `11cd4438`), not tested in game; `docs/sessions/w8-missing-native.md`.
+- Special crafting recipes `mekanism:bin_extract`, `bin_insert`, `clear_configuration` as crafting serializers (`special_recipes.rs`, `crafting_recipes.rs`).
+- Energy conversion (`mekanism:energy_conversion`: redstone dust and block) in the energy slot of the `process.rs` machines.
+- Parity: done 12,510 -> 12,515, missing 370 -> 365 (sulfuric acid conversion, damage-type tags and the bin insert follow-up stay, reasons in the session doc).
 
 ### Wave 7: content parity (M13)
 Built, not tested in game; values, gaps and checklist in `docs/sessions/w7-content-parity.md`.

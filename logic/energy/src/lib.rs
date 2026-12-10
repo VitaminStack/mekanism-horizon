@@ -76,6 +76,8 @@ pub mod module;
 /// Bins (M08).
 #[path = "../../../native/mekanism_native/src/bin.rs"]
 pub mod bin;
+#[path = "../../../native/mekanism_native/src/special_recipes.rs"]
+pub mod special_recipes;
 
 /// Oredictionificator rules and its generated tag table (M08).
 #[path = "../../../native/mekanism_native/src/oredict_tags.rs"]

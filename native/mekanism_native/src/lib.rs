@@ -55,6 +55,8 @@ mod bin;
 mod boiler;
 mod boilers;
 mod bins;
+mod crafting_recipes;
+mod special_recipes;
 mod card;
 mod cardboard;
 mod cardboards;
@@ -1180,7 +1182,8 @@ impl MenuPart for MachineMenu {
         }
         let item = compat::item_id(host, event.stack);
         if self.0.energy_slot() == Some(event.slot) {
-            event.may_place = event.may_place && item_buffer(&item).is_some();
+            event.may_place = event.may_place
+                && (item_buffer(&item).is_some() || process::energy_slot_accepts(host, &NATIVE.recipes, event.stack));
         } else if self.0.upgrade_slot() == Some(event.slot) {
             event.may_place = event.may_place && upgrade::Upgrade::from_item(&item).is_some_and(|k| self.0.supports(k));
         } else if self.0.upgrade_out_slot() != Some(event.slot) && event.slot < self.0.slots() {
@@ -1606,6 +1609,9 @@ impl Hooks for MekanismMod {
             if let Some(path) = id.strip_prefix("mekanism:") {
                 r.declare_fluid(path);
             }
+        }
+        for (id, kind) in crafting_recipes::KINDS {
+            r.register_crafting_recipe_serializer(id, kind);
         }
         for &block in content_ids::BLOCKS {
             let Some(kind) = kind(block) else { continue };
