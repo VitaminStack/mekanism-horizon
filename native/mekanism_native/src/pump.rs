@@ -30,6 +30,7 @@
 use std::collections::HashSet;
 
 use super::chemicals;
+use super::upgrade;
 
 pub const PUMP: &str = "mekanism:electric_pump";
 pub const PLENISHER: &str = "mekanism:fluidic_plenisher";
@@ -45,6 +46,54 @@ pub const PUMP_TICKS: i32 = 19;
 pub const PLENISHER_TICKS: i32 = 20;
 pub const PUMP_RATE: i32 = 256;
 pub const PUMP_RANGE: f64 = 80.0;
+/// `GeneralConfig.heavyWaterAmount` (`BUCKET_VOLUME / 100`): what a water source gives with the Filter upgrade.
+pub const HEAVY_WATER: i32 = BUCKET / 100;
+pub const HEAVY_WATER_ID: &str = "mekanism:heavy_water";
+
+/// The usage and the ticks per operation with `speed` and `energy` upgrades (`UpgradeUtils`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rates {
+    pub usage: i32,
+    pub ticks: i32,
+}
+
+impl Rates {
+    pub fn new(base_ticks: i32, speed: u32, energy: u32) -> Rates {
+        Rates {
+            usage: upgrade::energy_per_tick(USAGE as u64, speed, energy).min(i32::MAX as u64) as i32,
+            ticks: upgrade::ticks(base_ticks as u32, speed) as i32,
+        }
+    }
+
+    pub fn pump(speed: u32, energy: u32) -> Rates {
+        Rates::new(PUMP_TICKS, speed, energy)
+    }
+
+    pub fn plenisher(speed: u32, energy: u32) -> Rates {
+        Rates::new(PLENISHER_TICKS, speed, energy)
+    }
+
+    /// `MachineEnergyContainer`: `usage * max(STORAGE_MULTIPLIER 4, ticks)` once an upgrade changed the use
+    /// (`machine.rs` `upgraded`), else 4 x usage.
+    pub fn capacity(&self, speed: u32, energy: u32) -> i32 {
+        if speed == 0 && energy == 0 {
+            CAPACITY
+        } else {
+            (self.usage as i64 * 4i64.max(self.ticks as i64)).min(i32::MAX as i64) as i32
+        }
+    }
+}
+
+/// The most energy any upgrades let a pump or plenisher store: what Horizon's static buffer is declared
+/// with (the tick keeps the stored energy within the upgraded capacity).
+pub fn max_capacity() -> i32 {
+    let (s, e) = (upgrade::Upgrade::Speed.max(), upgrade::Upgrade::Energy.max());
+    (0..=s)
+        .flat_map(|s| (0..=e).map(move |e| (s, e)))
+        .flat_map(|(s, e)| [Rates::pump(s, e).capacity(s, e), Rates::plenisher(s, e).capacity(s, e)])
+        .max()
+        .unwrap_or(CAPACITY)
+}
 pub const MAX_NODES: usize = 4_000;
 
 pub type Pos = [i32; 3];
@@ -81,6 +130,11 @@ pub enum Liquid {
 }
 
 impl Liquid {
+    /// Heavy water, if the package has it as a world fluid.
+    pub fn heavy_water() -> Option<Liquid> {
+        Liquid::from_id(HEAVY_WATER_ID)
+    }
+
     pub fn id(self) -> &'static str {
         match self {
             Liquid::Water => chemicals::WATER,
@@ -137,13 +191,21 @@ impl Tank {
     }
 
     /// A bucket of `liquid` fits (the tank is empty or holds the same).
+    fn fits(&self, liquid: Liquid, amount: i32) -> bool {
+        self.room() >= amount && (self.amount == 0 || self.id.as_deref() == Some(liquid.id()))
+    }
+
+    fn add(&mut self, liquid: Liquid, amount: i32) {
+        self.id = Some(liquid.id().to_owned());
+        self.amount += amount;
+    }
+
     fn fits_bucket(&self, liquid: Liquid) -> bool {
-        self.room() >= BUCKET && (self.amount == 0 || self.id.as_deref() == Some(liquid.id()))
+        self.fits(liquid, BUCKET)
     }
 
     fn add_bucket(&mut self, liquid: Liquid) {
-        self.id = Some(liquid.id().to_owned());
-        self.amount += BUCKET;
+        self.add(liquid, BUCKET);
     }
 
     fn take_bucket(&mut self) {
@@ -178,6 +240,9 @@ pub struct Pump {
     pub operating: i32,
     pub tank: Tank,
     pub state: PumpState,
+    pub rates: Rates,
+    /// The Filter upgrade: a water source gives heavy water (`getOutput`).
+    pub filter: bool,
 }
 
 fn distance(a: Pos, b: Pos) -> f64 {
@@ -189,14 +254,19 @@ impl Pump {
     /// One bucket from the source block at `pos`, into the tank: only the fluid
     /// being pumped, only whole, and a source that stays is not removed.
     fn suck(&mut self, world: &mut dyn PumpWorld, pos: Pos, add_node: bool) -> bool {
-        let Some(liquid) = world.source(pos) else { return false };
-        if self.state.active.is_some_and(|a| a != liquid) || !self.tank.fits_bucket(liquid) {
+        let Some(source) = world.source(pos) else { return false };
+        // `getOutput`: with the filter a water source gives heavy water, in small amounts.
+        let (liquid, amount) = match Liquid::heavy_water().filter(|_| self.filter && source == Liquid::Water) {
+            Some(heavy) => (heavy, HEAVY_WATER),
+            None => (source, BUCKET),
+        };
+        if self.state.active.is_some_and(|a| a != liquid) || !self.tank.fits(liquid, amount) {
             return false;
         }
-        if !world.infinite(liquid) {
+        if !world.infinite(source) {
             world.remove(pos);
         }
-        self.tank.add_bucket(liquid);
+        self.tank.add(liquid, amount);
         self.state.active = Some(liquid);
         if add_node && !self.state.nodes.contains(&pos) {
             self.state.nodes.push(pos);
@@ -231,13 +301,15 @@ impl Pump {
     /// The energy is spent only while a fluid is being pumped or when this
     /// operation took a block, as Mekanism's. Returns whether it was spent.
     pub fn tick(&mut self, world: &mut dyn PumpWorld, origin: Pos, shuffle: &mut dyn FnMut(&mut Vec<Pos>)) -> bool {
-        let room = self.tank.amount == 0 || self.tank.room() >= BUCKET;
-        if !room || self.energy < USAGE {
+        // `estimateIncrementAmount`: heavy water comes in small amounts, everything else by the bucket.
+        let step = if self.tank.id.as_deref() == Some(HEAVY_WATER_ID) { HEAVY_WATER } else { BUCKET };
+        let room = self.tank.amount == 0 || self.tank.room() >= step;
+        if !room || self.energy < self.rates.usage {
             return false;
         }
         let mut used = self.state.active.is_some();
         self.operating += 1;
-        if self.operating >= PUMP_TICKS {
+        if self.operating >= self.rates.ticks {
             self.operating = 0;
             if self.find(world, origin, shuffle) {
                 used = true;
@@ -246,7 +318,7 @@ impl Pump {
             }
         }
         if used {
-            self.energy -= USAGE;
+            self.energy -= self.rates.usage;
         }
         used
     }
@@ -298,6 +370,7 @@ pub struct Plenisher {
     pub operating: i32,
     pub tank: Tank,
     pub state: PlenState,
+    pub rates: Rates,
 }
 
 impl Plenisher {
@@ -347,12 +420,12 @@ impl Plenisher {
     /// while walking and for a refill. Returns whether it was spent.
     pub fn tick(&mut self, world: &mut dyn PlenWorld, origin: Pos) -> bool {
         let Some(liquid) = self.tank.id.as_deref().and_then(Liquid::from_id) else { return false };
-        if self.tank.amount < BUCKET || self.energy < USAGE {
+        if self.tank.amount < BUCKET || self.energy < self.rates.usage {
             return false;
         }
         let mut used = false;
         self.operating += 1;
-        if self.operating >= PLENISHER_TICKS {
+        if self.operating >= self.rates.ticks {
             self.operating = 0;
             if self.state.finished {
                 let below = add(origin, [0, -1, 0]);
@@ -368,7 +441,7 @@ impl Plenisher {
             used = true;
         }
         if used {
-            self.energy -= USAGE;
+            self.energy -= self.rates.usage;
         }
         used
     }
@@ -394,19 +467,48 @@ pub const DATA_USED: usize = 3;
 pub const DATA_FACING: usize = 4;
 /// The plenisher's walk is over.
 pub const DATA_FINISHED: usize = 5;
-pub const DATA_LEN: usize = 6;
+/// The energy capacity now (upgrades change it) and the usage per tick.
+pub const DATA_CAPACITY: usize = 6;
+pub const DATA_USAGE: usize = 7;
+/// The installed upgrades: speed, energy and (pump) filter.
+pub const DATA_UPGRADES: usize = 8;
+pub const DATA_LEN: usize = 11;
 
-pub fn menu_data(energy: i32, tank: &Tank, kind: Option<&str>, used: bool, facing: usize, finished: bool) -> [i32; DATA_LEN] {
+pub struct Status {
+    pub energy: i32,
+    pub capacity: i32,
+    pub usage: i32,
+    pub upgrades: [u32; 3],
+    pub used: bool,
+    pub facing: usize,
+    pub finished: bool,
+}
+
+pub fn menu_data(tank: &Tank, kind: Option<&str>, st: &Status) -> [i32; DATA_LEN] {
     let shown = tank.id.as_deref().or(kind);
     [
-        energy,
+        st.energy,
         tank.amount,
         shown.and_then(chemicals::index).map_or(0, |i| i as i32 + 1),
-        used as i32,
-        facing as i32,
-        finished as i32,
+        st.used as i32,
+        st.facing as i32,
+        st.finished as i32,
+        st.capacity,
+        st.usage,
+        st.upgrades[0] as i32,
+        st.upgrades[1] as i32,
+        st.upgrades[2] as i32,
     ]
 }
+
+/// The upgrade slots (in, out) and the buttons that take one kind out, on the 176 x 166 screen.
+pub const UPGRADE_IN_POS: [f32; 2] = [136.0, 18.0];
+pub const UPGRADE_OUT_POS: [f32; 2] = [136.0, 40.0];
+pub fn uninstall_rect(i: usize) -> [f32; 4] {
+    [54.0 + 28.0 * i as f32, 66.0, 26.0, 10.0]
+}
+/// Menu button id of the uninstall button of the kind at position `i`.
+pub const BUTTON_UNINSTALL: i32 = 1;
 
 pub fn inside(rect: [f32; 4], at: [f32; 2]) -> bool {
     let [x, y, w, h] = rect;
@@ -429,7 +531,9 @@ pub fn tooltip(data: &[i32], at: [f32; 2]) -> Vec<String> {
         return vec![format!("{name}: {} / {TANK} mB", d(DATA_AMOUNT))];
     }
     if inside(ENERGY_BAR, at) {
-        return vec![format!("Energy: {} / {CAPACITY} FE", d(DATA_ENERGY)), format!("Usage: {USAGE} FE/t")];
+        let capacity = if d(DATA_CAPACITY) > 0 { d(DATA_CAPACITY) } else { CAPACITY };
+        let usage = if d(DATA_USAGE) > 0 { d(DATA_USAGE) } else { USAGE };
+        return vec![format!("Energy: {} / {capacity} FE", d(DATA_ENERGY)), format!("Usage: {usage} FE/t")];
     }
     Vec::new()
 }
@@ -460,7 +564,7 @@ mod tests {
     }
 
     fn pump() -> Pump {
-        Pump { energy: CAPACITY, operating: 0, tank: Tank::default(), state: PumpState::default() }
+        Pump { energy: CAPACITY, operating: 0, tank: Tank::default(), state: PumpState::default(), rates: Rates::pump(0, 0), filter: false }
     }
 
     fn keep(_: &mut Vec<Pos>) {}
@@ -576,6 +680,7 @@ mod tests {
             operating: 0,
             tank: Tank::new(Some(chemicals::WATER.to_owned()), amount),
             state: PlenState::default(),
+            rates: Rates::plenisher(0, 0),
         }
     }
 
@@ -694,13 +799,61 @@ mod tests {
     #[test]
     fn menu_data_and_tooltips() {
         let tank = Tank::new(Some(chemicals::LAVA.to_owned()), 2_500);
-        let d = menu_data(6, &tank, None, true, 3, false);
+        let status = |energy, used, facing| Status { energy, capacity: 0, usage: 0, upgrades: [0; 3], used, facing, finished: false };
+        let d = menu_data(&tank, None, &status(6, true, 3));
         assert!(d.iter().all(|v| (0..=0xFFFF).contains(v)));
         assert_eq!(tooltip(&d, [10.0, 20.0]), vec!["Lava: 2500 / 10000 mB"]);
         assert_eq!(tooltip(&d, [165.0, 20.0])[0], "Energy: 6 / 8 FE");
-        let idle = menu_data(0, &Tank::default(), Some(chemicals::WATER), false, 0, false);
+        let idle = menu_data(&Tank::default(), Some(chemicals::WATER), &status(0, false, 0));
         assert_eq!(tooltip(&idle, [10.0, 20.0]), vec!["Empty: 0 / 10000 mB"]);
         assert_ne!(idle[DATA_KIND], 0, "the pumped fluid is shown while the tank is empty");
         assert_eq!(CAPACITY, 8);
+    }
+
+    #[test]
+    fn upgrades_change_rates_and_capacity() {
+        assert_eq!(Rates::pump(0, 0), Rates { usage: 2, ticks: 19 });
+        // Speed 8: usage 2 * 10^2, ticks 19 / 10 = 1; capacity usage * max(4, ticks).
+        let r = Rates::pump(8, 0);
+        assert_eq!((r.usage, r.ticks, r.capacity(8, 0)), (200, 1, 800));
+        // Energy 8: 2 / 10 = 0.2, rounded up to 1.
+        assert_eq!(Rates::pump(0, 8).usage, 1);
+        assert_eq!(Rates::plenisher(8, 0).ticks, 2);
+        assert_eq!(max_capacity(), 800);
+    }
+
+    #[test]
+    fn speed_shortens_the_operation() {
+        let mut w = Sources::default();
+        for y in 1..=3 {
+            w.blocks.insert([0, -y, 0], Liquid::Lava);
+        }
+        w.infinite = true;
+        let mut p = pump();
+        p.rates = Rates::pump(8, 0);
+        p.energy = 10_000;
+        // One operation each tick at 8 speed upgrades.
+        assert!(p.tick(&mut w, [0, 0, 0], &mut keep));
+        assert_eq!(p.tank.amount, BUCKET);
+    }
+
+    #[test]
+    fn filter_turns_water_into_heavy_water_in_small_amounts() {
+        let Some(heavy) = Liquid::heavy_water() else { return };
+        let mut w = Sources::default();
+        w.blocks.insert([0, -1, 0], Liquid::Water);
+        w.infinite = true;
+        let mut p = pump();
+        p.filter = true;
+        p.operating = PUMP_TICKS - 1;
+        assert!(p.tick(&mut w, [0, 0, 0], &mut keep));
+        assert_eq!((p.tank.id.as_deref(), p.tank.amount), (Some(HEAVY_WATER_ID), HEAVY_WATER));
+        assert_eq!(p.state.active, Some(heavy));
+        // Lava is not filtered, and does not mix into the heavy water.
+        let mut lava = Sources::default();
+        lava.blocks.insert([0, -1, 0], Liquid::Lava);
+        p.operating = PUMP_TICKS - 1;
+        p.tick(&mut lava, [0, 0, 0], &mut keep);
+        assert_eq!(p.tank.amount, HEAVY_WATER);
     }
 }

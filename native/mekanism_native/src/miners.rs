@@ -16,6 +16,7 @@ use mod_api::{ClientHost, Compound, Direction, DrawContext, Host, ItemStack, Mod
 use crate::compat::{self, BlockEntityTickEvent, HostExt, MenuButtonEvent, NativeScreen, ScreenDrawEvent, ServerExt};
 
 use crate::miner::{self, Action, Settings, State, View};
+use crate::upgrade::{self, Upgrade};
 use crate::{cube, facing, generator, generators, key, offset, read_energy, write_int, ENERGY};
 
 const RADIUS: &str = "mekanism_dm_radius";
@@ -23,6 +24,25 @@ const MIN_Y: &str = "mekanism_dm_min_y";
 const MAX_Y: &str = "mekanism_dm_max_y";
 const FLAGS: &str = "mekanism_dm_flags";
 const TAG: &str = "mekanism_dm_tag";
+/// The saved counts of `upgrade::MINER_KINDS` (the machines' key names).
+const UNINSTALL: &str = "mekanism_uninstall";
+
+fn upgrades(nbt: &Compound) -> [u32; 3] {
+    std::array::from_fn(|i| {
+        let kind = upgrade::MINER_KINDS[i];
+        let n = match nbt.get(&key(nbt, upgrade::KEYS[kind.index()])) {
+            Some(Tag::Int(v)) => *v,
+            _ => 0,
+        };
+        n.clamp(0, kind.max() as i32) as u32
+    })
+}
+
+fn write_upgrades(nbt: &mut Compound, counts: &[u32; 3]) {
+    for (kind, n) in upgrade::MINER_KINDS.into_iter().zip(counts) {
+        write_int(nbt, upgrade::KEYS[kind.index()], *n as i32);
+    }
+}
 
 /// A fully charged Atomic Disassembler mines as a diamond-or-better pickaxe; the silk
 /// touch variant carries the enchantment (`TileEntityDigitalMiner.getDrops`).
@@ -201,7 +221,19 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) 
     s.fit(wmin, wmax);
     let mut items = event.entity.items.clone();
     items.resize(miner::SLOTS, None);
-    let filters: Vec<String> = items[miner::MAIN_SLOTS..].iter().flatten().map(|f| compat::item_id(&*host, f)).collect();
+    let filters: Vec<String> = items[miner::MAIN_SLOTS..miner::UPGRADE_IN].iter().flatten().map(|f| compat::item_id(&*host, f)).collect();
+
+    let mut up = upgrades(&event.entity.nbt);
+    crate::upgradehost::manage(
+        &*host,
+        &mut items,
+        (miner::UPGRADE_IN, miner::UPGRADE_OUT),
+        &upgrade::MINER_KINDS,
+        &|_| true,
+        &mut up,
+        read_energy(&event.entity.nbt, UNINSTALL),
+    );
+    let (speed, energy_up, anchor) = (up[0], up[1], up[2]);
 
     // Taken out of the map while it runs: the host calls below may reach the hooks again.
     let mut run = RUNS.lock().unwrap().remove(&place).unwrap_or_default();
@@ -233,7 +265,7 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) 
         }
     }
 
-    let usage = miner::energy_per_tick(&s, wmax - wmin + 1);
+    let usage = miner::energy_per_tick_upgraded(&s, wmax - wmin + 1, speed, energy_up);
     let mut energy = read_energy(&event.entity.nbt, ENERGY).clamp(0, miner::CAPACITY);
 
     // Drops that did not fit are tried again before anything is mined.
@@ -250,7 +282,7 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) 
         run.delay = (run.delay - 1).max(0);
         if run.delay == 0 {
             mine(host, &mut run, &s, pos, &mut items);
-            run.delay = miner::TICKS_PER_MINE;
+            run.delay = miner::ticks_per_mine(speed);
         }
     }
 
@@ -275,7 +307,25 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) 
         to_mine: run.search.queue.len().min(i32::MAX as usize) as i32,
         energy,
         usage,
+        upgrades: up,
     };
+    // The Anchor upgrade holds the miner's chunk and the one it mines in (`TileComponentChunkLoader`).
+    let wanted = if anchor > 0 && may_load_chunks() {
+        let mut chunks = vec![miner::chunk_pair(pos)];
+        if running && run.search.done {
+            if let Some(index) = run.search.queue.next() {
+                let target = miner::chunk_pair(miner::offset_for_index(s.start(pos), s.diameter(), index as usize));
+                if !chunks.contains(&target) {
+                    chunks.push(target);
+                }
+            }
+        }
+        chunks
+    } else {
+        Vec::new()
+    };
+    let dimension = host.dimension().to_owned();
+    super::stabilizers::sync(host, &dimension, pos, wanted);
     RUNS.lock().unwrap().insert(place, run);
 
     let e = &mut *event.entity;
@@ -283,6 +333,8 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) 
         e.items = items;
     }
     write_int(&mut e.nbt, ENERGY, energy);
+    write_int(&mut e.nbt, UNINSTALL, 0);
+    write_upgrades(&mut e.nbt, &up);
     save(&mut e.nbt, &s, running);
     let data = miner::menu_data(&view);
     if e.data != data {
@@ -297,6 +349,10 @@ pub(super) fn button(host: &dyn Host, event: &mut MenuButtonEvent) {
     let (wmin, wmax) = world(host);
     let e = &mut *event.entity;
     let (mut s, mut running) = load(&e.nbt);
+    if let Action::Uninstall(i) = action {
+        write_int(&mut e.nbt, UNINSTALL, i as i32 + 1);
+        return;
+    }
     match action {
         Action::StartStop => {
             let mut runs = RUNS.lock().unwrap();
@@ -319,6 +375,11 @@ pub(super) fn button(host: &dyn Host, event: &mut MenuButtonEvent) {
         }
     }
     save(&mut e.nbt, &s, running);
+}
+
+/// `GeneralConfig.allowChunkloading`'s default.
+fn may_load_chunks() -> bool {
+    true
 }
 
 pub(super) fn click(at: [f32; 2]) -> Option<i32> {
@@ -382,6 +443,10 @@ pub(super) fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent) {
         0x333333,
         false,
     );
+    for (i, kind) in upgrade::MINER_KINDS.into_iter().enumerate() {
+        button(batch, miner::uninstall_rect(i), 0xFF4A6FA5, &format!("{}{}", &kind.label()[..1], d(miner::DATA_UPGRADES + i)));
+    }
+    host.text(batch, "Upgrades", [x + 8.0, y + miner::UPGRADE_Y - 10.0], 0x404040, false);
     host.text(batch, "Filters (items) and tag", [x + 8.0, y + miner::FILTER_Y - 10.0], 0x404040, false);
     host.text(batch, "Inventory", [x + miner::INVENTORY_X, y + miner::INVENTORY_Y - 10.0], 0x404040, false);
 }

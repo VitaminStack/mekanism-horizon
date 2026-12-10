@@ -12,6 +12,12 @@ Built, compiles and `cargo test --lib` passes (514 tests, Linux, SDK `11cd4438`)
 - Energy conversion (`mekanism:energy_conversion`: redstone dust and block) in the energy slot of the `process.rs` machines.
 - Parity: done 12,510 -> 12,515, missing 370 -> 365 (sulfuric acid conversion, damage-type tags and the bin insert follow-up stay, reasons in the session doc).
 
+### Wave 8: transporter path cache, strict input colours (M08)
+Built, `cargo check` and `cargo test --lib` pass (local, Horizon `11cd443`), not tested in game; details, gaps and in-game checklist in `docs/sessions/w8-logistics-2.md`.
+- Logistical Transporters cache their routes per dimension (`transporter::PathCache`, upstream `PathfinderCache`); the cache is dropped on every block replacement, chunk load/unload, transporter side or colour change and strict input change; routes through Diversion Transporters are never cached.
+- Machine strict input (`TileComponentEjector.strictInput`/`inputColors`): a new "Input" row on the machine's I/O panel sets a colour per side and the strict toggle; a Logistical Transporter only delivers a stack to a machine side whose colour matches (or is unset). Menu files get 3 more data entries (`sideconfig::STRICT_LEN`).
+- Bin: upstream has no side config or redstone control (`createBin` removes redstone, no `withSideConfig`), so nothing to port; items with components stay refused (host item calls work by item id).
+
 ### Wave 7: content parity (M13)
 Built, not tested in game; values, gaps and checklist in `docs/sessions/w7-content-parity.md`.
 - `scripts/parity.py` refuses a checkout that is not its own git root (it had recorded local commits as "Upstream"); `docs/PARITY.md` pinned to `ae01d09`.
@@ -30,6 +36,13 @@ Built, `cargo check` and 485 unit tests run locally against the pinned SDK, not 
 - Chemical Upgrade (max 8) on the Purification, Injection and Dissolution Chambers; per-tick chemical use follows `UpgradeUtils` (Poisson mean `10^(2*speed/8 - chemical/8)`; constant use for the Compressor and Infuser). Menu data of machines grew by one entry.
 - Machine and factory items keep installed upgrades, energy, chemical and fluid contents and redstone mode when broken and restore them on placement.
 - Shift-click moves energy items and upgrades into the machine's energy and upgrade slots.
+
+### Wave 8: tank item slots 2, pair check, pipe fluid ingress
+Built, compiles (`cargo check` and `cargo test --lib` at the pin `11cd4438`), rules unit-tested, not tested in game; `docs/sessions/w8-tank-slots-2.md`.
+- Tank item slots for the Rotary Condensentrator (mode-dependent chemical and fluid slots with output slots), Nutritional Liquifier (bucket fill), Pigment Extractor, Mixer, Painting Machine and Solar Neutron Activator (upstream's layout of slots; positions approximate). The Reaction Chamber has none upstream.
+- Side config and hoppers reach the tank item slots (fills Input, drains and bucket outputs Output); only bucket output slots give.
+- Infuser and Mixer item fills check for a recipe with what the other tank holds (`machine::pair_allows`).
+- `fluid_filter` hands the block position to the accepts hook; an empty pipe or tube of a network refuses another fluid than the network's.
 
 ### Wave 7: tank item slots (M06/M07)
 Built, compiles (`cargo check` at the pin `11cd4438`), rules unit-tested (`logic/energy`), not tested in game; values with upstream sources, gaps and in-game checklist in `docs/sessions/w7-recipe-outputs.md`.

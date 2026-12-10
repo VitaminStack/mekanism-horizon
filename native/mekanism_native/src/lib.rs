@@ -132,6 +132,7 @@ mod transmitter;
 mod transmitters;
 mod persist;
 mod upgrade;
+mod upgradehost;
 mod transporter;
 mod transporters;
 mod turbine;
@@ -253,6 +254,14 @@ pub(crate) fn may_break(host: &mut dyn ServerHost, pos: [i32; 3]) -> bool {
         return false;
     }
     !matches!(kind(&host.block(pos)), Some(Kind::Storage(_))) || storages::allowed(host, pos)
+}
+
+/// The blocks whose item keeps energy, contents and upgrades (`persist.rs`).
+fn keeps_state(kind: Option<Kind>) -> bool {
+    matches!(
+        kind,
+        Some(Kind::Machine(_) | Kind::Factory(_) | Kind::Pump { .. } | Kind::Special(special::Block::DigitalMiner))
+    )
 }
 
 fn kind(block: &str) -> Option<Kind> {
@@ -556,6 +565,8 @@ fn configure(host: &mut dyn ServerHost, pos: [i32; 3], face: [i32; 3]) -> bool {
         return false;
     }
     host.set_block_property_at(pos, "facing", cube::DIR_NAMES[dir]);
+    // A machine's strict input follows its facing, so cached transporter routes may be stale.
+    transporters::topology_changed();
     true
 }
 
@@ -707,8 +718,8 @@ fn energy_buffer(kind: Kind, block: &str) -> Option<ModEnergyBuffer> {
             extract_faces: [false; 6],
         }),
         Kind::Factory(f) => Some(ModEnergyBuffer {
-            capacity: f.capacity(),
-            max_insert: f.capacity(),
+            capacity: f.max_capacity(),
+            max_insert: f.max_capacity(),
             max_extract: 0,
             insert_faces: [true; 6],
             extract_faces: [false; 6],
@@ -755,7 +766,7 @@ fn bucket_on_tanks(host: &mut dyn ServerHost, pos: [i32; 3], face: [i32; 3]) -> 
 
 /// Fluid tanks take no chemicals and chemical tanks no fluids (the old `block_entity_accepts_fluid`
 /// hook; asked by `fluid_filter` for every fill).
-fn accepts_fluid(host: &mut dyn ServerHost, kind: Kind, block: &str, tank: usize, fluid: &str) -> bool {
+fn accepts_fluid(host: &mut dyn ServerHost, kind: Kind, block: &str, pos: [i32; 3], tank: usize, fluid: &str) -> bool {
     match kind {
         Kind::Tank(t) => tank::accepts(t.family, fluid),
         Kind::Generator(generator::GAS) => generator::gas_fuel(fluid).is_some(),
@@ -767,7 +778,10 @@ fn accepts_fluid(host: &mut dyn ServerHost, kind: Kind, block: &str, tank: usize
         // The plenisher places only what a world holds.
         Kind::Pump { plenisher: true } => pump::Liquid::from_id(fluid).is_some(),
         // Pipes take fluids, tubes chemicals.
-        Kind::Transmitter(t) => !t.family().is_some_and(|f| !tank::accepts(f, fluid)),
+        // An empty pipe of a network takes only that network's fluid (`transmitters::network_refuses`).
+        Kind::Transmitter(t) => {
+            !t.family().is_some_and(|f| !tank::accepts(f, fluid)) && !transmitters::network_refuses(&*host, t, pos, fluid)
+        }
         Kind::Machine(m) if m.tanks.is_some() => {
             process::accepts(host, m, &mut NATIVE.recipes.lock().unwrap(), tank, fluid)
         }
@@ -963,6 +977,7 @@ impl BlockEntityPart for MekBlock {
             Kind::Multiblock(_) => multiblocks::click(event.block, event.at, event.right),
             Kind::Teleporter | Kind::Entangloporter => teleporters::panel_click(event.at),
             Kind::Special(b) => special::click(b, event.at, event.right),
+            Kind::Pump { plenisher } => pumps::click(plenisher, event.at),
             _ => None,
         }
     }
@@ -1068,6 +1083,7 @@ fn menu_button(host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>, kind:
             let entity = &mut **event.entity; // one DerefMut to the fields, so nbt and data borrow apart
             multiblocks::button(host, event.pos, &mut entity.nbt, &mut entity.data, event.id)
         }
+        Kind::Pump { plenisher } => pumps::button(&mut event.entity.nbt, plenisher, event.id),
         Kind::Teleporter => teleporters::panel_button(host, &mut event.entity.nbt, frequency::Kind::Teleporter, event.id),
         Kind::Entangloporter => teleporters::panel_button(host, &mut event.entity.nbt, frequency::Kind::Inventory, event.id),
         Kind::Cube { .. } => {
@@ -1178,11 +1194,37 @@ impl MenuPart for MachineMenu {
             let mut only_extras = upgrade::Upgrade::from_item(&item).is_some() || item_buffer(&item).is_some();
             // With tank item slots (`Machine::tail`) chemical tanks and buckets belong there, not in an input.
             if !self.0.tail.is_empty() {
-                only_extras |= itemslots::container(&item).is_some() || chemicals::bucket_fluid(&item).is_some();
+                only_extras |= itemslots::container(&item).is_some()
+                    || chemicals::bucket_fluid(&item).is_some()
+                    || (item == itemslots::EMPTY_BUCKET && self.0.tail.iter().any(|s| matches!(s.role, itemslots::Role::FluidDrain(_) | itemslots::Role::FluidRotary(_))));
             }
             event.may_place = event.may_place && !only_extras;
         } else if let Some(ok) = self.0.tail_accepts(event.slot, &item) {
             event.may_place &= ok;
+        }
+    }
+}
+
+/// A menu of a block that is no `Machine` but has an upgrade input slot (Digital Miner, Electric Pump,
+/// Fluidic Plenisher): that slot takes the block's upgrade kinds only, its other slots turn upgrades away
+/// so a shift-click reaches it.
+struct UpgradeMenu {
+    kinds: &'static [upgrade::Upgrade],
+    input: usize,
+}
+
+#[mod_api::horizon_part]
+impl MenuPart for UpgradeMenu {
+    fn menu_slot_rules(&self, host: &dyn Host, event: &mut MenuSlotRulesEvent<'_>) {
+        if event.container != mod_api::MenuContainer::Main {
+            return;
+        }
+        let item = compat::item_id(host, event.stack);
+        if event.slot == self.input {
+            event.may_place = event.may_place && upgrade::Upgrade::from_item_in(self.kinds, &item).is_some();
+        } else if event.slot < self.input {
+            let is_upgrade = upgrade::ALL.iter().any(|k| k.item() == item);
+            event.may_place = event.may_place && !is_upgrade;
         }
     }
 }
@@ -1324,8 +1366,8 @@ impl MekanismNative {
                 Some(Kind::Tank(_)) => {
                     self.broken_tanks.lock().unwrap().insert(place, tanks::contents(&entity.nbt));
                 }
-                Some(Kind::Machine(_) | Kind::Factory(_)) => {
-                    let kept = persist::collect(&entity.nbt);
+                k if keeps_state(k) => {
+                    let kept = persist::collect_of(&entity.id, &entity.nbt);
                     let mut map = self.broken_machines.lock().unwrap();
                     if kept.is_empty() {
                         map.remove(&place);
@@ -1365,9 +1407,19 @@ impl MekanismNative {
         if let Some(contents) = self.broken_tanks.lock().unwrap().remove(&place) {
             tanks::fill_drops(host, event.drops, contents);
         }
-        if let Some(kept) = self.broken_machines.lock().unwrap().remove(&place) {
+        // A player's break was snapshotted in `break_block`; for any other removal (an explosion, a
+        // command) the entity is still there when the loot is rolled (as the cube's drop relies on),
+        // so its state is read now. Only the item of that very block takes it.
+        let snapshot = self.broken_machines.lock().unwrap().remove(&place);
+        let live = || {
+            host.mod_block_entity(pos)
+                .filter(|e| keeps_state(kind(&e.id)))
+                .map(|e| (Some(e.id.clone()), persist::collect_of(&e.id, &e.nbt)))
+        };
+        if let Some((only, kept)) = snapshot.map(|k| (None, k)).or_else(live).filter(|(_, k)| !k.is_empty()) {
             for drop in event.drops.iter_mut() {
-                if matches!(kind(&compat::item_id(host, drop)), Some(Kind::Machine(_) | Kind::Factory(_))) {
+                let item = compat::item_id(host, drop);
+                if keeps_state(kind(&item)) && only.as_ref().is_none_or(|id| *id == item) {
                     let data = persist::into_item(compat::custom_data(drop), kept.clone());
                     compat::set_custom_data(drop, data);
                 }
@@ -1410,22 +1462,21 @@ impl MekanismNative {
         if cardboards::place(host, pos, stack) {
             return;
         }
+        if keeps_state(kind(&item)) {
+            self.broken_machines.lock().unwrap().remove(&(host.dimension().to_owned(), pos));
+            if let Some(kept) = compat::custom_data(stack).as_ref().and_then(persist::of_item) {
+                host.change_mod_block_entity(pos, &mut |m| {
+                    if keeps_state(kind(&m.id)) {
+                        persist::restore(&mut m.nbt, &kept);
+                    }
+                });
+            }
+        }
         if special::place_block(host, &item, pos) {
             return;
         }
         if generator::is_multiblock(&item) {
             generators::place_multiblock(host, pos, &item);
-            return;
-        }
-        if matches!(kind(&item), Some(Kind::Machine(_) | Kind::Factory(_))) {
-            self.broken_machines.lock().unwrap().remove(&(host.dimension().to_owned(), pos));
-            if let Some(kept) = compat::custom_data(stack).as_ref().and_then(persist::of_item) {
-                host.change_mod_block_entity(pos, &mut |m| {
-                    if matches!(kind(&m.id), Some(Kind::Machine(_) | Kind::Factory(_))) {
-                        persist::restore(&mut m.nbt, &kept);
-                    }
-                });
-            }
             return;
         }
         if let Some(t) = bin::tier_of(&item) {
@@ -1496,7 +1547,7 @@ impl MekanismNative {
             event.lines.push(bins::tooltip(host, event.stack, t));
             return;
         }
-        if matches!(kind(&item), Some(Kind::Machine(_) | Kind::Factory(_))) {
+        if keeps_state(kind(&item)) {
             if let Some(kept) = compat::custom_data(event.stack).as_ref().and_then(persist::of_item) {
                 event.lines.extend(persist::tooltip(&kept).into_iter().map(|l| (Text::literal(l), 0xFF_AAAAAA)));
             }
@@ -1577,7 +1628,7 @@ impl Hooks for MekanismMod {
             }
             if let Some(t) = fluid_tanks(kind, block) {
                 let gate = sideconfigs::fluid_gate(kind).or_else(|| transmitters::fluid_gate(kind));
-                fluid_filter::register(r, block, t.clone(), move |host, tank, fluid| accepts_fluid(host, kind, block, tank, fluid), gate);
+                fluid_filter::register(r, block, t.clone(), move |host, pos, tank, fluid| accepts_fluid(host, kind, block, pos, tank, fluid), gate);
                 r.block_fluids(&key, t);
             }
             sideconfigs::register(r, block, kind);
@@ -1606,7 +1657,19 @@ impl Hooks for MekanismMod {
                 r.menu_part(m.menu, MachineMenu(m));
             }
         }
+        // Factories: their upgrade slot takes the base machine's kinds (chemical on the advanced ones).
+        for tier in 0..factory::TIERS.len() {
+            for kind in 0..factory::TYPES.len() {
+                let f = factory::Factory { tier, kind };
+                let kinds: &'static [upgrade::Upgrade] =
+                    if f.base().advanced() { &upgrade::KINDS } else { &upgrade::KINDS[..3] };
+                r.menu_part(&f.block(), UpgradeMenu { kinds, input: f.upgrade_in() });
+            }
+        }
         r.menu_part(assemblicator::MENU, assemblicators::Menu);
+        r.menu_part(miner::MENU, UpgradeMenu { kinds: &upgrade::MINER_KINDS, input: miner::UPGRADE_IN });
+        r.menu_part(pump::PUMP_MENU, UpgradeMenu { kinds: &upgrade::PUMP_KINDS, input: 1 });
+        r.menu_part(pump::PLENISHER_MENU, UpgradeMenu { kinds: &upgrade::PLENISHER_KINDS, input: 1 });
         r.menu_part(module::STATION, modules::Menu);
         worn::register(r);
         suit::register(r);
@@ -1671,6 +1734,7 @@ impl Hooks for MekanismMod {
     fn level_unload(&self, _host: &mut dyn ServerHost, event: &mut mod_api::LevelUnloadEvent<'_>) {
         sideconfigs::level_unloaded(event.dimension);
         transmitters::level_unloaded();
+        transporters::topology_changed();
     }
 
     /// The server built its data tables (world open, `/reload`): recipe tables read them again.
@@ -1687,6 +1751,7 @@ impl Hooks for MekanismMod {
     fn chunk_unload(&self, host: &mut dyn ServerHost, event: &mut ChunkUnloadEvent<'_>) {
         entangloporter::unloaded(host, event.dimension, event.chunk);
         transmitters::chunk_unloaded(event.chunk);
+        transporters::chunk_changed(event.dimension);
     }
 
     /// Transmitter networks are dropped with the world (`transmitters.rs`).
@@ -1699,6 +1764,7 @@ impl Hooks for MekanismMod {
     /// Transmitter networks next to a loaded chunk look for their acceptors again (`transmitters.rs`).
     fn chunk_load(&self, _host: &mut dyn ServerHost, event: &mut mod_api::ChunkLoadEvent<'_>) {
         transmitters::chunk_loaded(event.chunk);
+        transporters::chunk_changed(event.dimension);
     }
 
     /// Frequencies are saved with the chunks, never between saves (see `teleporters`).
@@ -1740,6 +1806,7 @@ impl Hooks for MekanismMod {
     fn block_changed(&self, level: &dyn LevelHost, event: &mut mod_api::BlockChangedEvent) {
         sideconfigs::block_changed([event.pos.x, event.pos.y, event.pos.z], event.old.block() != event.new.block());
         transmitters::block_changed([event.pos.x, event.pos.y, event.pos.z], event.old.block() != event.new.block());
+        transporters::block_changed(event.old.block() != event.new.block());
         // A changed block (broken, blown up, replaced) is no amplifier or fusion logic adapter that emits.
         if event.old.block() != event.new.block() {
             let pos = [event.pos.x, event.pos.y, event.pos.z];
@@ -1756,7 +1823,7 @@ impl Hooks for MekanismMod {
         radiations::removing(dimension, pos);
         obsidian_tnt::removed(old, dimension, pos);
         // A Dimensional Stabilizer's chunk tickets go with it (`stabilizers.rs`).
-        if old == stabilizer::BLOCK {
+        if old == stabilizer::BLOCK || old == miner::BLOCK {
             stabilizers::removed(dimension, pos);
         }
     }

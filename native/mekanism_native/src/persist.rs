@@ -8,7 +8,8 @@
 //!
 //! Horizon-free apart from the NBT types, so the copy rules are unit tested.
 
-use super::process::{BUFFER, BUFFER_TYPE, UPGRADE_KEYS, USED_SO_FAR};
+use super::process::{BUFFER, BUFFER_TYPE, USED_SO_FAR};
+use super::upgrade::KEYS as UPGRADE_KEYS;
 use super::upgrade::Upgrade;
 use super::{Compound, ENERGY, Tag, key, read_energy};
 
@@ -17,7 +18,7 @@ pub const KEPT: &str = "mekanism_kept";
 
 /// Block entity entries an item carries: stored energy, the chemical buffer and its type, the Horizon
 /// fluid tanks, the redstone mode, the Rotary Condensentrator's mode, the per-tick chemical used so
-/// far, and the installed upgrades (`process::UPGRADE_KEYS`).
+/// far, and the installed upgrades (`upgrade::KEYS`, also the Digital Miner's and the pumps').
 const ENTRIES: [&str; 7] =
     [ENERGY, BUFFER, BUFFER_TYPE, "fluids", "mekanism_redstone", "mekanism_rotary_mode", USED_SO_FAR];
 
@@ -41,6 +42,18 @@ pub fn collect(nbt: &Compound) -> Compound {
         };
         if !empty {
             kept.insert(name.into(), tag.clone());
+        }
+    }
+    kept
+}
+
+/// `collect` of a block entity: radioactive contents are let out as radiation on removal
+/// (`radiations::dumped_by`), so the item does not keep them as well.
+pub fn collect_of(id: &str, nbt: &Compound) -> Compound {
+    let mut kept = collect(nbt);
+    if super::radiations::dumped_by(id, nbt, false) > 0.0 {
+        for name in [BUFFER, BUFFER_TYPE, "fluids"] {
+            kept.remove(&key(&kept, name));
         }
     }
     kept
@@ -80,7 +93,7 @@ pub fn tooltip(kept: &Compound) -> Vec<String> {
     if energy > 0 {
         lines.push(format!("Stored: {energy} FE"));
     }
-    for (kind, name) in super::upgrade::KINDS.into_iter().zip(UPGRADE_KEYS) {
+    for (kind, name) in super::upgrade::ALL.into_iter().zip(UPGRADE_KEYS) {
         let n = read_energy(kept, name);
         if n > 0 {
             lines.push(format!("{}: {n} / {}", Upgrade::label(kind), kind.max()));

@@ -29,8 +29,28 @@ pub enum Role {
     ChemicalDrain(usize),
     /// Empties a filled bucket into the tank (`FluidInventorySlot.fill`).
     FluidFill(usize),
-    /// Takes the empty bucket a `FluidFill` leaves (`OutputInventorySlot`).
+    /// Fills an empty bucket from the tank (`FluidInventorySlot.drain`).
+    FluidDrain(usize),
+    /// The Rotary Condensentrator's chemical slot (`ChemicalInventorySlot.rotary`): fills the tank from
+    /// the item while the machine turns chemical into fluid, drains the tank into it while it turns fluid
+    /// into chemical.
+    ChemicalRotary(usize),
+    /// The Rotary Condensentrator's fluid slot (`FluidInventorySlot.rotary`), the other way round.
+    FluidRotary(usize),
+    /// Takes what another slot hands on (the emptied or filled bucket): `OutputInventorySlot`.
     Output,
+}
+
+impl Role {
+    /// Whether the slot is an input of the machine's item config (`DataType.INPUT`): it takes items in.
+    pub fn is_input(self) -> bool {
+        matches!(self, Role::ChemicalFill(_) | Role::FluidFill(_) | Role::ChemicalRotary(_) | Role::FluidRotary(_))
+    }
+
+    /// Whether the slot is an output of the item config (`DataType.OUTPUT`): drain and output slots.
+    pub fn is_output(self) -> bool {
+        matches!(self, Role::ChemicalDrain(_) | Role::FluidDrain(_) | Role::Output)
+    }
 }
 
 /// A slot after the energy and upgrade slots: its place on the screen and what it does.
@@ -38,6 +58,21 @@ pub enum Role {
 pub struct Slot {
     pub pos: [f32; 2],
     pub role: Role,
+    /// The tail index of the `Output` slot the item moves to when this slot is done with it (an
+    /// emptied or filled bucket, and in the Rotary Condensentrator a chemical item); none keeps it here.
+    pub out: Option<usize>,
+}
+
+impl Slot {
+    pub const fn new(pos: [f32; 2], role: Role) -> Slot {
+        Slot { pos, role, out: None }
+    }
+
+    /// Hands the item on to tail slot `out` when done.
+    pub const fn to(mut self, out: usize) -> Slot {
+        self.out = Some(out);
+        self
+    }
 }
 
 /// How much a chemical item holds and which chemical it takes.
@@ -112,6 +147,9 @@ pub fn accepts(role: Role, item: &str) -> bool {
     match role {
         Role::ChemicalFill(_) | Role::ChemicalDrain(_) => container(item).is_some(),
         Role::FluidFill(_) => chemicals::bucket_fluid(item).is_some(),
+        Role::FluidDrain(_) => item == EMPTY_BUCKET,
+        Role::ChemicalRotary(_) => container(item).is_some(),
+        Role::FluidRotary(_) => chemicals::bucket_fluid(item).is_some() || item == EMPTY_BUCKET,
         Role::Output => false,
     }
 }
@@ -131,6 +169,17 @@ pub fn empty_bucket(tank: &mut Fluid, max: i32, item: &str, accepts: &dyn Fn(&st
     }
     tank.add(fluid, BUCKET);
     Some(fluid)
+}
+
+/// `FluidInventorySlot.drain` for buckets: an empty bucket takes a bucket's worth of the tank's fluid
+/// when the tank holds one and it has a bucket (chemicals have none). Returns the filled bucket's item id.
+pub fn fill_bucket(tank: &mut Fluid, item: &str) -> Option<String> {
+    if item != EMPTY_BUCKET || tank.amount < BUCKET {
+        return None;
+    }
+    let bucket = chemicals::fluid_bucket(tank.id.as_deref()?)?;
+    tank.take(BUCKET);
+    Some(bucket)
 }
 
 #[cfg(test)]
@@ -233,6 +282,27 @@ mod tests {
         assert!(accepts(Role::FluidFill(0), "minecraft:water_bucket"));
         assert!(!accepts(Role::FluidFill(0), EMPTY_BUCKET));
         assert!(!accepts(Role::Output, EMPTY_BUCKET));
+    }
+
+    #[test]
+    fn an_empty_bucket_takes_a_bucket_of_the_tank() {
+        let mut t = fluid(chemicals::WATER, 2_500);
+        assert_eq!(fill_bucket(&mut t, EMPTY_BUCKET).as_deref(), Some("minecraft:water_bucket"));
+        assert_eq!(t.amount, 1_500);
+        assert_eq!(fill_bucket(&mut t, "minecraft:water_bucket"), None, "only an empty bucket");
+        t.amount = 999;
+        assert_eq!(fill_bucket(&mut t, EMPTY_BUCKET), None, "less than a bucket");
+        let mut chemical = fluid(&chemicals::chemical("hydrogen"), 5_000);
+        assert_eq!(fill_bucket(&mut chemical, EMPTY_BUCKET), None, "a chemical has no bucket");
+        assert_eq!(chemical.amount, 5_000);
+    }
+
+    #[test]
+    fn rotary_slots_take_both_kinds_of_their_own() {
+        assert!(accepts(Role::ChemicalRotary(0), "mekanism:jetpack") && !accepts(Role::ChemicalRotary(0), "minecraft:bucket"));
+        assert!(accepts(Role::FluidRotary(1), "minecraft:water_bucket") && accepts(Role::FluidRotary(1), EMPTY_BUCKET));
+        assert!(accepts(Role::FluidDrain(0), EMPTY_BUCKET) && !accepts(Role::FluidDrain(0), "minecraft:water_bucket"));
+        assert!(Role::ChemicalRotary(0).is_input() && Role::FluidDrain(0).is_output() && !Role::Output.is_input());
     }
 
     #[test]

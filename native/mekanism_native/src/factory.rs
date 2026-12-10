@@ -111,6 +111,8 @@ pub const DATA_PROGRESS: usize = 5;
 pub const DUMP_SIZE: [f32; 2] = [21.0, 10.0];
 /// The button's id in `menu_button`; the infuser's dump button has the same one.
 pub const BUTTON_DUMP: i32 = super::infuser::BUTTON_DUMP;
+/// Takes one upgrade of `upgrade::KINDS[i]` out (`BUTTON_UNINSTALL + i`).
+pub const BUTTON_UNINSTALL: i32 = 110;
 
 impl Factory {
     pub fn base(&self) -> &'static Machine {
@@ -156,6 +158,44 @@ impl Factory {
         self.slots().count()
     }
 
+    /// The upgrade input and output slots (W8), after the others so no saved slot moves.
+    pub fn upgrade_in(&self) -> usize {
+        self.slot_count()
+    }
+
+    pub fn upgrade_out(&self) -> usize {
+        self.slot_count() + 1
+    }
+
+    /// Every slot the block entity saves.
+    pub fn total_slots(&self) -> usize {
+        self.slot_count() + 2
+    }
+
+    /// The row of the upgrade slots, the buttons beside them: under the last row, above the inventory.
+    pub fn upgrade_y(&self) -> f32 {
+        self.inventory()[1] - 8.0 - 22.0
+    }
+
+    pub fn uninstall_rect(&self, i: usize) -> [f32; 4] {
+        [47.0 + 28.0 * i as f32, self.upgrade_y() + 3.0, 26.0, 10.0]
+    }
+
+    /// The factory with `installed` upgrades: `UpgradeUtils` on the base machine's ticks and use, its
+    /// capacity (`capacity` of the upgraded machine) per process.
+    pub fn upgraded(&self, installed: &super::upgrade::Installed) -> (Machine, i32) {
+        let m = self.base().upgraded(installed);
+        let capacity = capacity(&m, self.processes());
+        (m, capacity)
+    }
+
+    /// The most energy any upgrades allow (Horizon's static buffer).
+    pub fn max_capacity(&self) -> i32 {
+        use super::upgrade::Upgrade;
+        let (s, e) = (Upgrade::Speed.max(), Upgrade::Energy.max());
+        (0..=s).flat_map(|s| (0..=e).map(move |e| self.upgraded(&[s, e, 0, 0]).1)).max().unwrap_or_else(|| self.capacity())
+    }
+
     /// `TileEntityFactory`'s positions: input row above, output row below, the sawmill's secondary row under that.
     fn column(&self, i: usize) -> f32 {
         let t = &TIERS[self.tier];
@@ -165,7 +205,7 @@ impl Factory {
     /// Slot positions by index, as the GUI places them.
     pub fn slot_pos(&self) -> Vec<[f32; 2]> {
         let s = self.slots();
-        let mut pos = vec![[0.0; 2]; s.count()];
+        let mut pos = vec![[0.0; 2]; s.count() + 2];
         for (i, &slot) in s.inputs.iter().enumerate() {
             pos[slot] = [self.column(i), 13.0];
         }
@@ -178,6 +218,8 @@ impl Factory {
         if let Some(slot) = s.shared {
             pos[slot] = [7.0, 57.0];
         }
+        pos[s.count()] = [7.0, self.upgrade_y()];
+        pos[s.count() + 1] = [25.0, self.upgrade_y()];
         pos
     }
 
@@ -187,12 +229,12 @@ impl Factory {
     }
 
     pub fn height(&self) -> f32 {
-        machine::HEIGHT + if self.base().buffer.is_some() { 11.0 } else if self.sawing() { 21.0 } else { 0.0 }
+        machine::HEIGHT + 22.0 + if self.base().buffer.is_some() { 11.0 } else if self.sawing() { 21.0 } else { 0.0 }
     }
 
     /// `FactoryContainer`'s player inventory offsets.
     pub fn inventory(&self) -> [f32; 2] {
-        let y = if self.base().buffer.is_some() { 95.0 } else if self.sawing() { 105.0 } else { 85.0 };
+        let y = 22.0 + if self.base().buffer.is_some() { 95.0 } else if self.sawing() { 105.0 } else { 85.0 };
         [if self.tier == ULTIMATE { 26.0 } else { 8.0 }, y]
     }
 
@@ -216,8 +258,17 @@ impl Factory {
         Some([if self.tier == ULTIMATE { 182.0 } else { 148.0 }, 76.0, DUMP_SIZE[0], DUMP_SIZE[1]])
     }
 
-    pub fn data_len(&self) -> usize {
+    /// The capacity now and the four installed upgrades follow the progress entries (W8).
+    pub fn data_capacity(&self) -> usize {
         DATA_PROGRESS + self.processes()
+    }
+
+    pub fn data_upgrades(&self) -> usize {
+        self.data_capacity() + 1
+    }
+
+    pub fn data_len(&self) -> usize {
+        self.data_upgrades() + 4
     }
 }
 
@@ -386,7 +437,12 @@ mod tests {
                 let mut all: Vec<usize> = s.inputs.iter().chain(&s.outputs).chain(&s.secondary).copied().chain(s.shared).collect();
                 all.sort_unstable();
                 assert_eq!(all, (0..f.slot_count()).collect::<Vec<_>>(), "{}", f.block());
-                assert_eq!(f.slot_pos().len(), f.slot_count());
+                assert_eq!(f.slot_pos().len(), f.total_slots());
+                // The upgrade slots and their buttons sit between the last row and the inventory label.
+                let [ux, uy] = f.slot_pos()[f.upgrade_in()];
+                assert_eq!((ux, uy), (7.0, f.upgrade_y()));
+                assert!(uy + 16.0 <= f.inventory()[1] - 10.0, "{}", f.block());
+                assert!(f.uninstall_rect(3)[0] + f.uninstall_rect(3)[2] <= f.energy_gauge()[0], "{}", f.block());
             }
         }
     }
@@ -424,11 +480,11 @@ mod tests {
     #[test]
     fn screen_sizes_follow_the_gui() {
         let f = factory("mekanism:basic_enriching_factory");
-        assert_eq!((f.width(), f.height(), f.inventory()), (176.0, 166.0, [8.0, 85.0]));
+        assert_eq!((f.width(), f.height(), f.inventory()), (176.0, 188.0, [8.0, 107.0]));
         let f = factory("mekanism:ultimate_compressing_factory");
-        assert_eq!((f.width(), f.height(), f.inventory()), (210.0, 177.0, [26.0, 95.0]));
+        assert_eq!((f.width(), f.height(), f.inventory()), (210.0, 199.0, [26.0, 117.0]));
         let f = factory("mekanism:elite_sawing_factory");
-        assert_eq!((f.width(), f.height(), f.inventory()), (176.0, 187.0, [8.0, 105.0]));
+        assert_eq!((f.width(), f.height(), f.inventory()), (176.0, 209.0, [8.0, 127.0]));
         assert_eq!(f.energy_gauge(), [164.0, 16.0, 6.0, 73.0]);
         assert_eq!(factory("mekanism:ultimate_infusing_factory").dump(), Some([182.0, 76.0, 21.0, 10.0]));
         assert_eq!(factory("mekanism:basic_combining_factory").dump(), None);
@@ -444,7 +500,20 @@ mod tests {
 
     #[test]
     fn data_covers_every_process() {
-        assert_eq!(factory("mekanism:ultimate_crushing_factory").data_len(), DATA_PROGRESS + 9);
+        // The progress entries, the capacity and the four upgrades.
+        assert_eq!(factory("mekanism:ultimate_crushing_factory").data_len(), DATA_PROGRESS + 9 + 5);
+    }
+
+    #[test]
+    fn upgraded_factories_follow_the_machine_rules() {
+        let f = factory("mekanism:basic_enriching_factory");
+        assert_eq!(f.upgraded(&[0; 4]).1, f.capacity());
+        let (m, capacity) = f.upgraded(&[8, 0, 0, 0]);
+        assert_eq!((m.ticks, m.usage), (f.base().ticks / 10, f.base().usage * 100));
+        assert!(capacity > f.capacity() && capacity <= f.max_capacity());
+        // Energy upgrades lower the use.
+        assert!(f.upgraded(&[0, 8, 0, 0]).0.usage < f.base().usage);
+        assert_eq!(f.upgrade_out(), f.upgrade_in() + 1);
     }
 
     #[test]
