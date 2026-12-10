@@ -1,9 +1,10 @@
 {
-  "slots": 6,
-  "data_slots": 8,
+  "slots": 8,
+  "data_slots": 13,
   "results": [
     3,
     4,
-    5
+    5,
+    7
   ]
 }

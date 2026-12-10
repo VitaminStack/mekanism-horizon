@@ -300,7 +300,8 @@ for tier, p in FACTORY_PROCESSES.items():
             'default_state': {'facing': 'north', 'active': 'false'}})
         slots = 2 * p + (p if secondary else 0) + (1 if shared else 0)
         put(f'data/{NS}/horizon/menu/{fid}.json', {
-            'slots': slots, 'data_slots': 5 + p, 'results': list(range(p, 2 * p + (p if secondary else 0)))})
+            # W8: upgrade input (`slots`) and output (`slots + 1`, a results slot) after the others; data: + capacity, 4 upgrades
+            'slots': slots + 2, 'data_slots': 5 + p + 5, 'results': [*range(p, 2 * p + (p if secondary else 0)), slots + 1]})
 # The sawing factory's secondary outputs sit after the outputs, as results too (`factory::Slots`).
 
 # Tier Installers (`ItemTierInstaller`): right click on a machine or a factory (native `factories::install`).
@@ -462,7 +463,7 @@ block('personal_barrel', 'minecraft:barrel', 3.5, 16.0, extra={'default_state': 
 # walk is over). `facing` is turned toward the placer. Not full cubes: `occludes: false`.
 for pid in ('electric_pump', 'fluidic_plenisher'):
     block(pid, 'minecraft:barrel', 3.5, 16.0, extra=MACHINE_STATE, occludes=False)
-    put(f'data/{NS}/horizon/menu/{pid}.json', {'slots': 1, 'data_slots': 6, 'results': []})
+    put(f'data/{NS}/horizon/menu/{pid}.json', {'slots': 3, 'data_slots': 11, 'results': [2]})  # W8: hidden slot, upgrade input (1) and output (2); data +capacity, usage, 3 upgrades
 
 # --- transmitters (M06): Mechanical Pipes, Pressurized Tubes, Thermodynamic Conductors; Universal Cables (M03);
 # Logistical, Restrictive and Diversion Transporters (M08) ---
@@ -781,7 +782,7 @@ put(f'data/{NS}/horizon/menu/oredictionificator.json', {'slots': 2, 'data_slots'
 block('digital_miner', 'minecraft:barrel', 3.5, 16.0, extra={'state_properties': {'active': {'type': 'boolean'}},
                                                            'default_state': {'facing': 'north', 'active': 'false'}})
 SPECIAL_IDS.append('digital_miner')
-put(f'data/{NS}/horizon/menu/digital_miner.json', {'slots': 36, 'data_slots': 12, 'results': []})
+put(f'data/{NS}/horizon/menu/digital_miner.json', {'slots': 38, 'data_slots': 15, 'results': [37]})  # W8: upgrade input (36) and output (37)
 # Formulaic Assemblicator + Crafting Formula (Wave 4, native/.../assemblicator.rs): formula, 18 stock
 # slots, the 3 x 3 grid, 6 outputs (results), energy; data = energy, operating ticks, flags.
 block('formulaic_assemblicator', 'minecraft:barrel', 3.5, 16.0, extra=MACHINE_STATE)
