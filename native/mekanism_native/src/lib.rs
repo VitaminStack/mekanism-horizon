@@ -554,6 +554,8 @@ fn configure(host: &mut dyn ServerHost, pos: [i32; 3], face: [i32; 3]) -> bool {
         return false;
     }
     host.set_block_property_at(pos, "facing", cube::DIR_NAMES[dir]);
+    // A machine's strict input follows its facing, so cached transporter routes may be stale.
+    transporters::topology_changed();
     true
 }
 
@@ -1665,6 +1667,7 @@ impl Hooks for MekanismMod {
     fn level_unload(&self, _host: &mut dyn ServerHost, event: &mut mod_api::LevelUnloadEvent<'_>) {
         sideconfigs::level_unloaded(event.dimension);
         transmitters::level_unloaded();
+        transporters::topology_changed();
     }
 
     /// The server built its data tables (world open, `/reload`): recipe tables read them again.
@@ -1681,6 +1684,7 @@ impl Hooks for MekanismMod {
     fn chunk_unload(&self, host: &mut dyn ServerHost, event: &mut ChunkUnloadEvent<'_>) {
         entangloporter::unloaded(host, event.dimension, event.chunk);
         transmitters::chunk_unloaded(event.chunk);
+        transporters::chunk_changed(event.dimension);
     }
 
     /// Transmitter networks are dropped with the world (`transmitters.rs`).
@@ -1693,6 +1697,7 @@ impl Hooks for MekanismMod {
     /// Transmitter networks next to a loaded chunk look for their acceptors again (`transmitters.rs`).
     fn chunk_load(&self, _host: &mut dyn ServerHost, event: &mut mod_api::ChunkLoadEvent<'_>) {
         transmitters::chunk_loaded(event.chunk);
+        transporters::chunk_changed(event.dimension);
     }
 
     /// Frequencies are saved with the chunks, never between saves (see `teleporters`).
@@ -1734,6 +1739,7 @@ impl Hooks for MekanismMod {
     fn block_changed(&self, level: &dyn LevelHost, event: &mut mod_api::BlockChangedEvent) {
         sideconfigs::block_changed([event.pos.x, event.pos.y, event.pos.z], event.old.block() != event.new.block());
         transmitters::block_changed([event.pos.x, event.pos.y, event.pos.z], event.old.block() != event.new.block());
+        transporters::block_changed(event.old.block() != event.new.block());
         // A changed block (broken, blown up, replaced) is no amplifier or fusion logic adapter that emits.
         if event.old.block() != event.new.block() {
             let pos = [event.pos.x, event.pos.y, event.pos.z];
