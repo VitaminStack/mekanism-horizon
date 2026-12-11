@@ -15,12 +15,14 @@ pub const ITEM: &str = "mekanism:configuration_card";
 
 /// The block entity NBT keys a card carries, when the block has them. Anything else a card's data
 /// holds is ignored on paste.
-pub const KEYS: [&str; 14] = [
+pub const KEYS: [&str; 15] = [
     // Side configuration and eject (`sideconfig.rs`), redstone control (`process.rs`).
     "mekanism_config_items",
     "mekanism_config_fluids",
     "mekanism_config_chemicals",
     "mekanism_config_energy",
+    // Strict input and the colour of each side (`TileComponentEjector`, `sideconfig::Strict`).
+    "mekanism_strict_input",
     "mekanism_redstone",
     // The Energy Cube's side modes (`lib.rs`).
     "mekanism_sides",
