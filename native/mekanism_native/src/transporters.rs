@@ -212,7 +212,7 @@ impl Graph for World<'_> {
     /// Strict input (`TransporterUtils.canInsert`): a machine whose strict input is on wants the
     /// colour set for the side the stack enters by.
     fn takes(&mut self, inv: Pos, side: usize, color: Option<u8>) -> bool {
-        let Some(crate::Kind::Machine(_)) = crate::kind(&self.host.block(inv)) else { return true };
+        let Some(crate::Kind::Machine(_) | crate::Kind::Factory(_)) = crate::kind(&self.host.block(inv)) else { return true };
         let Some(m) = self.host.mod_block_entity(inv) else { return true };
         let strict = crate::sideconfigs::strict(&m.nbt);
         if !strict.strict {

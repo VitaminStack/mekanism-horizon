@@ -230,6 +230,8 @@ pub fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, f: &Fac
     data.extend(progress.iter().map(|p| (*p as i64 * base.ticks as i64 / m.ticks.max(1) as i64) as i32));
     data.push(capacity);
     data.extend(up.map(|n| n as i32));
+    data.resize(f.data_len(), 0);
+    data.extend(super::sideconfigs::factory_menu_data(f, &e.nbt));
     if e.data != data {
         e.data = data;
     }

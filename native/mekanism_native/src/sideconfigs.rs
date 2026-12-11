@@ -600,9 +600,18 @@ static VIEW: AtomicBool = AtomicBool::new(false);
 
 /// The menu data entries of machine `m`'s side config (appended last, `machine::data_side_config`).
 pub fn menu_data(m: &Machine, nbt: &Compound) -> [i32; sc::DATA_LEN] {
+    menu_data_with(&|t| config(m, nbt, t), nbt)
+}
+
+/// A factory's side config entries (appended after its other menu data, `Factory::data_side_config`).
+pub fn factory_menu_data(f: &crate::factory::Factory, nbt: &Compound) -> [i32; sc::DATA_LEN] {
+    menu_data_with(&|t| saved(nbt, t).or_else(|| sc::factory_legacy(f, t)), nbt)
+}
+
+fn menu_data_with(config: &dyn Fn(Transmission) -> Option<Config>, nbt: &Compound) -> [i32; sc::DATA_LEN] {
     let mut out = [0; sc::DATA_LEN];
     for t in sc::TRANSMISSIONS {
-        let [a, b] = sc::pack(config(m, nbt, t));
+        let [a, b] = sc::pack(config(t));
         out[2 * t as usize] = a;
         out[2 * t as usize + 1] = b;
     }
@@ -610,8 +619,7 @@ pub fn menu_data(m: &Machine, nbt: &Compound) -> [i32; sc::DATA_LEN] {
     out
 }
 
-fn shown(m: &Machine, data: &[i32]) -> Vec<(Transmission, Config)> {
-    let at = m.data_side_config();
+fn shown(at: usize, data: &[i32]) -> Vec<(Transmission, Config)> {
     sc::TRANSMISSIONS
         .into_iter()
         .filter_map(|t| {
@@ -626,6 +634,11 @@ fn shown(m: &Machine, data: &[i32]) -> Vec<(Transmission, Config)> {
 /// button or eject toggle sends its menu button, and the rest of the panel swallows the click.
 /// None where the machine's own controls should get it.
 pub fn click(m: &Machine, data: &[i32], at: [f32; 2], right: bool) -> Option<Option<i32>> {
+    click_at(m.data_side_config(), data, at, right)
+}
+
+/// `click` for a block whose side config entries start at `side_at` in its menu data.
+pub fn click_at(side_at: usize, data: &[i32], at: [f32; 2], right: bool) -> Option<Option<i32>> {
     if sc::inside(sc::TAB, at) {
         VIEW.fetch_xor(true, Ordering::Relaxed);
         return Some(None);
@@ -633,7 +646,7 @@ pub fn click(m: &Machine, data: &[i32], at: [f32; 2], right: bool) -> Option<Opt
     if !VIEW.load(Ordering::Relaxed) {
         return None;
     }
-    let rows: Vec<Transmission> = shown(m, data).into_iter().map(|(t, _)| t).collect();
+    let rows: Vec<Transmission> = shown(side_at, data).into_iter().map(|(t, _)| t).collect();
     if let Some((t, rel)) = sc::hit(&rows, at) {
         return Some(Some(sc::button_id(t, rel, right)));
     }
@@ -647,6 +660,11 @@ pub fn click(m: &Machine, data: &[i32], at: [f32; 2], right: bool) -> Option<Opt
 
 /// The tab, and over the machine's screen the panel when it is shown.
 pub fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent, m: &Machine) {
+    draw_at(host, event, m.data_side_config());
+}
+
+/// `draw` for a block whose side config entries start at `side_at` in its menu data.
+pub fn draw_at(host: &dyn ClientHost, event: &mut ScreenDrawEvent, side_at: usize) {
     let [x, y] = event.origin;
     let rect = |[rx, ry, w, h]: [f32; 4]| [x + rx, y + ry, w, h];
     let view = VIEW.load(Ordering::Relaxed);
@@ -660,7 +678,7 @@ pub fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent, m: &Machine) {
     let [px, py, pw, ph] = rect(sc::PANEL);
     host.fill(event.batch, [px, py, pw, ph], 0xFF262A2F);
     host.fill(event.batch, [px + 1.0, py + 1.0, pw - 2.0, ph - 2.0], 0xFFC6C6C6);
-    let rows = shown(m, event.data);
+    let rows = shown(side_at, event.data);
     if rows.is_empty() {
         host.text(event.batch, "No side configuration", [px + 6.0, py + 6.0], 0x404040, false);
     }
@@ -684,7 +702,7 @@ pub fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent, m: &Machine) {
     }
     // The strict input row: the colour each side wants, and the strict toggle.
     let row = rows.len();
-    let strict = sc::Strict::unpack(std::array::from_fn(|i| event.data.get(m.data_side_config() + 8 + i).copied().unwrap_or(0)));
+    let strict = sc::Strict::unpack(std::array::from_fn(|i| event.data.get(side_at + 8 + i).copied().unwrap_or(0)));
     let [lx, ly] = sc::row_label(row);
     host.text(event.batch, "Input", [x + lx, y + ly], 0x404040, false);
     for rel in 0..7 {
@@ -705,17 +723,22 @@ pub fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent, m: &Machine) {
 
 /// Tooltips of the tab and the panel's buttons.
 pub fn tooltip_at(m: &Machine, data: &[i32], at: [f32; 2]) -> Vec<String> {
+    tooltip_for(m.data_side_config(), data, at)
+}
+
+/// `tooltip_at` for a block whose side config entries start at `side_at`.
+pub fn tooltip_for(side_at: usize, data: &[i32], at: [f32; 2]) -> Vec<String> {
     if sc::inside(sc::TAB, at) {
         return vec!["Side configuration".to_owned()];
     }
     if !VIEW.load(Ordering::Relaxed) {
         return Vec::new();
     }
-    let all = shown(m, data);
+    let all = shown(side_at, data);
     let rows: Vec<Transmission> = all.iter().map(|(t, _)| *t).collect();
     if !rows.is_empty() {
         if let Some(rel) = sc::strict_hit(rows.len(), at) {
-            let s = sc::Strict::unpack(std::array::from_fn(|i| data.get(m.data_side_config() + 8 + i).copied().unwrap_or(0)));
+            let s = sc::Strict::unpack(std::array::from_fn(|i| data.get(side_at + 8 + i).copied().unwrap_or(0)));
             return match rel {
                 6 => vec![format!("Strict input {}: logistical transporters only insert the colour set per side", if s.strict { "on" } else { "off" })],
                 _ => vec![format!("Input color {}: {}", cube::REL_NAMES[rel], s.colors[rel].map_or("none", |c| crate::sorter::COLORS[c as usize].1))],
@@ -750,4 +773,59 @@ pub fn button(host: &mut dyn ServerHost, pos: [i32; 3], m: &Machine, nbt: &mut C
     write(nbt, t, &c);
     invalidate(host, pos);
     true
+}
+
+/// A side config menu button pressed on factory `f` (server): the same buttons as a machine's,
+/// over the factory's item and energy configs (Wave 10). Whether it was one.
+pub fn factory_button(host: &mut dyn ServerHost, pos: [i32; 3], f: &crate::factory::Factory, nbt: &mut Compound, id: i32) -> bool {
+    if let Some((rel, back)) = sc::strict_button_action(id) {
+        let mut s = strict(nbt);
+        s.click(rel, back);
+        write_strict(nbt, &s);
+        crate::transporters::topology_changed();
+        return true;
+    }
+    let Some((t, rel, back)) = sc::button_action(id) else { return false };
+    let Some(mut c) = saved(nbt, t).or_else(|| sc::factory_legacy(f, t)) else { return true };
+    if rel == 6 {
+        c.eject = !c.eject;
+    } else {
+        c.sides[rel] = sc::factory_cycle(f, t, c.sides[rel], !back);
+    }
+    write(nbt, t, &c);
+    invalidate(host, pos);
+    true
+}
+
+/// `eject_items` for a factory: its output and secondary slots go out through the Output and
+/// InputOutput sides while the item config ejects.
+pub fn eject_factory_items(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, f: &crate::factory::Factory) {
+    let Some(c) = saved(&event.entity.nbt, Transmission::Item).filter(|c| c.eject) else { return };
+    let pos = event.pos;
+    {
+        let mut delay = ITEM_DELAY.lock().unwrap();
+        let left = delay.entry((host.dimension().to_owned(), pos)).or_insert(0);
+        if *left > 0 {
+            *left -= 1;
+            return;
+        }
+        *left = ITEM_EJECT_DELAY - 1;
+    }
+    let facing = crate::facing(&*host, pos);
+    let s = f.slots();
+    let outputs: Vec<usize> = s.outputs.iter().chain(&s.secondary).copied().collect();
+    let mut items = event.entity.items.clone();
+    for d in [DataType::Output, DataType::InputOutput] {
+        let Some(reach) = sc::factory_slots_of(f, Transmission::Item, d) else { continue };
+        for dir in c.sides_of(d, facing) {
+            for &slot in reach.of.iter().filter(|slot| outputs.contains(slot)) {
+                let Some(stack) = items.get_mut(slot).and_then(Option::take) else { continue };
+                let rest = host.insert_item(crate::offset(pos, dir), Direction::ALL[cube::opposite(dir)], stack);
+                items[slot] = rest;
+            }
+        }
+    }
+    if items != event.entity.items {
+        event.entity.items = items;
+    }
 }

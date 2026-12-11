@@ -270,6 +270,16 @@ impl Factory {
     pub fn data_len(&self) -> usize {
         self.data_upgrades() + 4
     }
+
+    /// Where the side config entries start in the menu data (Wave 10), after everything else.
+    pub fn data_side_config(&self) -> usize {
+        self.data_len()
+    }
+
+    /// Menu data entries in all.
+    pub fn data_slots(&self) -> usize {
+        self.data_side_config() + super::sideconfig::DATA_LEN
+    }
 }
 
 /// The result of one process's tick on the shared energy.
@@ -608,5 +618,23 @@ mod tests {
         assert_eq!(upgrade(find("mekanism:ultimate_crushing_factory"), None, 3), None);
         assert_eq!(kind_of_machine("mekanism:crusher"), Some(1));
         assert_eq!(kind_of_machine("mekanism:chemical_oxidizer"), None);
+    }
+
+    /// The menu JSONs `scripts/gen_resources.py` writes carry the data count the hooks assume.
+    #[test]
+    fn menu_files_carry_the_side_config_entries() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/mekanism/data/mekanism/horizon/menu");
+        if !dir.is_dir() {
+            return;
+        }
+        for tier in 0..TIERS.len() {
+            for kind in 0..TYPES.len() {
+                let f = Factory { tier, kind };
+                let text = std::fs::read_to_string(dir.join(format!("{}.json", f.block().trim_start_matches("mekanism:")))).unwrap();
+                let at = text.find("\"data_slots\": ").unwrap() + 14;
+                let n: usize = text[at..].chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap();
+                assert_eq!(n, f.data_slots(), "{}", f.block());
+            }
+        }
     }
 }
