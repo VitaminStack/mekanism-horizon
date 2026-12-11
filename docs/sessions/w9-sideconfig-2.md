@@ -26,9 +26,15 @@ State: **built; `cargo check`, `cargo test --lib` (536) and the `logic/energy` t
 - **A newly placed machine's items now go out on the right side, not the bottom** (and the other sides take input), as upstream; this is a visible change for new machines, old placed ones keep their config.
 - A dropped machine keeps its configs only when it had saved ones; otherwise the next placement starts from the default.
 
+## Factories (added after review)
+
+- `sideconfig::factory_layout/factory_slots_of/factory_cycle/factory_legacy/factory_default`: a factory's `Input` reaches its input slots, `Output` its outputs and secondary outputs, `InputOutput` both, `Extra` the shared slot (the Combiner's extra input or the tank fill slot), energy is input only. Upstream sets this up in `TileEntityFactory` (`setupItemIOExtraConfig`/`setupItemIOConfig` over input, output and extra slots, an input-only energy config); the default is the base machine's `AttachedSideConfig` (`MekanismBlocks` gives each factory its machine's), adapted to those types. 2 tests (all 32 defaults only use supported types).
+- Host: `sideconfigs::factory_items` (the same side gate as machines, generalised in `gated_items`), the energy gate, `takes_energy`, the Configurator's Configurate Items/Energy on factories, defaults on placement and kept on the item (the same NBT keys, no new byte layout). A factory without a saved config keeps its hopper faces (`factories::container`), so factories placed earlier behave as before.
+- Not done for factories: the I/O panel on their screens (so no per-side buttons, no auto-eject toggle and no strict input colours), config for their chemical tank.
+
 ## Not done
 
-- **Factories and generators** still have static sides and no auto-eject config: a factory has no side config machinery here (`factories.rs` has its own containers), generators have their own ejection; porting both needs the config component on those block entities and is large.
+- **Generators** still have static sides and their own ejection; they need the config component on those block entities.
 - The energy slot as an item side type (needs a `can_place_item` rule for the energy slot, which today lives only in the menu rules) and real `_1`/`_2` data types (they would change `layout`, the panel and the saved ordinals' meaning for every machine).
 - The item tooltip shows no side config.
 
@@ -38,4 +44,5 @@ State: **built; `cargo check`, `cargo test --lib` (536) and the `logic/energy` t
 2. Place a Chemical Infuser, an Electrolytic Separator, a Rotary Condensentrator: the panels match the table above; separator output tanks eject left and right.
 3. Change a side, break the machine, place the item again: the side config, eject flags and strict input are back.
 4. The Clear Configuration crafting recipe on such an item removes them.
-5. Configuration Card: sneak-use on a machine with strict input and colours, use on another of the same kind: strict input and colours are copied; from a machine without them they are cleared.
+5. Place an Elite Crushing Factory: the Configurator in Configurate Items mode shows the default (output right, input elsewhere); sneak + click cycles a side through the supported types; a hopper on that side follows (a side set to none takes and gives nothing). Energy mode: a side set to none takes no energy from cables. Place a factory from an older save: it keeps the old hopper faces until configured.
+6. Configuration Card: sneak-use on a machine with strict input and colours, use on another of the same kind: strict input and colours are copied; from a machine without them they are cleared.

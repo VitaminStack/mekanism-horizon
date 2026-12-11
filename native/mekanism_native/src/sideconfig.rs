@@ -16,6 +16,7 @@
 //! before side configuration existed: `legacy` is that behaviour as a config.
 
 use super::cube;
+use super::factory::Factory;
 use super::machine::{Machine, Op};
 
 /// Mekanism's `DataType`, with its ordinals (saved and in menu data).
@@ -467,7 +468,12 @@ fn upstream(block: &str, t: Transmission) -> Option<Spec> {
 /// `_1`/`_2` ones as the plain input or output (this port has one data type for both), the energy
 /// slot and the extra slot of a machine without one as none or the plain input, else none.
 fn adapt(m: &Machine, t: Transmission, d: DataType) -> DataType {
-    let first_supported = |list: &[DataType]| list.iter().copied().find(|&x| supports(m, t, x)).unwrap_or(DataType::None);
+    adapt_with(&|x| supports(m, t, x), d)
+}
+
+/// `adapt` for any block: `supported` says which data types it has.
+fn adapt_with(supported: &dyn Fn(DataType) -> bool, d: DataType) -> DataType {
+    let first_supported = |list: &[DataType]| list.iter().copied().find(|&x| supported(x)).unwrap_or(DataType::None);
     match d {
         DataType::None => DataType::None,
         DataType::Input1 | DataType::Input2 => first_supported(&[d, DataType::Input]),
@@ -488,6 +494,82 @@ pub fn default_config(m: &Machine, t: Transmission) -> Option<Config> {
     let sides = sides.map(|d| adapt(m, t, d));
     let eject = eject && sides.iter().any(|d| d.can_output());
     Some(Config { sides, eject })
+}
+
+// ---- Factories (Wave 9) --------------------------------------------------------------------------------
+
+/// What a factory's data types reach for `t` (items and energy; a factory's chemical tank has no
+/// side config here). Upstream: `TileEntityFactory` sets up `setupItemIOExtraConfig` (or
+/// `setupItemIOConfig`) over its input, output and extra slots and an input-only energy config.
+pub fn factory_layout(f: &Factory, t: Transmission) -> Vec<Slots> {
+    let s = f.slots();
+    match t {
+        Transmission::Item => {
+            let outputs: Vec<usize> = s.outputs.iter().chain(&s.secondary).copied().collect();
+            let both = [s.inputs.clone(), outputs.clone()].concat();
+            let mut out = vec![
+                Slots { data: DataType::Input, of: s.inputs.clone() },
+                Slots { data: DataType::Output, of: outputs },
+                Slots { data: DataType::InputOutput, of: both },
+            ];
+            if let Some(shared) = s.shared {
+                out.push(Slots { data: DataType::Extra, of: vec![shared] });
+            }
+            out
+        }
+        Transmission::Energy => vec![Slots { data: DataType::Input, of: Vec::new() }],
+        _ => Vec::new(),
+    }
+}
+
+pub fn factory_slots_of(f: &Factory, t: Transmission, d: DataType) -> Option<Slots> {
+    factory_layout(f, t).into_iter().find(|s| s.data == d)
+}
+
+pub fn factory_supports(f: &Factory, t: Transmission, d: DataType) -> bool {
+    d == DataType::None || factory_slots_of(f, t, d).is_some()
+}
+
+/// `cycle` for a factory.
+pub fn factory_cycle(f: &Factory, t: Transmission, d: DataType, forward: bool) -> DataType {
+    let n = DATA_TYPES.len();
+    let at = d as usize;
+    (1..=n)
+        .map(|step| if forward { (at + step) % n } else { (at + n - step) % n })
+        .map(|i| DATA_TYPES[i])
+        .find(|&next| factory_supports(f, t, next))
+        .unwrap_or(DataType::None)
+}
+
+/// A factory before side configuration: its hoppers' faces (`factories::container`): the top fills the
+/// inputs, the bottom gives the outputs, the four others the shared slot (the inputs without one).
+pub fn factory_legacy(f: &Factory, t: Transmission) -> Option<Config> {
+    let types = factory_layout(f, t);
+    if types.is_empty() {
+        return None;
+    }
+    let has = |d: DataType| types.iter().any(|s| s.data == d);
+    let sides = match t {
+        Transmission::Item => {
+            let horizontal = if has(DataType::Extra) { DataType::Extra } else { DataType::Input };
+            let mut s = [horizontal; 6];
+            s[cube::TOP] = DataType::Input;
+            s[cube::BOTTOM] = DataType::Output;
+            s
+        }
+        _ => [DataType::Input; 6],
+    };
+    Some(Config { sides, eject: false })
+}
+
+/// What a newly placed factory starts with: its base machine's upstream layout (a factory item
+/// carries its base machine's `AttachedSideConfig`) adapted to the factory's data types.
+pub fn factory_default(f: &Factory, t: Transmission) -> Option<Config> {
+    factory_legacy(f, t)?;
+    let Some(s) = upstream(f.base().block, t) else { return factory_legacy(f, t) };
+    let (sides, _) = light(s);
+    let sides = sides.map(|d| adapt_with(&|x| factory_supports(f, t, x), d));
+    Some(Config { sides, eject: false })
 }
 
 /// Menu data the machine's screen draws its side config from: two entries per transmission (16-bit
@@ -952,6 +1034,48 @@ mod tests {
                 assert!(c.sides.iter().all(|&d| supports(m, t, d)), "{} {t:?}: {:?}", m.block, c.sides);
                 assert!(!c.eject || c.sides.iter().any(|d| d.can_output()), "{} {t:?} ejects with no output side", m.block);
                 assert_eq!(c.sides.len(), 6);
+            }
+        }
+    }
+
+    #[test]
+    fn factories_reach_their_slots_by_data_type() {
+        use crate::factory::{Factory, TYPES};
+        // The Elite Combining Factory: 5 processes, extra slot shared.
+        let kind = TYPES.iter().position(|t| t.0 == "combining").unwrap();
+        let f = Factory { tier: 2, kind };
+        let s = f.slots();
+        let input = factory_slots_of(&f, Transmission::Item, DataType::Input).unwrap();
+        assert_eq!(input.of, s.inputs);
+        assert_eq!(factory_slots_of(&f, Transmission::Item, DataType::Extra).unwrap().of, vec![s.shared.unwrap()]);
+        assert_eq!(factory_slots_of(&f, Transmission::Item, DataType::InputOutput).unwrap().of.len(), 2 * f.processes());
+        assert_eq!(factory_layout(&f, Transmission::Fluid), Vec::new());
+        // Cycling skips what the factory lacks (no second input on an enriching one).
+        let enrich = Factory { tier: 0, kind: TYPES.iter().position(|t| t.0 == "enriching").unwrap() };
+        assert!(!factory_supports(&enrich, Transmission::Item, DataType::Extra));
+        assert_eq!(factory_cycle(&enrich, Transmission::Item, DataType::InputOutput, true), DataType::None);
+    }
+
+    #[test]
+    fn factory_defaults_follow_the_base_machine_and_legacy_the_hoppers() {
+        use crate::factory::{Factory, TYPES};
+        let crushing = Factory { tier: 0, kind: TYPES.iter().position(|t| t.0 == "crushing").unwrap() };
+        let d = factory_default(&crushing, Transmission::Item).unwrap();
+        // ELECTRIC_MACHINE: output right, the rest input, the energy slot (back) not an item type.
+        assert_eq!((d.sides[cube::RIGHT], d.sides[cube::TOP], d.sides[cube::BACK]), (DataType::Output, DataType::Input, DataType::None));
+        let l = factory_legacy(&crushing, Transmission::Item).unwrap();
+        assert_eq!((l.sides[cube::TOP], l.sides[cube::BOTTOM], l.sides[cube::LEFT]), (DataType::Input, DataType::Output, DataType::Input));
+        assert_eq!(factory_default(&crushing, Transmission::Energy).unwrap().sides, [DataType::Input; 6]);
+        assert_eq!(factory_default(&crushing, Transmission::Chemical), None);
+        // Every factory's default only uses types it supports.
+        for tier in 0..4 {
+            for kind in 0..TYPES.len() {
+                let f = Factory { tier, kind };
+                for t in TRANSMISSIONS {
+                    if let Some(c) = factory_default(&f, t) {
+                        assert!(c.sides.iter().all(|&x| factory_supports(&f, t, x)), "{} {t:?}", f.block());
+                    }
+                }
             }
         }
     }

@@ -11,7 +11,8 @@ Built, `cargo check` and `cargo test --lib` (536) pass (local, Horizon `11cd443`
 - A newly placed machine starts with upstream's side layouts (`AttachedSideConfig` / `LightConfigInfo`: all sides input, output right, extra bottom, the two-output/two-input layouts, no top on the Centrifuge and Solar Neutron Activator, eject flags) instead of the pre-Wave 4 static faces (`sideconfig::default_config`, 3 tests). Machines already placed keep what they have.
 - A broken machine's item keeps its side config, eject flags and strict input (`mekanism_kept`), and the Clear Configuration recipe clears strict input too.
 - The Configuration Card copies strict input (`mekanism_strict_input`).
-- Not done (documented): factories and generators still have static sides, the energy slot as an item side type, separate `_1`/`_2` data types.
+- Factories (32 blocks) get item and energy side configuration: the Configurator (Configurate Items/Energy, sneak cycles the clicked side) sets which of their input, output and shared slots a side reaches and whether it takes energy, a new factory starts with its base machine's upstream layout, old ones keep their hopper faces (`sideconfig::factory_*`, 2 tests); Card and item keep it like for machines. Factories have no I/O panel and no auto-eject yet, and their chemical tank has no side config.
+- Not done (documented): generators still have static sides, the energy slot as an item side type, separate `_1`/`_2` data types.
 
 ### Wave 8: transporter path cache, strict input colours (M08)
 Built, `cargo check` and `cargo test --lib` pass (local, Horizon `11cd443`), not tested in game; details, gaps and in-game checklist in `docs/sessions/w8-logistics-2.md`.

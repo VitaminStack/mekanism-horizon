@@ -1465,12 +1465,22 @@ impl MekanismNative {
         if keeps_state(kind(&item)) {
             self.broken_machines.lock().unwrap().remove(&(host.dimension().to_owned(), pos));
             // A new machine starts with upstream's side layout; what the item kept overrides it.
-            if let Some(Kind::Machine(m)) = kind(&item) {
-                host.change_mod_block_entity(pos, &mut |e| {
-                    if let Some(Kind::Machine(_)) = kind(&e.id) {
-                        sideconfigs::write_defaults(&mut e.nbt, m);
-                    }
-                });
+            match kind(&item) {
+                Some(Kind::Machine(m)) => {
+                    host.change_mod_block_entity(pos, &mut |e| {
+                        if let Some(Kind::Machine(_)) = kind(&e.id) {
+                            sideconfigs::write_defaults(&mut e.nbt, m);
+                        }
+                    });
+                }
+                Some(Kind::Factory(f)) => {
+                    host.change_mod_block_entity(pos, &mut |e| {
+                        if let Some(Kind::Factory(_)) = kind(&e.id) {
+                            sideconfigs::write_factory_defaults(&mut e.nbt, &f);
+                        }
+                    });
+                }
+                _ => {}
             }
             if let Some(kept) = compat::custom_data(stack).as_ref().and_then(persist::of_item) {
                 host.change_mod_block_entity(pos, &mut |m| {
@@ -1480,7 +1490,7 @@ impl MekanismNative {
                 });
             }
             // Pipes and hoppers may have cached the side's capability on placement.
-            if let Some(Kind::Machine(_)) = kind(&item) {
+            if let Some(Kind::Machine(_) | Kind::Factory(_)) = kind(&item) {
                 sideconfigs::invalidate(host, pos);
             }
         }

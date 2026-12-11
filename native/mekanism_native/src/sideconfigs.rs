@@ -72,6 +72,16 @@ pub fn strict(nbt: &Compound) -> sc::Strict {
 
 /// A newly placed machine starts with upstream's layouts (`sideconfig::default_config`), unless an
 /// item carries its own (restored after this). Only transmissions without a saved config.
+pub fn write_factory_defaults(nbt: &mut Compound, f: &crate::factory::Factory) {
+    for t in sc::TRANSMISSIONS {
+        if saved(nbt, t).is_none() {
+            if let Some(c) = sc::factory_default(f, t) {
+                write(nbt, t, &c);
+            }
+        }
+    }
+}
+
 pub fn write_defaults(nbt: &mut Compound, m: &Machine) {
     for t in sc::TRANSMISSIONS {
         if saved(nbt, t).is_none() {
@@ -126,6 +136,10 @@ pub fn register(r: &mut dyn Registrar, block: &'static str, kind: Kind) {
                 r.block_capability_before_game(&ENERGY, &key, move |host, at, _state, entity| machine_energy(host, at, entity));
             }
         }
+        Kind::Factory(f) => {
+            r.block_capability_before_game(&ITEMS, &key, move |host, at, _state, entity| factory_items(host, at, entity, f));
+            r.block_capability_before_game(&ENERGY, &key, move |host, at, _state, entity| machine_energy(host, at, entity));
+        }
         Kind::Cube { .. } => {
             r.block_capability_before_game(&ENERGY, &key, |host, at, _state, entity| cube_energy(host, at, entity));
         }
@@ -140,18 +154,36 @@ fn machine_items(
     entity: Option<BlockEntityRef>,
     m: &'static Machine,
 ) -> Option<Box<dyn ResourceHandler<ItemResource>>> {
+    gated_items(host, at, entity, &m.item_outputs(), &|d| sc::slots_of(m, Transmission::Item, d).map_or(Vec::new(), |s| s.of))
+}
+
+/// A factory's slots through one side (Wave 9): those its item data type reaches.
+fn factory_items(
+    host: &mut dyn ServerHost,
+    at: BlockSide,
+    entity: Option<BlockEntityRef>,
+    f: crate::factory::Factory,
+) -> Option<Box<dyn ResourceHandler<ItemResource>>> {
+    let s = f.slots();
+    let outputs: Vec<usize> = s.outputs.iter().chain(&s.secondary).copied().collect();
+    gated_items(host, at, entity, &outputs, &|d| sc::factory_slots_of(&f, Transmission::Item, d).map_or(Vec::new(), |s| s.of))
+}
+
+/// The item handler of a block through one side: the slots `slots_of(data type of the side)` reaches.
+fn gated_items(
+    host: &mut dyn ServerHost,
+    at: BlockSide,
+    entity: Option<BlockEntityRef>,
+    outputs: &[usize],
+    slots_of: &dyn Fn(DataType) -> Vec<usize>,
+) -> Option<Box<dyn ResourceHandler<ItemResource>>> {
     let face = at.side?;
     let nbt = entity?.data(&*host)?;
     let c = saved(&nbt, Transmission::Item)?;
     let d = c.sides[cube::relative(face as usize, facing_at(&*host, at))];
     // Only the container's output slots give, as through a side before (the game checks
     // `ModContainer::outputs` only for a lookup through a side, not for this one without).
-    let outputs = m.item_outputs();
-    let slots = sc::slots_of(m, Transmission::Item, d)
-        .map_or(Vec::new(), |s| s.of)
-        .into_iter()
-        .map(|slot| (slot, d.can_output() && outputs.contains(&slot)))
-        .collect();
+    let slots = slots_of(d).into_iter().map(|slot| (slot, d.can_output() && outputs.contains(&slot))).collect();
     // With no side the provider answers none, so this is the game's handler of every slot, in slot
     // order, with the container's own input rules.
     let inner = at.level.capability(host, &ITEMS, at.pos, None);
@@ -286,7 +318,7 @@ pub fn fluid_gate(kind: Kind) -> Option<Arc<fluid_filter::Gate>> {
 /// its relative side `rel` (lib.rs `give`, which writes the energy directly): a machine only where
 /// its energy config is input; anything else as before.
 pub fn takes_energy(id: &str, nbt: &Compound, rel: usize) -> bool {
-    let Some(Kind::Machine(_)) = crate::kind(id) else { return true };
+    let Some(Kind::Machine(_) | Kind::Factory(_)) = crate::kind(id) else { return true };
     saved(nbt, Transmission::Energy).is_none_or(|c| c.sides[rel] == DataType::Input)
 }
 
@@ -418,6 +450,24 @@ fn configurate(host: &mut dyn ServerHost, pos: [i32; 3], dir: usize, t: Transmis
                 let mut c = saved(&e.nbt, t).unwrap_or(legacy);
                 if sneaking {
                     let next = sc::cycle(m, t, c.sides[rel], true);
+                    changed = next != c.sides[rel];
+                    c.sides[rel] = next;
+                    if changed {
+                        write(&mut e.nbt, t, &c);
+                    }
+                }
+                shown = c.sides[rel];
+            });
+            (shown, changed)
+        }
+        Some(Kind::Factory(f)) => {
+            let Some(legacy) = sc::factory_legacy(&f, t) else { return false };
+            let mut shown = legacy.sides[rel];
+            let mut changed = false;
+            host.change_mod_block_entity(pos, &mut |e| {
+                let mut c = saved(&e.nbt, t).unwrap_or(legacy);
+                if sneaking {
+                    let next = sc::factory_cycle(&f, t, c.sides[rel], true);
                     changed = next != c.sides[rel];
                     c.sides[rel] = next;
                     if changed {
