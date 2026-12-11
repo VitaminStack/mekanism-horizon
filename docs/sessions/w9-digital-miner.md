@@ -12,7 +12,7 @@ Built; `cargo check` and `cargo test --lib` (535 tests) run locally against the 
 
 ## Not built (and why)
 - **Hoppers/side access to upgrade slots:** upstream does not expose them either (`TileComponentUpgrade.getSlots` only serves save/load); the Miner's main slots reach hoppers as before. The pumps' fluid item slots (upstream input/output at (28,20)/(28,51)) are not ported (fluid items, see KNOWN_ISSUES "fluid item slots"), so there is no pump output slot to open.
-- **Saved search state:** upstream saves the `State`, the mining delay and the running flag (`loadAdditional`: a SEARCHING state is treated as finished so the search starts again on the first tick). Here the running flag is saved and a loaded running miner searches again; the search state and mining delay are not saved (an unverified small difference: the delay restarts at 0).
+- **Saved search state:** upstream saves the `State`, the mining delay and the running flag (`loadAdditional`: a SEARCHING state is treated as finished so the search starts again on the first tick). Here the running flag is saved and a loaded running miner searches again; the search state and mining delay are not saved (an unverified small difference: the delay restarts at 0). Per the advisor, upstream also keeps `oresToMine` (a BitSet per chunk) with the miner's data; here the queue is rebuilt by the new search instead. Not ported: saving the queue.
 - Per-filter replace targets / enable toggles / filter screens, NBT filters, XP containment (no XP here), pull from the inventory above, side configuration, a miner buffer that follows the use.
 
 ## In-game checklist
