@@ -1479,6 +1479,10 @@ impl MekanismNative {
                     }
                 });
             }
+            // Pipes and hoppers may have cached the side's capability on placement.
+            if let Some(Kind::Machine(_)) = kind(&item) {
+                sideconfigs::invalidate(host, pos);
+            }
         }
         if special::place_block(host, &item, pos) {
             return;
