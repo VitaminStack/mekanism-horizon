@@ -16,6 +16,7 @@
 //! before side configuration existed: `legacy` is that behaviour as a config.
 
 use super::cube;
+use super::factory::Factory;
 use super::machine::{Machine, Op};
 
 /// Mekanism's `DataType`, with its ordinals (saved and in menu data).
@@ -304,6 +305,271 @@ pub fn legacy(m: &Machine, t: Transmission) -> Option<Config> {
     // The machines always pushed their output tanks out; they never pushed items.
     let eject = matches!(t, Transmission::Fluid | Transmission::Chemical) && types.iter().any(|s| s.data.can_output());
     Some(Config { sides, eject })
+}
+
+// ---- Upstream's default layouts (`AttachedSideConfig`, `LightConfigInfo`) ----------------------------
+
+/// What `AttachedSideConfig.LightConfigInfo` calls its layouts, by relative side (`cube`'s order).
+/// Upstream's data types are kept as they are (`Input1`, `Energy`...); `adapt` maps them to what
+/// `layout` supports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Light {
+    Machine,
+    Extra,
+    InputOnly,
+    OutNoEject,
+    OutEject,
+    OutEjectLeft,
+    FrontOutNoEject,
+    FrontOutEject,
+    RightOutput,
+    TwoOutput,
+    TwoOutputItem,
+    TwoInputAndOut,
+    TwoInputItem,
+}
+
+/// A `LightConfigInfo`, `no_top` for `LightConfigInfo.without(.., TOP)`.
+#[derive(Clone, Copy, Debug)]
+struct Spec(Light, bool);
+
+const fn spec(l: Light) -> Spec {
+    Spec(l, false)
+}
+
+/// The sides and eject flag of `s` (`LightConfigInfo.create` and the constants built by hand).
+fn light(s: Spec) -> ([DataType; 6], bool) {
+    use DataType::*;
+    let mut d = [Input; 6];
+    let eject = match s.0 {
+        Light::Machine => {
+            d[cube::RIGHT] = Output;
+            d[cube::BACK] = Energy;
+            false
+        }
+        Light::Extra => {
+            d[cube::RIGHT] = Output;
+            d[cube::BOTTOM] = Extra;
+            d[cube::BACK] = Energy;
+            false
+        }
+        Light::InputOnly => false,
+        Light::OutNoEject | Light::OutEject => {
+            d[cube::RIGHT] = Output;
+            s.0 == Light::OutEject
+        }
+        Light::OutEjectLeft => {
+            d[cube::LEFT] = Output;
+            true
+        }
+        Light::FrontOutNoEject | Light::FrontOutEject => {
+            d[cube::FRONT] = Output;
+            s.0 == Light::FrontOutEject
+        }
+        Light::RightOutput => {
+            d = [None; 6];
+            d[cube::RIGHT] = Output;
+            true
+        }
+        Light::TwoOutput => {
+            d = [None; 6];
+            d[cube::LEFT] = Output1;
+            d[cube::RIGHT] = Output2;
+            true
+        }
+        Light::TwoOutputItem => {
+            d = [None; 6];
+            d[cube::FRONT] = Input;
+            d[cube::LEFT] = Output1;
+            d[cube::RIGHT] = Output2;
+            d[cube::BACK] = Energy;
+            false
+        }
+        Light::TwoInputAndOut | Light::TwoInputItem => {
+            d = [None; 6];
+            d[cube::LEFT] = Input1;
+            d[cube::RIGHT] = Input2;
+            d[cube::FRONT] = Output;
+            d[cube::BACK] = if s.0 == Light::TwoInputItem { Energy } else { None };
+            s.0 == Light::TwoInputAndOut
+        }
+    };
+    if s.1 {
+        d[cube::TOP] = None;
+    }
+    (d, eject)
+}
+
+/// The upstream layout `AttachedSideConfig` gives block `block` for `t`: the item layouts (`item`),
+/// the fluid, chemical and energy ones. `AttachedSideConfig.ELECTRIC_MACHINE` and the others are
+/// read from `MekanismBlocks` (block to config) and `AttachedSideConfig` (config to layouts).
+fn upstream(block: &str, t: Transmission) -> Option<Spec> {
+    use Light::*;
+    use Transmission::*;
+    let no_top = |l| Spec(l, true);
+    let name = block.strip_prefix("mekanism:")?;
+    Some(match (name, t) {
+        // ELECTRIC_MACHINE
+        ("enrichment_chamber" | "crusher" | "energized_smelter" | "precision_sawmill", Item) => spec(Machine),
+        // EXTRA_MACHINE
+        ("combiner" | "formulaic_assemblicator", Item) => spec(Extra),
+        // ADVANCED_MACHINE
+        ("osmium_compressor" | "metallurgic_infuser", Item) => spec(Extra),
+        ("osmium_compressor" | "metallurgic_infuser", Chemical) => spec(OutNoEject),
+        // ADVANCED_MACHINE_INPUT_ONLY, PAINTING
+        ("purification_chamber" | "chemical_injection_chamber" | "antiprotonic_nucleosynthesizer" | "painting_machine", Item) => spec(Extra),
+        ("purification_chamber" | "chemical_injection_chamber" | "antiprotonic_nucleosynthesizer" | "painting_machine", Chemical) => spec(InputOnly),
+        // CRYSTALLIZER
+        ("chemical_crystallizer", Item) => spec(Machine),
+        ("chemical_crystallizer", Chemical) => spec(InputOnly),
+        // DISSOLUTION
+        ("chemical_dissolution_chamber", Item) => spec(Extra),
+        ("chemical_dissolution_chamber", Chemical) => spec(OutEject),
+        // CHEMICAL_INFUSING, PIGMENT_MIXER
+        ("chemical_infuser" | "pigment_mixer", Item) => spec(TwoInputItem),
+        ("chemical_infuser" | "pigment_mixer", Chemical) => spec(TwoInputAndOut),
+        // CHEMICAL_OUT_MACHINE
+        ("chemical_oxidizer" | "pigment_extractor", Item) => spec(Machine),
+        ("chemical_oxidizer" | "pigment_extractor", Chemical) => spec(RightOutput),
+        // WASHER
+        ("chemical_washer", Item) => spec(Machine),
+        ("chemical_washer", Chemical) => spec(OutEject),
+        ("chemical_washer", Fluid) => spec(InputOnly),
+        // SEPARATOR
+        ("electrolytic_separator", Item) => spec(TwoOutputItem),
+        ("electrolytic_separator", Chemical) => spec(TwoOutput),
+        ("electrolytic_separator", Fluid) => spec(InputOnly),
+        // CENTRIFUGE
+        ("isotopic_centrifuge", Item) => no_top(Machine),
+        ("isotopic_centrifuge", Chemical) => no_top(FrontOutEject),
+        // SNA
+        ("solar_neutron_activator", Item) => no_top(OutNoEject),
+        ("solar_neutron_activator", Chemical) => no_top(FrontOutEject),
+        // LIQUIFIER
+        ("nutritional_liquifier", Item) => spec(Machine),
+        ("nutritional_liquifier", Fluid) => spec(RightOutput),
+        // REACTION
+        ("pressurized_reaction_chamber", Item) => spec(Machine),
+        ("pressurized_reaction_chamber", Fluid) => spec(InputOnly),
+        ("pressurized_reaction_chamber", Chemical) => spec(OutEject),
+        // ROTARY
+        ("rotary_condensentrator", Item) => spec(Machine),
+        ("rotary_condensentrator", Chemical) => spec(OutEjectLeft),
+        ("rotary_condensentrator", Fluid) => spec(OutEject),
+        // Energy: INPUT_ONLY everywhere (no top on the centrifuge and the mixer, none on the SNA).
+        ("isotopic_centrifuge" | "pigment_mixer", Energy) => no_top(InputOnly),
+        ("solar_neutron_activator", Energy) => return None,
+        (_, Energy) => spec(InputOnly),
+        _ => return None,
+    })
+}
+
+/// A data type of upstream's layout as machine `m` supports it for `t`: its own when supported, the
+/// `_1`/`_2` ones as the plain input or output (this port has one data type for both), the energy
+/// slot and the extra slot of a machine without one as none or the plain input, else none.
+fn adapt(m: &Machine, t: Transmission, d: DataType) -> DataType {
+    adapt_with(&|x| supports(m, t, x), d)
+}
+
+/// `adapt` for any block: `supported` says which data types it has.
+fn adapt_with(supported: &dyn Fn(DataType) -> bool, d: DataType) -> DataType {
+    let first_supported = |list: &[DataType]| list.iter().copied().find(|&x| supported(x)).unwrap_or(DataType::None);
+    match d {
+        DataType::None => DataType::None,
+        DataType::Input1 | DataType::Input2 => first_supported(&[d, DataType::Input]),
+        DataType::Output1 | DataType::Output2 => first_supported(&[d, DataType::Output]),
+        DataType::Extra => first_supported(&[DataType::Extra, DataType::Input]),
+        DataType::Energy => first_supported(&[DataType::Energy]),
+        _ => first_supported(&[d]),
+    }
+}
+
+/// The config a newly placed machine `m` starts with for `t` (`AttachedSideConfig` of its block
+/// item), adapted to this port's data types; `legacy` for what upstream lists no layout for, none
+/// where `m` has no config of `t`.
+pub fn default_config(m: &Machine, t: Transmission) -> Option<Config> {
+    layout(m, t).first()?;
+    let Some(s) = upstream(m.block, t) else { return legacy(m, t) };
+    let (sides, eject) = light(s);
+    let sides = sides.map(|d| adapt(m, t, d));
+    let eject = eject && sides.iter().any(|d| d.can_output());
+    Some(Config { sides, eject })
+}
+
+// ---- Factories (Wave 9) --------------------------------------------------------------------------------
+
+/// What a factory's data types reach for `t` (items and energy; a factory's chemical tank has no
+/// side config here). Upstream: `TileEntityFactory` sets up `setupItemIOExtraConfig` (or
+/// `setupItemIOConfig`) over its input, output and extra slots and an input-only energy config.
+pub fn factory_layout(f: &Factory, t: Transmission) -> Vec<Slots> {
+    let s = f.slots();
+    match t {
+        Transmission::Item => {
+            let outputs: Vec<usize> = s.outputs.iter().chain(&s.secondary).copied().collect();
+            let both = [s.inputs.clone(), outputs.clone()].concat();
+            let mut out = vec![
+                Slots { data: DataType::Input, of: s.inputs.clone() },
+                Slots { data: DataType::Output, of: outputs },
+                Slots { data: DataType::InputOutput, of: both },
+            ];
+            if let Some(shared) = s.shared {
+                out.push(Slots { data: DataType::Extra, of: vec![shared] });
+            }
+            out
+        }
+        Transmission::Energy => vec![Slots { data: DataType::Input, of: Vec::new() }],
+        _ => Vec::new(),
+    }
+}
+
+pub fn factory_slots_of(f: &Factory, t: Transmission, d: DataType) -> Option<Slots> {
+    factory_layout(f, t).into_iter().find(|s| s.data == d)
+}
+
+pub fn factory_supports(f: &Factory, t: Transmission, d: DataType) -> bool {
+    d == DataType::None || factory_slots_of(f, t, d).is_some()
+}
+
+/// `cycle` for a factory.
+pub fn factory_cycle(f: &Factory, t: Transmission, d: DataType, forward: bool) -> DataType {
+    let n = DATA_TYPES.len();
+    let at = d as usize;
+    (1..=n)
+        .map(|step| if forward { (at + step) % n } else { (at + n - step) % n })
+        .map(|i| DATA_TYPES[i])
+        .find(|&next| factory_supports(f, t, next))
+        .unwrap_or(DataType::None)
+}
+
+/// A factory before side configuration: its hoppers' faces (`factories::container`): the top fills the
+/// inputs, the bottom gives the outputs, the four others the shared slot (the inputs without one).
+pub fn factory_legacy(f: &Factory, t: Transmission) -> Option<Config> {
+    let types = factory_layout(f, t);
+    if types.is_empty() {
+        return None;
+    }
+    let has = |d: DataType| types.iter().any(|s| s.data == d);
+    let sides = match t {
+        Transmission::Item => {
+            let horizontal = if has(DataType::Extra) { DataType::Extra } else { DataType::Input };
+            let mut s = [horizontal; 6];
+            s[cube::TOP] = DataType::Input;
+            s[cube::BOTTOM] = DataType::Output;
+            s
+        }
+        _ => [DataType::Input; 6],
+    };
+    Some(Config { sides, eject: false })
+}
+
+/// What a newly placed factory starts with: its base machine's upstream layout (a factory item
+/// carries its base machine's `AttachedSideConfig`) adapted to the factory's data types.
+pub fn factory_default(f: &Factory, t: Transmission) -> Option<Config> {
+    factory_legacy(f, t)?;
+    let Some(s) = upstream(f.base().block, t) else { return factory_legacy(f, t) };
+    let (sides, _) = light(s);
+    let sides = sides.map(|d| adapt_with(&|x| factory_supports(f, t, x), d));
+    Some(Config { sides, eject: false })
 }
 
 /// Menu data the machine's screen draws its side config from: two entries per transmission (16-bit
@@ -724,5 +990,93 @@ mod tests {
         assert_eq!(strict_hit(4, [SIDE_X + 1.0, ROW_Y + ROW_STEP * 4.0 + 1.0]), Some(0));
         assert_eq!(strict_hit(4, [EJECT_X + 1.0, ROW_Y + ROW_STEP * 4.0 + 1.0]), Some(6));
         assert_eq!(DATA_LEN, 11);
+    }
+
+    #[test]
+    fn new_machines_start_with_upstream_layouts() {
+        let crusher = by_block("mekanism:crusher");
+        // ELECTRIC_MACHINE: every side input, output right; the energy slot (back) is not an item type here.
+        let items = default_config(crusher, Transmission::Item).unwrap();
+        assert_eq!(items.sides[cube::RIGHT], DataType::Output);
+        assert_eq!(items.sides[cube::BACK], DataType::None);
+        assert_eq!(items.sides[cube::TOP], DataType::Input);
+        assert!(!items.eject);
+        let energy = default_config(crusher, Transmission::Energy).unwrap();
+        assert_eq!(energy.sides, [DataType::Input; 6]);
+        // No fluids on a crusher.
+        assert_eq!(default_config(crusher, Transmission::Fluid), None);
+    }
+
+    #[test]
+    fn upstream_layouts_adapt_to_the_supported_data_types() {
+        let sep = by_block("mekanism:electrolytic_separator");
+        // TWO_OUTPUT_ITEM: front input, left/right the two outputs (one output type here).
+        let items = default_config(sep, Transmission::Item).unwrap();
+        assert_eq!(items.sides[cube::FRONT], DataType::Input);
+        assert_eq!(items.sides[cube::LEFT], DataType::Output);
+        assert_eq!(items.sides[cube::RIGHT], DataType::Output);
+        assert_eq!(items.sides[cube::TOP], DataType::None);
+        // Chemicals: TWO_OUTPUT ejects through left and right only.
+        let chem = default_config(sep, Transmission::Chemical).unwrap();
+        assert_eq!((chem.sides[cube::LEFT], chem.sides[cube::RIGHT], chem.sides[cube::FRONT]), (DataType::Output, DataType::Output, DataType::None));
+        assert!(chem.eject);
+        // The SNA has no top and no energy config.
+        let sna = by_block("mekanism:solar_neutron_activator");
+        assert_eq!(default_config(sna, Transmission::Item).unwrap().sides[cube::TOP], DataType::None);
+        assert_eq!(default_config(sna, Transmission::Energy), None);
+    }
+
+    #[test]
+    fn every_default_only_uses_supported_data_types() {
+        for m in &MACHINES {
+            for t in TRANSMISSIONS {
+                let Some(c) = default_config(m, t) else { continue };
+                assert!(c.sides.iter().all(|&d| supports(m, t, d)), "{} {t:?}: {:?}", m.block, c.sides);
+                assert!(!c.eject || c.sides.iter().any(|d| d.can_output()), "{} {t:?} ejects with no output side", m.block);
+                assert_eq!(c.sides.len(), 6);
+            }
+        }
+    }
+
+    #[test]
+    fn factories_reach_their_slots_by_data_type() {
+        use crate::factory::{Factory, TYPES};
+        // The Elite Combining Factory: 5 processes, extra slot shared.
+        let kind = TYPES.iter().position(|t| t.0 == "combining").unwrap();
+        let f = Factory { tier: 2, kind };
+        let s = f.slots();
+        let input = factory_slots_of(&f, Transmission::Item, DataType::Input).unwrap();
+        assert_eq!(input.of, s.inputs);
+        assert_eq!(factory_slots_of(&f, Transmission::Item, DataType::Extra).unwrap().of, vec![s.shared.unwrap()]);
+        assert_eq!(factory_slots_of(&f, Transmission::Item, DataType::InputOutput).unwrap().of.len(), 2 * f.processes());
+        assert_eq!(factory_layout(&f, Transmission::Fluid), Vec::new());
+        // Cycling skips what the factory lacks (no second input on an enriching one).
+        let enrich = Factory { tier: 0, kind: TYPES.iter().position(|t| t.0 == "enriching").unwrap() };
+        assert!(!factory_supports(&enrich, Transmission::Item, DataType::Extra));
+        assert_eq!(factory_cycle(&enrich, Transmission::Item, DataType::InputOutput, true), DataType::None);
+    }
+
+    #[test]
+    fn factory_defaults_follow_the_base_machine_and_legacy_the_hoppers() {
+        use crate::factory::{Factory, TYPES};
+        let crushing = Factory { tier: 0, kind: TYPES.iter().position(|t| t.0 == "crushing").unwrap() };
+        let d = factory_default(&crushing, Transmission::Item).unwrap();
+        // ELECTRIC_MACHINE: output right, the rest input, the energy slot (back) not an item type.
+        assert_eq!((d.sides[cube::RIGHT], d.sides[cube::TOP], d.sides[cube::BACK]), (DataType::Output, DataType::Input, DataType::None));
+        let l = factory_legacy(&crushing, Transmission::Item).unwrap();
+        assert_eq!((l.sides[cube::TOP], l.sides[cube::BOTTOM], l.sides[cube::LEFT]), (DataType::Input, DataType::Output, DataType::Input));
+        assert_eq!(factory_default(&crushing, Transmission::Energy).unwrap().sides, [DataType::Input; 6]);
+        assert_eq!(factory_default(&crushing, Transmission::Chemical), None);
+        // Every factory's default only uses types it supports.
+        for tier in 0..4 {
+            for kind in 0..TYPES.len() {
+                let f = Factory { tier, kind };
+                for t in TRANSMISSIONS {
+                    if let Some(c) = factory_default(&f, t) {
+                        assert!(c.sides.iter().all(|&x| factory_supports(&f, t, x)), "{} {t:?}", f.block());
+                    }
+                }
+            }
+        }
     }
 }

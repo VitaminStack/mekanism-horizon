@@ -19,8 +19,21 @@ pub const KEPT: &str = "mekanism_kept";
 /// Block entity entries an item carries: stored energy, the chemical buffer and its type, the Horizon
 /// fluid tanks, the redstone mode, the Rotary Condensentrator's mode, the per-tick chemical used so
 /// far, and the installed upgrades (`upgrade::KEYS`, also the Digital Miner's and the pumps').
-const ENTRIES: [&str; 7] =
-    [ENERGY, BUFFER, BUFFER_TYPE, "fluids", "mekanism_redstone", "mekanism_rotary_mode", USED_SO_FAR];
+const ENTRIES: [&str; 12] = [
+    ENERGY,
+    BUFFER,
+    BUFFER_TYPE,
+    "fluids",
+    "mekanism_redstone",
+    "mekanism_rotary_mode",
+    USED_SO_FAR,
+    // Wave 9: the side configuration and eject per transmission, and strict input (`sideconfig.rs`).
+    "mekanism_config_items",
+    "mekanism_config_fluids",
+    "mekanism_config_chemicals",
+    "mekanism_config_energy",
+    "mekanism_strict_input",
+];
 
 fn is_kept(name: &str) -> bool {
     ENTRIES.contains(&name) || UPGRADE_KEYS.contains(&name)
@@ -143,6 +156,25 @@ mod tests {
         assert_eq!(read_energy(&placed, ENERGY), 50);
         assert_eq!(read_energy(&placed, "mekanism_upgrade_energy"), 8);
         assert!(of_item(&Compound::new()).is_none());
+    }
+
+    #[test]
+    fn side_config_and_strict_input_travel_on_the_item() {
+        let mut nbt = Compound::new();
+        nbt.insert("mekanism_config_items".into(), Tag::ByteArray(vec![1, 1, 1, 1, 1, 1, 0]));
+        nbt.insert("mekanism_config_fluids".into(), Tag::ByteArray(vec![0; 7]));
+        nbt.insert("mekanism_strict_input".into(), Tag::ByteArray(vec![1, 3, 0, 0, 0, 0, 0]));
+        let kept = collect(&nbt);
+        assert_eq!(kept.len(), 3);
+        let mut placed = Compound::new();
+        restore(&mut placed, &of_item(&into_item(None, kept)).unwrap());
+        assert_eq!(placed.get(&key(&placed, "mekanism_strict_input")), Some(&Tag::ByteArray(vec![1, 3, 0, 0, 0, 0, 0])));
+        assert!(placed.get(&key(&placed, "mekanism_config_fluids")).is_some());
+        // Every key a Configuration Card copies for side config is a clearable one too.
+        for k in ["mekanism_config_items", "mekanism_config_fluids", "mekanism_config_chemicals", "mekanism_config_energy", "mekanism_strict_input"] {
+            assert!(crate::special_recipes::CLEARABLE.contains(&k), "{k}");
+            assert!(crate::card::KEYS.contains(&k), "{k}");
+        }
     }
 
     #[test]

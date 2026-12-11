@@ -127,6 +127,7 @@ pub const CLEARABLE: &[&str] = &[
     "mekanism_config_fluids",
     "mekanism_config_chemicals",
     "mekanism_config_energy",
+    "mekanism_strict_input",
     "mekanism_redstone",
     "mekanism_sides",
     "mekanism_mode",

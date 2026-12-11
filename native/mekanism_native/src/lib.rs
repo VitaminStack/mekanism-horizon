@@ -1211,6 +1211,11 @@ impl MenuPart for MachineMenu {
 struct UpgradeMenu {
     kinds: &'static [upgrade::Upgrade],
     input: usize,
+    /// The block's energy slot, if it has one: it takes energy items only, the slots before the upgrade
+    /// slot turn them away so a shift-click reaches it.
+    energy: Option<usize>,
+    /// The Digital Miner's replace target slot: block items only.
+    replace: Option<usize>,
 }
 
 #[mod_api::horizon_part]
@@ -1222,9 +1227,14 @@ impl MenuPart for UpgradeMenu {
         let item = compat::item_id(host, event.stack);
         if event.slot == self.input {
             event.may_place = event.may_place && upgrade::Upgrade::from_item_in(self.kinds, &item).is_some();
+        } else if self.replace == Some(event.slot) {
+            event.may_place = event.may_place && host.default_state(&item).is_some();
+        } else if self.energy == Some(event.slot) {
+            event.may_place = event.may_place && item_buffer(&item).is_some();
         } else if event.slot < self.input {
             let is_upgrade = upgrade::ALL.iter().any(|k| k.item() == item);
-            event.may_place = event.may_place && !is_upgrade;
+            let turn_away = is_upgrade || (self.energy.is_some() && item_buffer(&item).is_some());
+            event.may_place = event.may_place && !turn_away;
         }
     }
 }
@@ -1464,12 +1474,34 @@ impl MekanismNative {
         }
         if keeps_state(kind(&item)) {
             self.broken_machines.lock().unwrap().remove(&(host.dimension().to_owned(), pos));
+            // A new machine starts with upstream's side layout; what the item kept overrides it.
+            match kind(&item) {
+                Some(Kind::Machine(m)) => {
+                    host.change_mod_block_entity(pos, &mut |e| {
+                        if let Some(Kind::Machine(_)) = kind(&e.id) {
+                            sideconfigs::write_defaults(&mut e.nbt, m);
+                        }
+                    });
+                }
+                Some(Kind::Factory(f)) => {
+                    host.change_mod_block_entity(pos, &mut |e| {
+                        if let Some(Kind::Factory(_)) = kind(&e.id) {
+                            sideconfigs::write_factory_defaults(&mut e.nbt, &f);
+                        }
+                    });
+                }
+                _ => {}
+            }
             if let Some(kept) = compat::custom_data(stack).as_ref().and_then(persist::of_item) {
                 host.change_mod_block_entity(pos, &mut |m| {
                     if keeps_state(kind(&m.id)) {
                         persist::restore(&mut m.nbt, &kept);
                     }
                 });
+            }
+            // Pipes and hoppers may have cached the side's capability on placement.
+            if let Some(Kind::Machine(_) | Kind::Factory(_)) = kind(&item) {
+                sideconfigs::invalidate(host, pos);
             }
         }
         if special::place_block(host, &item, pos) {
@@ -1663,13 +1695,13 @@ impl Hooks for MekanismMod {
                 let f = factory::Factory { tier, kind };
                 let kinds: &'static [upgrade::Upgrade] =
                     if f.base().advanced() { &upgrade::KINDS } else { &upgrade::KINDS[..3] };
-                r.menu_part(&f.block(), UpgradeMenu { kinds, input: f.upgrade_in() });
+                r.menu_part(&f.block(), UpgradeMenu { kinds, input: f.upgrade_in(), energy: None, replace: None });
             }
         }
         r.menu_part(assemblicator::MENU, assemblicators::Menu);
-        r.menu_part(miner::MENU, UpgradeMenu { kinds: &upgrade::MINER_KINDS, input: miner::UPGRADE_IN });
-        r.menu_part(pump::PUMP_MENU, UpgradeMenu { kinds: &upgrade::PUMP_KINDS, input: 1 });
-        r.menu_part(pump::PLENISHER_MENU, UpgradeMenu { kinds: &upgrade::PLENISHER_KINDS, input: 1 });
+        r.menu_part(miner::MENU, UpgradeMenu { kinds: &upgrade::MINER_KINDS, input: miner::UPGRADE_IN, energy: Some(miner::ENERGY_SLOT), replace: Some(miner::REPLACE_SLOT) });
+        r.menu_part(pump::PUMP_MENU, UpgradeMenu { kinds: &upgrade::PUMP_KINDS, input: 1, energy: Some(3), replace: None });
+        r.menu_part(pump::PLENISHER_MENU, UpgradeMenu { kinds: &upgrade::PLENISHER_KINDS, input: 1, energy: Some(3), replace: None });
         r.menu_part(module::STATION, modules::Menu);
         worn::register(r);
         suit::register(r);

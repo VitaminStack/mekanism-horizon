@@ -117,6 +117,7 @@ pub fn use_on(host: &mut dyn ServerHost, gear: &items::State, pos: [i32; 3]) -> 
         host.action_bar(player.uuid, colored(line, "red"));
         return Flow::Cancel;
     }
+    crate::transporters::topology_changed();
     host.change_mod_block_entity(pos, &mut |e| {
         for k in KEYS {
             let at = key(&e.nbt, k);

@@ -4,7 +4,22 @@ All notable changes, grouped by milestone from [TODO.md](TODO.md). Source: Git h
 
 Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon `8a268c6` (2026-12-07; until 0.3.0 Nightly 2026-11-08 `fdc87ae`).
 
-## [Unreleased] (as of 2026-12-10)
+## [Unreleased] (as of 2026-12-11)
+
+### Wave 9: Digital Miner closer to upstream
+Built, `cargo check` and 535 unit tests run locally, not tested in game; values, gaps and checklist in `docs/sessions/w9-digital-miner.md`.
+- Replace target slot (`getReplace`): the mined block is replaced by the block item in it, taken from the miner's inventory or made by the new Stone Generator upgrade (cobblestone, stone); "Replace needed" makes a block wait while nothing can be placed. Stone Generator upgrade (max 1) is accepted by the Miner.
+- Item filters can match by mod id (namespace) with the "By mod" toggle (upstream `MinerModIDFilter`).
+- Redstone control (Disabled/High/Low/Pulse) gates the mining; energy slot on the Miner and the Electric Pump / Fluidic Plenisher.
+- Menus of the Miner (40 slots, 17 data entries) and the pumps (4 slots) grew.
+
+### Wave 9: side configuration defaults, side config on the item, card copies strict input (M05, M07)
+Built, `cargo check` and `cargo test --lib` (536) pass (local, Horizon `11cd443`), not tested in game; details, gaps and in-game checklist in `docs/sessions/w9-sideconfig-2.md`.
+- A newly placed machine starts with upstream's side layouts (`AttachedSideConfig` / `LightConfigInfo`: all sides input, output right, extra bottom, the two-output/two-input layouts, no top on the Centrifuge and Solar Neutron Activator, eject flags) instead of the pre-Wave 4 static faces (`sideconfig::default_config`, 3 tests). Machines already placed keep what they have.
+- A broken machine's item keeps its side config, eject flags and strict input (`mekanism_kept`), and the Clear Configuration recipe clears strict input too.
+- The Configuration Card copies strict input (`mekanism_strict_input`).
+- Factories (32 blocks) get item and energy side configuration: the Configurator (Configurate Items/Energy, sneak cycles the clicked side) sets which of their input, output and shared slots a side reaches and whether it takes energy, a new factory starts with its base machine's upstream layout, old ones keep their hopper faces (`sideconfig::factory_*`, 2 tests); Card and item keep it like for machines. Factories have no I/O panel and no auto-eject yet, and their chemical tank has no side config.
+- Not done (documented): generators still have static sides, the energy slot as an item side type, separate `_1`/`_2` data types.
 
 ### Wave 8: transporter path cache, strict input colours (M08)
 Built, `cargo check` and `cargo test --lib` pass (local, Horizon `11cd443`), not tested in game; details, gaps and in-game checklist in `docs/sessions/w8-logistics-2.md`.
