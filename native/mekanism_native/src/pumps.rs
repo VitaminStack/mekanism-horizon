@@ -33,6 +33,7 @@ const UNINSTALL: &str = "mekanism_uninstall";
 /// The slots: the hidden placeholder (0), the upgrade input (1) and output (2).
 const UPGRADE_IN: usize = 1;
 const UPGRADE_OUT: usize = 2;
+const ENERGY_SLOT: usize = 3;
 
 fn kinds(plenisher: bool) -> &'static [upgrade::Upgrade] {
     if plenisher { &upgrade::PLENISHER_KINDS } else { &upgrade::PUMP_KINDS }
@@ -71,7 +72,7 @@ pub(super) fn fluids(plenisher: bool) -> ModFluidTanks {
 /// One hidden placeholder slot and the upgrade input and output slots (no hopper reaches them).
 pub(super) fn container(plenisher: bool) -> ModContainer {
     ModContainer {
-        slots: 3,
+        slots: 4,
         faces: std::array::from_fn(|_| Vec::new()),
         inputs: Vec::new(),
         outputs: Vec::new(),
@@ -94,7 +95,7 @@ pub(super) fn screen() -> NativeScreen {
     NativeScreen {
         width: pump::WIDTH,
         height: pump::HEIGHT,
-        slots: vec![None, Some(pump::UPGRADE_IN_POS), Some(pump::UPGRADE_OUT_POS)],
+        slots: vec![None, Some(pump::UPGRADE_IN_POS), Some(pump::UPGRADE_OUT_POS), Some(pump::ENERGY_POS)],
         inventory_y: pump::INVENTORY_Y,
         inventory_x: 8.0,
         own_labels: true,
@@ -231,7 +232,7 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, 
     let dimension = host.dimension().to_owned();
     let Some(level) = host.level(&dimension) else { return };
     let mut items = event.entity.items.clone();
-    items.resize(3, None);
+    items.resize(4, None);
     let mut up = installed(&event.entity.nbt, plenisher);
     let slots = (UPGRADE_IN, UPGRADE_OUT);
     super::upgradehost::manage(&*host, &mut items, slots, kinds(plenisher), &|_| true, &mut up[..kinds(plenisher).len()], read_energy(&event.entity.nbt, UNINSTALL));
@@ -241,7 +242,9 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, 
     let nbt = &event.entity.nbt;
     let (fluid, amount) = tanks::read_fluid(nbt);
     let tank = pump::Tank::new(fluid, amount);
-    let energy = read_energy(nbt, ENERGY).clamp(0, capacity);
+    let mut energy = read_energy(nbt, ENERGY).clamp(0, capacity);
+    // The energy slot (`EnergyInventorySlot`) charges it.
+    super::heaters::charge(&*host, &mut items[ENERGY_SLOT..=ENERGY_SLOT], &mut energy, capacity);
     let operating = read_energy(nbt, OPERATING).max(0);
     let seed = level.game_time(&*host).unwrap_or(0) as u64 ^ ((pos[0] as u64) << 40 | (pos[2] as u64 & 0xFF_FFFF) << 16);
     let mut world = World { host: &mut *host, level, dimension };

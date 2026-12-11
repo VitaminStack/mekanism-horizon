@@ -463,7 +463,7 @@ block('personal_barrel', 'minecraft:barrel', 3.5, 16.0, extra={'default_state': 
 # walk is over). `facing` is turned toward the placer. Not full cubes: `occludes: false`.
 for pid in ('electric_pump', 'fluidic_plenisher'):
     block(pid, 'minecraft:barrel', 3.5, 16.0, extra=MACHINE_STATE, occludes=False)
-    put(f'data/{NS}/horizon/menu/{pid}.json', {'slots': 3, 'data_slots': 11, 'results': [2]})  # W8: hidden slot, upgrade input (1) and output (2); data +capacity, usage, 3 upgrades
+    put(f'data/{NS}/horizon/menu/{pid}.json', {'slots': 4, 'data_slots': 11, 'results': [2]})  # W8/W9: hidden slot, upgrade input (1) and output (2), energy slot (3); data +capacity, usage, 3 upgrades
 
 # --- transmitters (M06): Mechanical Pipes, Pressurized Tubes, Thermodynamic Conductors; Universal Cables (M03);
 # Logistical, Restrictive and Diversion Transporters (M08) ---
@@ -782,7 +782,7 @@ put(f'data/{NS}/horizon/menu/oredictionificator.json', {'slots': 2, 'data_slots'
 block('digital_miner', 'minecraft:barrel', 3.5, 16.0, extra={'state_properties': {'active': {'type': 'boolean'}},
                                                            'default_state': {'facing': 'north', 'active': 'false'}})
 SPECIAL_IDS.append('digital_miner')
-put(f'data/{NS}/horizon/menu/digital_miner.json', {'slots': 38, 'data_slots': 15, 'results': [37]})  # W8: upgrade input (36) and output (37)
+put(f'data/{NS}/horizon/menu/digital_miner.json', {'slots': 40, 'data_slots': 17, 'results': [37]})  # W8/W9: upgrade input (36) and output (37), energy slot (38), replace target (39)
 # Formulaic Assemblicator + Crafting Formula (Wave 4, native/.../assemblicator.rs): formula, 18 stock
 # slots, the 3 x 3 grid, 6 outputs (results), energy; data = energy, operating ticks, flags.
 block('formulaic_assemblicator', 'minecraft:barrel', 3.5, 16.0, extra=MACHINE_STATE)

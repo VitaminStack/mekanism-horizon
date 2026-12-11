@@ -16,7 +16,10 @@ pub const FILTER_SLOTS: usize = 9;
 /// The upgrade input and output slots after the filters (W8).
 pub const UPGRADE_IN: usize = MAIN_SLOTS + FILTER_SLOTS;
 pub const UPGRADE_OUT: usize = UPGRADE_IN + 1;
-pub const SLOTS: usize = UPGRADE_OUT + 1;
+/// The energy slot (W9, `EnergyInventorySlot`) and the replace target slot (a block item, `replaceTarget`).
+pub const ENERGY_SLOT: usize = UPGRADE_OUT + 1;
+pub const REPLACE_SLOT: usize = UPGRADE_OUT + 2;
+pub const SLOTS: usize = UPGRADE_OUT + 3;
 
 /// `TileEntityDigitalMiner`.
 pub const DEFAULT_RADIUS: i32 = 10;
@@ -76,11 +79,16 @@ pub struct Settings {
     pub inverse: bool,
     /// Which of `TAG_CHOICES` is the tag filter, if any.
     pub tag: Option<usize>,
+    /// The item filters match by mod id (the item's namespace) instead of the exact block
+    /// (`MinerModIDFilter` instead of `MinerItemStackFilter`).
+    pub by_mod: bool,
+    /// A set replace target must be placed for a block to be mined (`MinerFilter.requiresReplacement`).
+    pub require_replace: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { radius: DEFAULT_RADIUS, min_y: DEFAULT_MIN_Y, max_y: DEFAULT_MAX_Y, silk: false, eject: false, inverse: false, tag: None }
+        Settings { radius: DEFAULT_RADIUS, min_y: DEFAULT_MIN_Y, max_y: DEFAULT_MAX_Y, silk: false, eject: false, inverse: false, tag: None, by_mod: false, require_replace: false }
     }
 }
 
@@ -197,6 +205,20 @@ pub fn can_break(block: &str) -> bool {
 }
 
 /// The search says mine a block when the inverse mode differs from "a filter matches".
+/// An item filter (`MinerItemStackFilter`, or `MinerModIDFilter` with `by_mod`: same namespace) on a block.
+pub fn filter_matches(filter: &str, block: &str, by_mod: bool) -> bool {
+    if by_mod {
+        filter.split_once(':').map(|f| f.0) == block.split_once(':').map(|b| b.0)
+    } else {
+        filter == block
+    }
+}
+
+/// What the Stone Generator upgrade makes: only the replace targets `getReplace` names (cobblestone, stone).
+pub fn stone_generator_gives(target: &str) -> bool {
+    matches!(target, "minecraft:cobblestone" | "minecraft:stone")
+}
+
 pub fn accepted(inverse: bool, matches: bool) -> bool {
     inverse != matches
 }
@@ -288,15 +310,22 @@ pub const FILTER_Y: f32 = 176.0;
 pub const UPGRADE_Y: f32 = 196.0;
 pub const UPGRADE_IN_POS: [f32; 2] = [8.0, UPGRADE_Y];
 pub const UPGRADE_OUT_POS: [f32; 2] = [26.0, UPGRADE_Y];
+pub const REPLACE_POS: [f32; 2] = [44.0, UPGRADE_Y];
+pub const ENERGY_POS: [f32; 2] = [148.0, 20.0];
 pub fn uninstall_rect(i: usize) -> [f32; 4] {
-    [52.0 + 26.0 * i as f32, UPGRADE_Y + 3.0, 24.0, 12.0]
+    [64.0 + 20.0 * i as f32, UPGRADE_Y + 3.0, 18.0, 12.0]
 }
+/// Redstone control (cycles Disabled, High, Low, Pulse), the filter mode (item / mod id) and
+/// "require replacement" buttons.
+pub const REDSTONE_RECT: [f32; 4] = [144.0, UPGRADE_Y + 3.0, 24.0, 12.0];
+pub const MOD_RECT: [f32; 4] = [112.0, FILTER_Y - 12.0, 56.0, 10.0];
+pub const REQUIRE_RECT: [f32; 4] = [100.0, INVENTORY_Y - 13.0, 68.0, 10.0];
 
 pub fn slot_positions() -> Vec<Option<[f32; 2]>> {
     (0..MAIN_SLOTS)
         .map(|i| Some([SLOT_X + (i % 9) as f32 * 18.0, MAIN_Y + (i / 9) as f32 * 18.0]))
         .chain((0..FILTER_SLOTS).map(|i| Some([SLOT_X + i as f32 * 18.0, FILTER_Y])))
-        .chain([Some(UPGRADE_IN_POS), Some(UPGRADE_OUT_POS)])
+        .chain([Some(UPGRADE_IN_POS), Some(UPGRADE_OUT_POS), Some(ENERGY_POS), Some(REPLACE_POS)])
         .collect()
 }
 
@@ -310,15 +339,19 @@ pub const DATA_TO_MINE: usize = 5;
 pub const DATA_ENERGY: usize = 7;
 pub const DATA_USAGE: usize = 9;
 pub const DATA_TAG: usize = 11;
-/// The installed speed, energy and anchor upgrades (`upgrade::MINER_KINDS`).
+/// The installed speed, energy, anchor and stone generator upgrades (`upgrade::MINER_KINDS`).
 pub const DATA_UPGRADES: usize = 12;
-pub const DATA_LEN: usize = 15;
+/// The redstone control mode (`upgrade::Redstone::index`).
+pub const DATA_REDSTONE: usize = 16;
+pub const DATA_LEN: usize = 17;
 
 pub const FLAG_SILK: i32 = 1;
 pub const FLAG_EJECT: i32 = 2;
 pub const FLAG_INVERSE: i32 = 4;
 pub const FLAG_RUNNING: i32 = 8;
 pub const FLAG_ACTIVE: i32 = 16;
+pub const FLAG_MOD: i32 = 32;
+pub const FLAG_REQUIRE: i32 = 64;
 
 /// `ThreadMinerSearch.State`: idle, searching, paused (stopped after a search), ready.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -346,7 +379,8 @@ pub struct View {
     pub to_mine: i32,
     pub energy: i32,
     pub usage: i32,
-    pub upgrades: [u32; 3],
+    pub upgrades: [u32; 4],
+    pub redstone: i32,
 }
 
 pub fn menu_data(v: &View) -> Vec<i32> {
@@ -357,7 +391,9 @@ pub fn menu_data(v: &View) -> Vec<i32> {
     data[DATA_MIN_Y] = s.min_y;
     data[DATA_MAX_Y] = s.max_y;
     data[DATA_FLAGS] = flag(s.silk, FLAG_SILK) | flag(s.eject, FLAG_EJECT) | flag(s.inverse, FLAG_INVERSE)
-        | flag(v.running, FLAG_RUNNING) | flag(v.active, FLAG_ACTIVE);
+        | flag(v.running, FLAG_RUNNING) | flag(v.active, FLAG_ACTIVE) | flag(s.by_mod, FLAG_MOD)
+        | flag(s.require_replace, FLAG_REQUIRE);
+    data[DATA_REDSTONE] = v.redstone;
     data[DATA_STATE] = v.state as i32;
     data[DATA_TO_MINE..DATA_TO_MINE + 2].copy_from_slice(&cube::encode_amount(v.to_mine));
     data[DATA_ENERGY..DATA_ENERGY + 2].copy_from_slice(&cube::encode_amount(v.energy));
@@ -380,6 +416,10 @@ pub enum Action {
     Tag,
     StartStop,
     Reset,
+    ModMode,
+    RequireReplace,
+    /// Cycles the redstone control.
+    Redstone,
     /// Takes one upgrade of `upgrade::MINER_KINDS[i]` out.
     Uninstall(usize),
 }
@@ -395,6 +435,9 @@ const K_TAG: i32 = 6;
 const K_START: i32 = 7;
 const K_RESET: i32 = 8;
 const K_UNINSTALL: i32 = 9;
+const K_MOD: i32 = 10;
+const K_REQUIRE: i32 = 11;
+const K_REDSTONE: i32 = 12;
 
 pub fn id_of(a: Action) -> i32 {
     let step = |d: i32| STEPS.iter().position(|s| *s == d).unwrap_or(0) as i32;
@@ -409,6 +452,9 @@ pub fn id_of(a: Action) -> i32 {
         Action::StartStop => K_START * 8,
         Action::Reset => K_RESET * 8,
         Action::Uninstall(i) => K_UNINSTALL * 8 + i as i32,
+        Action::ModMode => K_MOD * 8,
+        Action::RequireReplace => K_REQUIRE * 8,
+        Action::Redstone => K_REDSTONE * 8,
     }
 }
 
@@ -425,6 +471,9 @@ pub fn action_of(id: i32) -> Option<Action> {
         K_TAG => Action::Tag,
         K_START => Action::StartStop,
         K_RESET => Action::Reset,
+        K_MOD => Action::ModMode,
+        K_REQUIRE => Action::RequireReplace,
+        K_REDSTONE => Action::Redstone,
         K_UNINSTALL => Action::Uninstall(usize::try_from(arg).ok().filter(|i| *i < upgrade::MINER_KINDS.len())?),
         _ => return None,
     })
@@ -454,6 +503,11 @@ fn inside([x, y, w, h]: [f32; 4], at: [f32; 2]) -> bool {
 }
 
 pub fn button_at(at: [f32; 2]) -> Option<i32> {
+    for (rect, action) in [(REDSTONE_RECT, Action::Redstone), (MOD_RECT, Action::ModMode), (REQUIRE_RECT, Action::RequireReplace)] {
+        if inside(rect, at) {
+            return Some(id_of(action));
+        }
+    }
     for i in 0..upgrade::MINER_KINDS.len() {
         if inside(uninstall_rect(i), at) {
             return Some(id_of(Action::Uninstall(i)));
@@ -497,7 +551,9 @@ pub fn apply(s: &mut Settings, a: Action, (world_min, world_max): (i32, i32)) ->
                 Some(_) => None,
             }
         }
-        Action::StartStop | Action::Reset | Action::Uninstall(_) => {}
+        Action::ModMode => s.by_mod = !s.by_mod,
+        Action::RequireReplace => s.require_replace = !s.require_replace,
+        Action::StartStop | Action::Reset | Action::Redstone | Action::Uninstall(_) => {}
     }
     *s != before
 }
@@ -677,7 +733,7 @@ mod tests {
             apply(&mut s, Action::Tag, (-64, 319));
         }
         assert_eq!(s.tag, Some(0), "the tag choice cycles through none");
-        let v = View { settings: s, running: true, active: false, state: State::Ready, to_mine: 70_000, energy: 99_999, usage: 480, upgrades: [8, 2, 1] };
+        let v = View { settings: s, running: true, active: false, state: State::Ready, to_mine: 70_000, energy: 99_999, usage: 480, upgrades: [8, 2, 1, 0], redstone: 1 };
         let data = menu_data(&v);
         assert_eq!(data.len(), DATA_LEN);
         assert_eq!(cube::read_amount(&data, DATA_TO_MINE), 70_000);
@@ -712,6 +768,39 @@ mod tests {
         }
         assert_eq!(action_of(K_UNINSTALL * 8 + 7), None);
         assert_eq!(slot_positions().len(), SLOTS);
-        assert!(DATA_UPGRADES + 3 == DATA_LEN);
+        assert!(DATA_UPGRADES + 4 + 1 == DATA_LEN);
+    }
+
+    #[test]
+    fn filters_match_by_item_or_by_mod() {
+        assert!(filter_matches("minecraft:stone", "minecraft:stone", false));
+        assert!(!filter_matches("minecraft:stone", "minecraft:granite", false));
+        assert!(filter_matches("minecraft:stone", "minecraft:granite", true));
+        assert!(!filter_matches("mekanism:osmium_ore", "minecraft:granite", true));
+        assert!(!filter_matches("stone", "minecraft:stone", true), "no namespace, no match");
+    }
+
+    #[test]
+    fn stone_generator_makes_only_cobblestone_and_stone() {
+        assert!(stone_generator_gives("minecraft:cobblestone") && stone_generator_gives("minecraft:stone"));
+        assert!(!stone_generator_gives("minecraft:dirt"));
+    }
+
+    #[test]
+    fn new_settings_and_buttons_round_trip() {
+        for a in [Action::ModMode, Action::RequireReplace, Action::Redstone] {
+            assert_eq!(action_of(id_of(a)), Some(a));
+        }
+        let mut s = Settings::default();
+        assert!(apply(&mut s, Action::ModMode, (0, 255)) && s.by_mod);
+        assert!(apply(&mut s, Action::RequireReplace, (0, 255)) && s.require_replace);
+        assert!(!apply(&mut s, Action::Redstone, (0, 255)));
+        // The three new buttons do not overlap the upgrade buttons.
+        let overlap = |a: [f32; 4], b: [f32; 4]| a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
+        for i in 0..upgrade::MINER_KINDS.len() {
+            assert!(!overlap(uninstall_rect(i), REDSTONE_RECT));
+        }
+        assert!(!overlap(MOD_RECT, [8.0, FILTER_Y, 160.0, 16.0]) && !overlap(REQUIRE_RECT, [8.0, INVENTORY_Y, 160.0, 16.0]));
+        assert_eq!(slot_positions().len(), SLOTS);
     }
 }

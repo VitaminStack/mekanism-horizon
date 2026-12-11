@@ -17,7 +17,7 @@ use crate::compat::{self, BlockEntityTickEvent, HostExt, MenuButtonEvent, Native
 
 use crate::miner::{self, Action, Settings, State, View};
 use crate::upgrade::{self, Upgrade};
-use crate::{cube, facing, generator, generators, key, offset, read_energy, write_int, ENERGY};
+use crate::{shrink, cube, facing, generator, generators, key, offset, read_energy, write_int, ENERGY};
 
 const RADIUS: &str = "mekanism_dm_radius";
 const MIN_Y: &str = "mekanism_dm_min_y";
@@ -26,8 +26,11 @@ const FLAGS: &str = "mekanism_dm_flags";
 const TAG: &str = "mekanism_dm_tag";
 /// The saved counts of `upgrade::MINER_KINDS` (the machines' key names).
 const UNINSTALL: &str = "mekanism_uninstall";
+/// Redstone control, as the machines' (`process.rs`): the mode and whether the neighbours were powered the tick before.
+const REDSTONE: &str = "mekanism_redstone";
+const POWERED: &str = "mekanism_powered";
 
-fn upgrades(nbt: &Compound) -> [u32; 3] {
+fn upgrades(nbt: &Compound) -> [u32; 4] {
     std::array::from_fn(|i| {
         let kind = upgrade::MINER_KINDS[i];
         let n = match nbt.get(&key(nbt, upgrade::KEYS[kind.index()])) {
@@ -38,7 +41,7 @@ fn upgrades(nbt: &Compound) -> [u32; 3] {
     })
 }
 
-fn write_upgrades(nbt: &mut Compound, counts: &[u32; 3]) {
+fn write_upgrades(nbt: &mut Compound, counts: &[u32; 4]) {
     for (kind, n) in upgrade::MINER_KINDS.into_iter().zip(counts) {
         write_int(nbt, upgrade::KEYS[kind.index()], *n as i32);
     }
@@ -117,6 +120,8 @@ fn load(nbt: &Compound) -> (Settings, bool) {
         eject: flags & miner::FLAG_EJECT != 0,
         inverse: flags & miner::FLAG_INVERSE != 0,
         tag: read_opt(nbt, TAG).and_then(|t| usize::try_from(t - 1).ok()).filter(|t| *t < miner::TAG_CHOICES.len()),
+        by_mod: flags & miner::FLAG_MOD != 0,
+        require_replace: flags & miner::FLAG_REQUIRE != 0,
     };
     (s, flags & miner::FLAG_RUNNING != 0)
 }
@@ -127,7 +132,7 @@ fn save(nbt: &mut Compound, s: &Settings, running: bool) {
     write_int(nbt, MAX_Y, s.max_y);
     let flag = |on: bool, bit: i32| if on { bit } else { 0 };
     let flags = flag(s.silk, miner::FLAG_SILK) | flag(s.eject, miner::FLAG_EJECT) | flag(s.inverse, miner::FLAG_INVERSE)
-        | flag(running, miner::FLAG_RUNNING);
+        | flag(running, miner::FLAG_RUNNING) | flag(s.by_mod, miner::FLAG_MOD) | flag(s.require_replace, miner::FLAG_REQUIRE);
     write_int(nbt, FLAGS, flags);
     write_int(nbt, TAG, s.tag.map_or(0, |t| t as i32 + 1));
 }
@@ -139,8 +144,9 @@ fn world(host: &dyn Host) -> (i32, i32) {
 }
 
 /// Whether a filter takes the block: an item in a filter slot, or the tag filter's tag.
-fn matches(host: &dyn Host, name: &str, filters: &[String], tag: Option<&str>) -> bool {
-    filters.iter().any(|f| f == name) || tag.is_some_and(|t| host.block_name_in_tag(name, t).unwrap_or(false))
+fn matches(host: &dyn Host, name: &str, filters: &[String], tag: Option<&str>, by_mod: bool) -> bool {
+    filters.iter().any(|f| miner::filter_matches(f, name, by_mod))
+        || tag.is_some_and(|t| host.block_name_in_tag(name, t).unwrap_or(false))
 }
 
 /// Adds `stack` to the main slots (onto matching stacks first, then into empty slots); what
@@ -171,18 +177,37 @@ fn store(host: &dyn Host, items: &mut [Option<ItemStack>], mut stack: ItemStack)
 
 /// `tryMineBlock`: the next block of the queue that is still there and wanted, broken with the
 /// miner's tool; its drops go to the inventory.
-fn mine(host: &mut dyn ServerHost, run: &mut Run, s: &Settings, pos: [i32; 3], items: &mut [Option<ItemStack>]) {
+fn mine(host: &mut dyn ServerHost, run: &mut Run, s: &Settings, pos: [i32; 3], items: &mut [Option<ItemStack>], stone_generator: bool) {
     let tool = host.item_from_snbt(if s.silk { SILK_TOOL } else { TOOL });
     let tag = s.tag.map(|t| miner::TAG_CHOICES[t]);
+    // The replace target (`MinerFilter.replaceTarget`, one for all filters here): a block item.
+    let replace = items[miner::REPLACE_SLOT].as_ref().map(|r| compat::item_id(&*host, r)).filter(|id| host.default_state(id).is_some());
     for _ in 0..miner::MINE_LOOKS_PER_TICK {
         let Some(index) = run.search.queue.next() else { return };
-        run.search.queue.pop();
         let at = miner::offset_for_index(s.start(pos), s.diameter(), index as usize);
         let name = host.block(at);
-        if !miner::can_break(&name) || !miner::accepted(s.inverse, matches(host, &name, &run.filters, tag)) {
+        if !miner::can_break(&name) || !miner::accepted(s.inverse, matches(host, &name, &run.filters, tag, s.by_mod)) {
+            run.search.queue.pop();
             continue;
         }
+        let paid = replace.as_deref().map(|target| replacement_source(items, &*host, target, stone_generator));
+        // `ReplaceResult.FAIL`: nothing to place and a replacement required: the block waits.
+        if s.require_replace && paid == Some(None) {
+            return;
+        }
+        run.search.queue.pop();
         if let Some(drops) = host.destroy_block(at, tool.as_ref(), true) {
+            if let (Some(target), Some(Some(source))) = (replace.as_deref(), paid) {
+                // `setReplace`: the block goes back, from the miner's inventory or the upgrade.
+                if let Some(slot) = source {
+                    let stack = items[slot].take();
+                    items[slot] = stack.and_then(|st| shrink(&st, 1));
+                }
+                if let Some(state) = host.default_state(target) {
+                    let dimension = host.dimension().to_owned();
+                    host.set_block(&dimension, at, state, 3);
+                }
+            }
             for drop in drops {
                 if let Some(rest) = store(host, items, drop) {
                     run.overflow.push(rest);
@@ -190,6 +215,18 @@ fn mine(host: &mut dyn ServerHost, run: &mut Run, s: &Settings, pos: [i32; 3], i
             }
             return;
         }
+    }
+}
+
+/// Where a replacement block comes from (`getReplace`): `Some(Some(slot))` a main slot's item,
+/// `Some(None)` the Stone Generator upgrade (cobblestone and stone only), `None` nowhere. The result
+/// is wrapped once more by the caller: outer `None` means there is no replace target at all.
+fn replacement_source(items: &[Option<ItemStack>], host: &dyn Host, target: &str, stone_generator: bool) -> Option<Option<usize>> {
+    let slot = items[..miner::MAIN_SLOTS].iter().position(|s| s.as_ref().is_some_and(|s| compat::item_id(host, s) == target));
+    match slot {
+        Some(i) => Some(Some(i)),
+        None if stone_generator && miner::stone_generator_gives(target) => Some(None),
+        None => None,
     }
 }
 
@@ -233,7 +270,7 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) 
         &mut up,
         read_energy(&event.entity.nbt, UNINSTALL),
     );
-    let (speed, energy_up, anchor) = (up[0], up[1], up[2]);
+    let (speed, energy_up, anchor, stone_generator) = (up[0], up[1], up[2], up[3] > 0);
 
     // Taken out of the map while it runs: the host calls below may reach the hooks again.
     let mut run = RUNS.lock().unwrap().remove(&place).unwrap_or_default();
@@ -260,13 +297,22 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) 
                 }
                 *known
                     .entry(name.clone())
-                    .or_insert_with(|| miner::accepted(s.inverse, matches(level, &name, &filters, tag)))
+                    .or_insert_with(|| miner::accepted(s.inverse, matches(level, &name, &filters, tag, s.by_mod)))
             });
         }
     }
 
     let usage = miner::energy_per_tick_upgraded(&s, wmax - wmin + 1, speed, energy_up);
     let mut energy = read_energy(&event.entity.nbt, ENERGY).clamp(0, miner::CAPACITY);
+    // The energy slot (`EnergyInventorySlot`) charges the miner.
+    crate::heaters::charge(&*host, &mut items[miner::ENERGY_SLOT..=miner::ENERGY_SLOT], &mut energy, miner::CAPACITY);
+    // Redstone control (`isRedstoneActivated`): gates the mining, not the search.
+    let powered = {
+        let dimension = host.dimension().to_owned();
+        host.neighbor_signal(&dimension, pos) > 0
+    };
+    let redstone = upgrade::Redstone::from_index(read_energy(&event.entity.nbt, REDSTONE));
+    let may_work = redstone.active(powered, read_energy(&event.entity.nbt, POWERED) != 0);
 
     // Drops that did not fit are tried again before anything is mined.
     for stack in std::mem::take(&mut run.overflow) {
@@ -276,12 +322,12 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) 
     }
 
     let mut active = false;
-    if running && run.search.done && !run.search.queue.is_empty() && run.overflow.is_empty() && energy >= usage {
+    if running && may_work && run.search.done && !run.search.queue.is_empty() && run.overflow.is_empty() && energy >= usage {
         energy -= usage;
         active = true;
         run.delay = (run.delay - 1).max(0);
         if run.delay == 0 {
-            mine(host, &mut run, &s, pos, &mut items);
+            mine(host, &mut run, &s, pos, &mut items, stone_generator);
             run.delay = miner::ticks_per_mine(speed);
         }
     }
@@ -308,6 +354,7 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) 
         energy,
         usage,
         upgrades: up,
+        redstone: redstone.index(),
     };
     // The Anchor upgrade holds the miner's chunk and the one it mines in (`TileComponentChunkLoader`).
     let wanted = if anchor > 0 && may_load_chunks() {
@@ -334,6 +381,7 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) 
     }
     write_int(&mut e.nbt, ENERGY, energy);
     write_int(&mut e.nbt, UNINSTALL, 0);
+    write_int(&mut e.nbt, POWERED, powered as i32);
     write_upgrades(&mut e.nbt, &up);
     save(&mut e.nbt, &s, running);
     let data = miner::menu_data(&view);
@@ -351,6 +399,11 @@ pub(super) fn button(host: &dyn Host, event: &mut MenuButtonEvent) {
     let (mut s, mut running) = load(&e.nbt);
     if let Action::Uninstall(i) = action {
         write_int(&mut e.nbt, UNINSTALL, i as i32 + 1);
+        return;
+    }
+    if action == Action::Redstone {
+        let next = upgrade::Redstone::from_index(read_energy(&e.nbt, REDSTONE)).next();
+        write_int(&mut e.nbt, REDSTONE, next.index());
         return;
     }
     match action {
@@ -446,7 +499,13 @@ pub(super) fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent) {
     for (i, kind) in upgrade::MINER_KINDS.into_iter().enumerate() {
         button(batch, miner::uninstall_rect(i), 0xFF4A6FA5, &format!("{}{}", &kind.label()[..1], d(miner::DATA_UPGRADES + i)));
     }
+    let mode = upgrade::Redstone::from_index(d(miner::DATA_REDSTONE));
+    button(batch, miner::REDSTONE_RECT, 0xFF4A6FA5, &format!("RS:{}", &mode.label()[..1]));
+    button(batch, miner::MOD_RECT, if on(miner::FLAG_MOD) { 0xFF278447 } else { 0xFF6B7075 }, if on(miner::FLAG_MOD) { "By mod: On" } else { "By mod: Off" });
+    button(batch, miner::REQUIRE_RECT, if on(miner::FLAG_REQUIRE) { 0xFF278447 } else { 0xFF6B7075 }, if on(miner::FLAG_REQUIRE) { "Replace needed" } else { "Replace optional" });
     host.text(batch, "Upgrades", [x + 8.0, y + miner::UPGRADE_Y - 10.0], 0x404040, false);
+    host.text(batch, "Replace", [x + 40.0, y + miner::UPGRADE_Y - 10.0], 0x404040, false);
+    host.text(batch, "Energy", [x + 144.0, y + 10.0], 0x404040, false);
     host.text(batch, "Filters (items) and tag", [x + 8.0, y + miner::FILTER_Y - 10.0], 0x404040, false);
     host.text(batch, "Inventory", [x + miner::INVENTORY_X, y + miner::INVENTORY_Y - 10.0], 0x404040, false);
 }

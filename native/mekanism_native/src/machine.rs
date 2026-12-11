@@ -553,7 +553,7 @@ impl Machine {
     pub fn supports(&self, kind: upgrade::Upgrade) -> bool {
         match kind {
             upgrade::Upgrade::Chemical => self.advanced(),
-            upgrade::Upgrade::Anchor | upgrade::Upgrade::Filter => false,
+            upgrade::Upgrade::Anchor | upgrade::Upgrade::Filter | upgrade::Upgrade::StoneGenerator => false,
             _ => !matches!(self.op, Op::Nucleosynthesize) || matches!(kind, upgrade::Upgrade::Muffling),
         }
     }
