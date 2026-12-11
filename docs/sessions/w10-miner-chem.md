@@ -18,3 +18,8 @@ Built; `cargo check` and `cargo test --lib` (544 tests) run locally, `validate_c
 2. Stop the world while a miner runs a large search-finished queue, load it: it mines on without searching again; changing a filter or the radius searches again.
 3. An Energy Tablet, redstone and a redstone block in the energy slot of the Miner, pump and plenisher charge it.
 4. Sulfur dust in the Dissolution Chamber's acid slot (also by shift-click) fills its acid tank by 2 mB per dust.
+
+## Review notes (advisor)
+- After a reload the last up to 100 ticks of mined positions are looked at again. A position that was replaced by a block which itself matches a filter (filter cobblestone, replace cobblestone) is mined once more, and its replacement is consumed again. Not fixed (edge case).
+- NBT size: the queue is up to 30,000 ints (about 120 KB) in the block entity, rewritten when it changes at most every 100 ticks. Not verified whether Horizon sends a mod block entity's whole NBT to clients: `block_entity_update_tag` returns `None` for the Miner (it returns a tag only for tanks, bins and the wind generator), and what `None` sends was not checked. If it turns out to sync the NBT, lower `miner::SAVE_LIMIT`.
+- `Machine::tail_accepts` hardcodes `mekanism:dust_sulfur` for the Dissolution Chamber's acid slot (the client has no recipes); a recipe-based check would follow data packs.
