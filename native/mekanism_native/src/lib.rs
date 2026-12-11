@@ -1464,6 +1464,14 @@ impl MekanismNative {
         }
         if keeps_state(kind(&item)) {
             self.broken_machines.lock().unwrap().remove(&(host.dimension().to_owned(), pos));
+            // A new machine starts with upstream's side layout; what the item kept overrides it.
+            if let Some(Kind::Machine(m)) = kind(&item) {
+                host.change_mod_block_entity(pos, &mut |e| {
+                    if let Some(Kind::Machine(_)) = kind(&e.id) {
+                        sideconfigs::write_defaults(&mut e.nbt, m);
+                    }
+                });
+            }
             if let Some(kept) = compat::custom_data(stack).as_ref().and_then(persist::of_item) {
                 host.change_mod_block_entity(pos, &mut |m| {
                     if keeps_state(kind(&m.id)) {

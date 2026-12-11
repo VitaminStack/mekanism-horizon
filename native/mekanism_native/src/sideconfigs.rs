@@ -70,6 +70,18 @@ pub fn strict(nbt: &Compound) -> sc::Strict {
     }
 }
 
+/// A newly placed machine starts with upstream's layouts (`sideconfig::default_config`), unless an
+/// item carries its own (restored after this). Only transmissions without a saved config.
+pub fn write_defaults(nbt: &mut Compound, m: &Machine) {
+    for t in sc::TRANSMISSIONS {
+        if saved(nbt, t).is_none() {
+            if let Some(c) = sc::default_config(m, t) {
+                write(nbt, t, &c);
+            }
+        }
+    }
+}
+
 fn write_strict(nbt: &mut Compound, s: &sc::Strict) {
     let k = crate::key(nbt, STRICT);
     if *s == sc::Strict::default() {
