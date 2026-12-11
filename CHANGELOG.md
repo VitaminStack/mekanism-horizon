@@ -4,7 +4,58 @@ All notable changes, grouped by milestone from [TODO.md](TODO.md). Source: Git h
 
 Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon `8a268c6` (2026-12-07; until 0.3.0 Nightly 2026-11-08 `fdc87ae`).
 
-## [Unreleased] (as of 2026-12-08)
+## [Unreleased] (as of 2026-12-10)
+
+### Wave 8: transporter path cache, strict input colours (M08)
+Built, `cargo check` and `cargo test --lib` pass (local, Horizon `11cd443`), not tested in game; details, gaps and in-game checklist in `docs/sessions/w8-logistics-2.md`.
+- Logistical Transporters cache their routes per dimension (`transporter::PathCache`, upstream `PathfinderCache`); the cache is dropped on every block replacement, chunk load/unload, transporter side or colour change and strict input change; routes through Diversion Transporters are never cached.
+- Machine strict input (`TileComponentEjector.strictInput`/`inputColors`): a new "Input" row on the machine's I/O panel sets a colour per side and the strict toggle; a Logistical Transporter only delivers a stack to a machine side whose colour matches (or is unset). Menu files get 3 more data entries (`sideconfig::STRICT_LEN`).
+- Bin: upstream has no side config or redstone control (`createBin` removes redstone, no `withSideConfig`), so nothing to port; items with components stay refused (host item calls work by item id).
+
+### Wave 8: native work behind missing parity entries
+Built, compiles and `cargo test --lib` passes (514 tests, Linux, SDK `11cd4438`), not tested in game; `docs/sessions/w8-missing-native.md`.
+- Special crafting recipes `mekanism:bin_extract`, `bin_insert`, `clear_configuration` as crafting serializers (`special_recipes.rs`, `crafting_recipes.rs`).
+- Energy conversion (`mekanism:energy_conversion`: redstone dust and block) in the energy slot of the `process.rs` machines.
+- Parity: done 12,510 -> 12,515, missing 370 -> 365 (sulfuric acid conversion, damage-type tags and the bin insert follow-up stay, reasons in the session doc).
+
+### Wave 8: upgrades for the Digital Miner, Electric Pump, Fluidic Plenisher and factories (M07)
+Built, `cargo check` and unit tests run locally against the pinned SDK `11cd4438`, not tested in game; values, upstream sources, gaps and in-game checklist in `docs/sessions/w8-upgrades-miner-pump.md`.
+- Digital Miner: Speed, Energy and Anchor upgrades (Anchor holds the miner's chunk and the chunk being mined through the stabilizer's chunk tickets). Electric Pump: Speed, Energy and Filter (10 mB heavy water per water source). Fluidic Plenisher: Speed and Energy.
+- All 32 factories take Speed, Energy and Muffling upgrades, the purifying and injecting ones also Chemical.
+- Tier Installer: machine upgrades move into the new factory; items in the energy, upgrade and tank slots drop instead of vanishing.
+- Machine, factory, miner and pump items keep upgrades and energy also on explosion or command removal; radioactive contents are not kept (they leave as a radiation source).
+- Gaps: Stone Generator and XP Containment upgrades still have no effect; anchor-only blocks have no upgrade slot; hoppers do not reach the new slots.
+
+### Wave 8: tank item slots 2, pair check, pipe fluid ingress
+Built, compiles (`cargo check` and `cargo test --lib` at the pin `11cd4438`), rules unit-tested, not tested in game; `docs/sessions/w8-tank-slots-2.md`.
+- Tank item slots for the Rotary Condensentrator (mode-dependent chemical and fluid slots with output slots), Nutritional Liquifier (bucket fill), Pigment Extractor, Mixer, Painting Machine and Solar Neutron Activator (upstream's layout of slots; positions approximate). The Reaction Chamber has none upstream.
+- Side config and hoppers reach the tank item slots (fills Input, drains and bucket outputs Output); only bucket output slots give.
+- Infuser and Mixer item fills check for a recipe with what the other tank holds (`machine::pair_allows`).
+- `fluid_filter` hands the block position to the accepts hook; an empty pipe or tube of a network refuses another fluid than the network's.
+
+### Wave 7: content parity (M13)
+Built, not tested in game; values, gaps and checklist in `docs/sessions/w7-content-parity.md`.
+- `scripts/parity.py` refuses a checkout that is not its own git root (it had recorded local commits as "Upstream"); `docs/PARITY.md` pinned to `ae01d09`.
+- Robit entity-type tags (`minecraft:entity_type/*`, `c:entity_type/radiation_immune`) and MekaSuit item tags imported; importer skips mixed-case lang codes (`ry_UA`).
+- Parity: **582 missing -> 370 missing + 189 blocked; only 24 newly done** (not 582 ported). `blocked` = real Horizon/host limits only, reason in `BLOCKERS`; empty upstream tags (`miner_blacklist`, `incorrect_for_*`, `speed_up_blacklist`) shipped. 0 regressions.
+
+### Wave 7: transport networks - conductors, transporter colours, stack merging (M06, M08)
+Built, `cargo check` passes (local, Horizon `11cd443`, Linux), 12 new host-free tests (494 in all) pass in `logic/energy`, not tested in game; values, gaps and in-game checklist in `docs/sessions/w7-transport-nets.md`.
+- Thermodynamic Conductors join the shared transmitter framework (`network.rs`, `Networks::heat_tick`): a connected group is one heat network whose first ticking member runs `HeatNetwork.onUpdate` for all (`transmitter::simulate`), with upstream's adjacent/environment transfer, statistics (`heatTransferred`, `heatLost`, mean) shown by the Network Reader, and arms redrawn by the registry.
+- Logistical Transporters carry colours (`LogisticalTransporter.color`): the Configurator in a Configurate mode cycles it (plain click; sneak still cycles the clicked side), stacks take the colour of the transporter or sorter that sent them, routing only enters transporters of the stack's colour or none, and two transporters of different colours do not join. The Logistical Sorter's default and filter colours now act.
+- Stacks merge in transit when a stack arrives that goes the same way (same item, colour, entry side, origin, target) and fits; colours are saved apart (`mekanism_transit_color`, `mekanism_color`), old saves read as colourless.
+- Pipes and tubes: Push and None sides no longer take fluids from other mods or Horizon's fluid path (`transmitters::fluid_gate`).
+
+### Wave 7: Chemical upgrade, machine items keep their contents, shift-click
+Built, `cargo check` and 485 unit tests run locally against the pinned SDK, not tested in game; values, gaps and in-game checklist in `docs/sessions/w7-upgrades-persist.md`.
+- Chemical Upgrade (max 8) on the Purification, Injection and Dissolution Chambers; per-tick chemical use follows `UpgradeUtils` (Poisson mean `10^(2*speed/8 - chemical/8)`; constant use for the Compressor and Infuser). Menu data of machines grew by one entry.
+- Machine and factory items keep installed upgrades, energy, chemical and fluid contents and redstone mode when broken and restore them on placement.
+- Shift-click moves energy items and upgrades into the machine's energy and upgrade slots.
+
+### Wave 7: tank item slots (M06/M07)
+Built, compiles (`cargo check` at the pin `11cd4438`), rules unit-tested (`logic/energy`), not tested in game; values with upstream sources, gaps and in-game checklist in `docs/sessions/w7-recipe-outputs.md`.
+- Chemical Oxidizer (drain), Chemical Infuser (fill left, fill right, drain), Chemical Washer (water bucket, empty bucket, slurry drain), Electrolytic Separator, Dissolution Chamber, Crystallizer and Isotopic Centrifuge get item slots that move chemicals between tank and item (`itemslots.rs`, `process::tank_slots`): Chemical Tanks (Creative stays full), Jetpack, Scuba Tank, Flamethrower, Gauge Dropper; filled buckets empty into the Washer's and Separator's fluid tank, the empty bucket lands in an output slot.
+- Recipe system check: upstream has no item recipe with a chemical second output besides the Reaction Chamber (built) and no fluid-output recipe machine besides Rotary and Liquifier (built); the stale gap notes are corrected.
 
 ### Wave 6: Mekanism Additions folded into the native package, balloons (M12)
 Built, compiles (`cargo check` against `8a268c6`; API names found in the `11cd4438` prebuilt `libmod_vocab.rmeta`), not tested in game; packaging, migration, values, gaps and in-game checklist in `docs/sessions/w6-additions-fold.md`.

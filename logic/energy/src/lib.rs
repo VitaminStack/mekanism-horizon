@@ -10,6 +10,9 @@ pub mod cube;
 #[path = "../../../native/mekanism_native/src/infuser.rs"]
 pub mod infuser;
 
+/// Item slots that fill or drain machine tanks (Wave 7).
+#[path = "../../../native/mekanism_native/src/itemslots.rs"]
+pub mod itemslots;
 /// The electric machines' table and operation.
 #[path = "../../../native/mekanism_native/src/machine.rs"]
 pub mod machine;
@@ -73,6 +76,8 @@ pub mod module;
 /// Bins (M08).
 #[path = "../../../native/mekanism_native/src/bin.rs"]
 pub mod bin;
+#[path = "../../../native/mekanism_native/src/special_recipes.rs"]
+pub mod special_recipes;
 
 /// Oredictionificator rules and its generated tag table (M08).
 #[path = "../../../native/mekanism_native/src/oredict_tags.rs"]

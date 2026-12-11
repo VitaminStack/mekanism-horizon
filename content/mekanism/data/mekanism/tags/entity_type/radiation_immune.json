@@ -2,6 +2,7 @@
   "replace": false,
   "values": [
     "minecraft:iron_golem",
-    "minecraft:snow_golem"
+    "minecraft:snow_golem",
+    "#c:radiation_immune"
   ]
 }

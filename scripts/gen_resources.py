@@ -300,7 +300,8 @@ for tier, p in FACTORY_PROCESSES.items():
             'default_state': {'facing': 'north', 'active': 'false'}})
         slots = 2 * p + (p if secondary else 0) + (1 if shared else 0)
         put(f'data/{NS}/horizon/menu/{fid}.json', {
-            'slots': slots, 'data_slots': 5 + p, 'results': list(range(p, 2 * p + (p if secondary else 0)))})
+            # W8: upgrade input (`slots`) and output (`slots + 1`, a results slot) after the others; data: + capacity, 4 upgrades
+            'slots': slots + 2, 'data_slots': 5 + p + 5, 'results': [*range(p, 2 * p + (p if secondary else 0)), slots + 1]})
 # The sawing factory's secondary outputs sit after the outputs, as results too (`factory::Slots`).
 
 # Tier Installers (`ItemTierInstaller`): right click on a machine or a factory (native `factories::install`).
@@ -462,7 +463,7 @@ block('personal_barrel', 'minecraft:barrel', 3.5, 16.0, extra={'default_state': 
 # walk is over). `facing` is turned toward the placer. Not full cubes: `occludes: false`.
 for pid in ('electric_pump', 'fluidic_plenisher'):
     block(pid, 'minecraft:barrel', 3.5, 16.0, extra=MACHINE_STATE, occludes=False)
-    put(f'data/{NS}/horizon/menu/{pid}.json', {'slots': 1, 'data_slots': 6, 'results': []})
+    put(f'data/{NS}/horizon/menu/{pid}.json', {'slots': 3, 'data_slots': 11, 'results': [2]})  # W8: hidden slot, upgrade input (1) and output (2); data +capacity, usage, 3 upgrades
 
 # --- transmitters (M06): Mechanical Pipes, Pressurized Tubes, Thermodynamic Conductors; Universal Cables (M03);
 # Logistical, Restrictive and Diversion Transporters (M08) ---
@@ -721,23 +722,37 @@ for kind in UPGRADE_KINDS:
 item('configurator', stack=1)
 # Every machine (but the Solar Neutron Activator, which has neither energy slot nor upgrades) gets three
 # slots after its own (energy, upgrade input, upgrade output = a results slot) and four data entries after
-# its own (redstone mode, installed speed, energy, muffling): `machine.rs` `all_slots` / `data_slots`
+# its own (redstone mode, installed speed, energy, muffling, chemical): `machine.rs` `all_slots` / `data_slots`
 # (checked by its test `menu_files_match_the_table`).
+# Wave 7: tank item slots (`itemslots.rs`, `machine.rs` `tail`) follow the three extras so no saved slot moves.
+TAIL_SLOTS = {'chemical_oxidizer': 1, 'chemical_infuser': 3, 'chemical_washer': 3, 'electrolytic_separator': 3,
+              'chemical_dissolution_chamber': 2, 'chemical_crystallizer': 1, 'isotopic_centrifuge': 2,
+              # Wave 8
+              'rotary_condensentrator': 4, 'nutritional_liquifier': 2, 'pigment_extractor': 1, 'pigment_mixer': 3,
+              'painting_machine': 1, 'solar_neutron_activator': 2}
+# Tail slots that only take what another slot hands on (`Role::Output`), by tail index: take-only `results`.
+TAIL_RESULTS = {'chemical_washer': [1], 'rotary_condensentrator': [1, 3], 'nutritional_liquifier': [1]}
 for m in ['metallurgic_infuser', *MACHINE_MENUS, *CHEMICAL_MENUS]:
     if m == 'solar_neutron_activator':
+        # No energy or upgrade slots: only the tank item slots (Wave 8).
+        menu_file = ROOT / 'content' / NS / f'data/{NS}/horizon/menu/{m}.json'
+        menu = json.loads(menu_file.read_text(encoding='utf-8'))
+        menu['slots'] += TAIL_SLOTS[m]
+        put(f'data/{NS}/horizon/menu/{m}.json', menu)
         continue
     menu_file = ROOT / 'content' / NS / f'data/{NS}/horizon/menu/{m}.json'
     menu = json.loads(menu_file.read_text(encoding='utf-8'))
     menu['results'] = [*menu['results'], menu['slots'] + 2]
-    menu['slots'] += 3
-    menu['data_slots'] += 4
+    menu['results'] = [*menu['results'], *(menu['slots'] + 3 + i for i in TAIL_RESULTS.get(m, []))]
+    menu['slots'] += 3 + TAIL_SLOTS.get(m, 0)
+    menu['data_slots'] += 5
     put(f'data/{NS}/horizon/menu/{m}.json', menu)
 # Wave 4 sided I/O: every machine's menu ends with its side config, two data entries per transmission
 # (items, fluids, chemicals, energy): `sideconfig::DATA_LEN`, `machine.rs` `data_side_config`.
 for m in ['metallurgic_infuser', *MACHINE_MENUS, *CHEMICAL_MENUS]:
     menu_file = ROOT / 'content' / NS / f'data/{NS}/horizon/menu/{m}.json'
     menu = json.loads(menu_file.read_text(encoding='utf-8'))
-    menu['data_slots'] += 8
+    menu['data_slots'] += 8 + 3  # + sideconfig::STRICT_LEN (strict input)
     put(f'data/{NS}/horizon/menu/{m}.json', menu)
 # --- M08 frequencies: Teleporter, Teleporter Frame, Portable Teleporter, Quantum Entangloporter ---
 # Native side: native/.../teleporters.rs and entangloporter.rs. BlockTile strength 3.5 / 16 as for machines;
@@ -767,7 +782,7 @@ put(f'data/{NS}/horizon/menu/oredictionificator.json', {'slots': 2, 'data_slots'
 block('digital_miner', 'minecraft:barrel', 3.5, 16.0, extra={'state_properties': {'active': {'type': 'boolean'}},
                                                            'default_state': {'facing': 'north', 'active': 'false'}})
 SPECIAL_IDS.append('digital_miner')
-put(f'data/{NS}/horizon/menu/digital_miner.json', {'slots': 36, 'data_slots': 12, 'results': []})
+put(f'data/{NS}/horizon/menu/digital_miner.json', {'slots': 38, 'data_slots': 15, 'results': [37]})  # W8: upgrade input (36) and output (37)
 # Formulaic Assemblicator + Crafting Formula (Wave 4, native/.../assemblicator.rs): formula, 18 stock
 # slots, the 3 x 3 grid, 6 outputs (results), energy; data = energy, operating ticks, flags.
 block('formulaic_assemblicator', 'minecraft:barrel', 3.5, 16.0, extra=MACHINE_STATE)

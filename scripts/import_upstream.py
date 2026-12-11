@@ -75,6 +75,10 @@ MACHINE_RECIPES = {'mekanism:metallurgic_infusing', 'mekanism:chemical_conversio
                    'mekanism:crystallizing', 'mekanism:pigment_extracting', 'mekanism:pigment_mixing',
                    'mekanism:painting', 'mekanism:reaction', 'mekanism:centrifuging', 'mekanism:activating',
                    'mekanism:nucleosynthesizing'}
+# W8: Mekanism's special crafting recipes, crafting serializers registered by native/mekanism_native/src/crafting_recipes.rs.
+SPECIAL_CRAFTING = {'mekanism:bin_extract', 'mekanism:bin_insert', 'mekanism:clear_configuration',
+                    # W8: read by process.rs `charge_from_slot` (energy slots), shipped as upstream's.
+                    'mekanism:energy_conversion'}
 # Recipes whose `input` and `output` are both chemicals.
 CHEMICAL_TO_CHEMICAL = {'mekanism:centrifuging', 'mekanism:activating'}
 # Chemicals with Mekanism's infuse-type attribute: what the Metallurgic Infuser takes.
@@ -327,6 +331,8 @@ def main(up):
                 # type yet, so it is plain shaped crafting: a crafted cube starts empty.
                 recipe['type'] = 'minecraft:crafting_shaped'
                 text = json.dumps(recipe, indent=2)
+            elif kind in SPECIAL_CRAFTING:
+                pass  # shipped as upstream's `{"type": ...}`
             elif kind in MACHINE_RECIPES:
                 # Read by native/mekanism_native (Horizon keeps mod recipe types as their JSON).
                 # Conversions only into a machine's buffer; the others feed later machines.
@@ -409,6 +415,9 @@ def main(up):
         v_ns, v_path = split(v)
         if kind == 'fluid':
             return world_fluid(v_ns, v_path)
+        if kind == 'entity_type':
+            # W7: content entity types are declared under `data/<ns>/horizon/entity_type/` (the Robit).
+            return any((content(m) / 'data' / v_ns / 'horizon' / 'entity_type' / f'{v_path}.json').is_file() for m in SOURCES)
         return any((content(m) / 'data' / v_ns / kind / f'{v_path}.json').is_file() for m in SOURCES)
 
     n = 0
@@ -426,7 +435,10 @@ def main(up):
                     # W6 content parity: Horizon's tag loader reads NeoForge's `remove` (the Hazmat Suit leaves
                     # `minecraft:trimmable_armor`); only ids that exist here are kept.
                     remove = [v for v in up_tag.get('remove', []) if keep_value(v, kind)]
-                    if not keep and not remove:
+                    # W7: upstream's empty Mekanism block/mob_effect tags (miner_blacklist, incorrect_for_*) ship as
+                    # empty tags: parity, harmless.
+                    if not keep and not remove and not (data_ns.name == NS and kind in ('block', 'mob_effect')
+                                                        and not up_tag.get('values')):
                         continue
                     dst = content(ns) / 'data' / data_ns.name / 'tags' / kind / src.relative_to(tag_dir)
                     old = json.loads(dst.read_text(encoding='utf-8')) if dst.exists() else {}
@@ -491,7 +503,10 @@ def main(up):
     # W3 content parity: every upstream key of every upstream language (Horizon layers a language over en_us,
     # so a key missing in one falls back to English), merged over ours, which keeps the keys only we have
     # (debug blocks, Energy Cube screen, upgrade items). Keys of content not ported yet are unused text.
-    langs = {ns: sorted({p.stem for r in asset_roots[ns] for p in (r / 'lang').glob('*.json')}) for ns in SOURCES}
+    # Language codes are lower case; upstream also has an empty `ry_UA.json` next to `ry_ua.json`, which would
+    # collide with it on case-insensitive file systems (Windows), so mixed-case names are skipped.
+    langs = {ns: sorted({p.stem for r in asset_roots[ns] for p in (r / 'lang').glob('*.json') if p.stem == p.stem.lower()})
+             for ns in SOURCES}
     for ns in SOURCES:
         for lang in langs[ns]:
             up_lang = {}

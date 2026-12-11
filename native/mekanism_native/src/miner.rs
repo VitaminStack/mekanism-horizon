@@ -7,12 +7,16 @@
 //! (`digitalMiner` 40) and `MekanismBlockTypes.DIGITAL_MINER` (the bounding blocks).
 
 use crate::cube;
+use crate::upgrade;
 
 pub const BLOCK: &str = "mekanism:digital_miner";
 pub const MENU: &str = "mekanism:digital_miner";
 pub const MAIN_SLOTS: usize = 27;
 pub const FILTER_SLOTS: usize = 9;
-pub const SLOTS: usize = MAIN_SLOTS + FILTER_SLOTS;
+/// The upgrade input and output slots after the filters (W8).
+pub const UPGRADE_IN: usize = MAIN_SLOTS + FILTER_SLOTS;
+pub const UPGRADE_OUT: usize = UPGRADE_IN + 1;
+pub const SLOTS: usize = UPGRADE_OUT + 1;
 
 /// `TileEntityDigitalMiner`.
 pub const DEFAULT_RADIUS: i32 = 10;
@@ -120,14 +124,36 @@ impl Settings {
 }
 
 /// `getOffsetForIndex`: x runs fastest, then z, then y.
+/// The chunk (x, z) a block position is in.
+pub fn chunk_pair(pos: [i32; 3]) -> [i32; 2] {
+    [pos[0] >> 4, pos[2] >> 4]
+}
+
 pub fn offset_for_index(start: [i32; 3], diameter: i32, index: usize) -> [i32; 3] {
     let (i, d) = (index as i64, diameter as i64);
     [start[0] + (i % d) as i32, start[1] + (i / d / d) as i32, start[2] + ((i / d) % d) as i32]
 }
 
+/// The ticks between two blocks with `speed` upgrades (`UpgradeUtils.getTicks` of `minerTicksPerMine`).
+pub fn ticks_per_mine(speed: u32) -> i32 {
+    upgrade::ticks(TICKS_PER_MINE as u32, speed) as i32
+}
+
+/// `MinerEnergyContainer.calculateEnergyPerTick` with upgrades: `UpgradeUtils.getEnergyPerTick` of the base
+/// use, then the silk, radius and height factors. Clamped to the buffer, which cannot follow upstream's
+/// "four times the use" (Horizon's buffer is one size per block type).
+pub fn energy_per_tick_upgraded(s: &Settings, world_height: i32, speed: u32, energy: u32) -> i32 {
+    let base = upgrade::energy_per_tick(BASE_USAGE as u64, speed, energy).min(i32::MAX as u64) as i32;
+    energy_per_tick_from(base, s, world_height).min(CAPACITY)
+}
+
 /// `MinerEnergyContainer.updateMinerEnergyPerTick`; `world_height` is `level.getHeight()`.
 pub fn energy_per_tick(s: &Settings, world_height: i32) -> i32 {
-    let mut base = BASE_USAGE as i64;
+    energy_per_tick_from(BASE_USAGE, s, world_height)
+}
+
+fn energy_per_tick_from(base_usage: i32, s: &Settings, world_height: i32) -> i32 {
+    let mut base = base_usage as i64;
     if s.silk {
         base = (base * SILK_MULTIPLIER as i64).min(i32::MAX as i64);
     }
@@ -252,17 +278,25 @@ impl Search {
 // --- screen ---
 
 pub const WIDTH: f32 = 176.0;
-pub const HEIGHT: f32 = 288.0;
+pub const HEIGHT: f32 = 308.0;
 pub const INVENTORY_X: f32 = 8.0;
-pub const INVENTORY_Y: f32 = 206.0;
+pub const INVENTORY_Y: f32 = 226.0;
 pub const SLOT_X: f32 = 8.0;
 pub const MAIN_Y: f32 = 116.0;
 pub const FILTER_Y: f32 = 176.0;
+/// The upgrade slots (in, out) under the filters and the buttons that take one kind out again.
+pub const UPGRADE_Y: f32 = 196.0;
+pub const UPGRADE_IN_POS: [f32; 2] = [8.0, UPGRADE_Y];
+pub const UPGRADE_OUT_POS: [f32; 2] = [26.0, UPGRADE_Y];
+pub fn uninstall_rect(i: usize) -> [f32; 4] {
+    [52.0 + 26.0 * i as f32, UPGRADE_Y + 3.0, 24.0, 12.0]
+}
 
 pub fn slot_positions() -> Vec<Option<[f32; 2]>> {
     (0..MAIN_SLOTS)
         .map(|i| Some([SLOT_X + (i % 9) as f32 * 18.0, MAIN_Y + (i / 9) as f32 * 18.0]))
         .chain((0..FILTER_SLOTS).map(|i| Some([SLOT_X + i as f32 * 18.0, FILTER_Y])))
+        .chain([Some(UPGRADE_IN_POS), Some(UPGRADE_OUT_POS)])
         .collect()
 }
 
@@ -276,7 +310,9 @@ pub const DATA_TO_MINE: usize = 5;
 pub const DATA_ENERGY: usize = 7;
 pub const DATA_USAGE: usize = 9;
 pub const DATA_TAG: usize = 11;
-pub const DATA_LEN: usize = 12;
+/// The installed speed, energy and anchor upgrades (`upgrade::MINER_KINDS`).
+pub const DATA_UPGRADES: usize = 12;
+pub const DATA_LEN: usize = 15;
 
 pub const FLAG_SILK: i32 = 1;
 pub const FLAG_EJECT: i32 = 2;
@@ -310,6 +346,7 @@ pub struct View {
     pub to_mine: i32,
     pub energy: i32,
     pub usage: i32,
+    pub upgrades: [u32; 3],
 }
 
 pub fn menu_data(v: &View) -> Vec<i32> {
@@ -326,6 +363,9 @@ pub fn menu_data(v: &View) -> Vec<i32> {
     data[DATA_ENERGY..DATA_ENERGY + 2].copy_from_slice(&cube::encode_amount(v.energy));
     data[DATA_USAGE..DATA_USAGE + 2].copy_from_slice(&cube::encode_amount(v.usage));
     data[DATA_TAG] = s.tag.map_or(0, |t| t as i32 + 1);
+    for (i, n) in v.upgrades.iter().enumerate() {
+        data[DATA_UPGRADES + i] = *n as i32;
+    }
     data
 }
 
@@ -340,6 +380,8 @@ pub enum Action {
     Tag,
     StartStop,
     Reset,
+    /// Takes one upgrade of `upgrade::MINER_KINDS[i]` out.
+    Uninstall(usize),
 }
 
 pub const STEPS: [i32; 4] = [-10, -1, 1, 10];
@@ -352,6 +394,7 @@ const K_INVERSE: i32 = 5;
 const K_TAG: i32 = 6;
 const K_START: i32 = 7;
 const K_RESET: i32 = 8;
+const K_UNINSTALL: i32 = 9;
 
 pub fn id_of(a: Action) -> i32 {
     let step = |d: i32| STEPS.iter().position(|s| *s == d).unwrap_or(0) as i32;
@@ -365,6 +408,7 @@ pub fn id_of(a: Action) -> i32 {
         Action::Tag => K_TAG * 8,
         Action::StartStop => K_START * 8,
         Action::Reset => K_RESET * 8,
+        Action::Uninstall(i) => K_UNINSTALL * 8 + i as i32,
     }
 }
 
@@ -381,6 +425,7 @@ pub fn action_of(id: i32) -> Option<Action> {
         K_TAG => Action::Tag,
         K_START => Action::StartStop,
         K_RESET => Action::Reset,
+        K_UNINSTALL => Action::Uninstall(usize::try_from(arg).ok().filter(|i| *i < upgrade::MINER_KINDS.len())?),
         _ => return None,
     })
 }
@@ -409,6 +454,11 @@ fn inside([x, y, w, h]: [f32; 4], at: [f32; 2]) -> bool {
 }
 
 pub fn button_at(at: [f32; 2]) -> Option<i32> {
+    for i in 0..upgrade::MINER_KINDS.len() {
+        if inside(uninstall_rect(i), at) {
+            return Some(id_of(Action::Uninstall(i)));
+        }
+    }
     for (rect, action) in TOGGLES {
         if inside(rect, at) {
             return Some(id_of(action));
@@ -447,7 +497,7 @@ pub fn apply(s: &mut Settings, a: Action, (world_min, world_max): (i32, i32)) ->
                 Some(_) => None,
             }
         }
-        Action::StartStop | Action::Reset => {}
+        Action::StartStop | Action::Reset | Action::Uninstall(_) => {}
     }
     *s != before
 }
@@ -627,12 +677,41 @@ mod tests {
             apply(&mut s, Action::Tag, (-64, 319));
         }
         assert_eq!(s.tag, Some(0), "the tag choice cycles through none");
-        let v = View { settings: s, running: true, active: false, state: State::Ready, to_mine: 70_000, energy: 99_999, usage: 480 };
+        let v = View { settings: s, running: true, active: false, state: State::Ready, to_mine: 70_000, energy: 99_999, usage: 480, upgrades: [8, 2, 1] };
         let data = menu_data(&v);
         assert_eq!(data.len(), DATA_LEN);
         assert_eq!(cube::read_amount(&data, DATA_TO_MINE), 70_000);
         assert_eq!(cube::read_amount(&data, DATA_ENERGY), 99_999);
         assert_eq!(data[DATA_FLAGS], FLAG_RUNNING);
         assert_eq!(data[DATA_TAG], 1);
+    }
+
+    #[test]
+    fn speed_and_energy_upgrades_change_ticks_and_use() {
+        assert_eq!(ticks_per_mine(0), 80);
+        // 80 / 10 at eight speed upgrades.
+        assert_eq!(ticks_per_mine(8), 8);
+        let s = Settings::default();
+        let h = 384;
+        assert_eq!(energy_per_tick_upgraded(&s, h, 0, 0), 40);
+        // Energy upgrades: 40 / 10; speed: 40 * 100 (UpgradeUtils.getEnergyPerTick).
+        assert_eq!(energy_per_tick_upgraded(&s, h, 0, 8), 4);
+        assert_eq!(energy_per_tick_upgraded(&s, h, 8, 0), 4_000);
+        // Clamped to the static buffer.
+        let silk = Settings { silk: true, radius: MAX_RADIUS, ..Settings::default() };
+        assert!(energy_per_tick_upgraded(&silk, h, 8, 0) <= CAPACITY);
+    }
+
+    #[test]
+    fn uninstall_buttons_round_trip_and_sit_below_the_filters() {
+        for i in 0..upgrade::MINER_KINDS.len() {
+            assert_eq!(action_of(id_of(Action::Uninstall(i))), Some(Action::Uninstall(i)));
+            let r = uninstall_rect(i);
+            assert_eq!(button_at([r[0] + 1.0, r[1] + 1.0]), Some(id_of(Action::Uninstall(i))));
+            assert!(r[1] > FILTER_Y + 16.0 && r[1] + r[3] < INVENTORY_Y - 10.0);
+        }
+        assert_eq!(action_of(K_UNINSTALL * 8 + 7), None);
+        assert_eq!(slot_positions().len(), SLOTS);
+        assert!(DATA_UPGRADES + 3 == DATA_LEN);
     }
 }

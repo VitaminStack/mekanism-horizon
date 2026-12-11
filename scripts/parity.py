@@ -17,7 +17,7 @@ Statuses: done, partial, blocked, missing.
             Mekanism ids registered here) is in the local tag; partial = some are;
             missing = no local tag file (or no member can exist here yet).
 - lang:     done = same key in the mod's en_us.json.
-- blocked:  a missing entry matching BLOCKERS below (reasons quoted from TODO.md).
+- blocked:  a missing entry matching BLOCKERS below (real Horizon/host limits, reason per rule).
 
 parity.json stores the upstream facts it needs (block blockstate/loot flags, tag members),
 so `--check` re-evaluates the committed list against the current `content/` without an
@@ -59,6 +59,25 @@ STATUSES = ['done', 'partial', 'blocked', 'missing']
 BLOCKERS = [
     (r'^mekanism:(basic|advanced|elite|ultimate)_universal_cable$', {'items', 'blocks'},
      'Horizon native API has no energy helpers for mods (TODO M05)'),
+    # --- W7 (docs/sessions/w7-content-parity.md): real Horizon/host limits only. Unported native work stays `missing`. ---
+    (r'^mekanism:ctm/', {'textures'}, 'Horizon reads no connected-texture data'),
+    (r'^mekanism:block/transmitter/|^mekanismgenerators:block/wind_generator_blades$', {'models'},
+     'neoforge:obj loader; Horizon content does not read OBJ models (gen_resources.py writes own transmitter models)'),
+    (r'^mekanism:(block/energy_cube/|item/[a-z]+_fluid_tank$|item/seismic_vibrator$|item/meka_tool_(default|left)$)', {'models'},
+     'custom item/block loaders (energy cube, fluid tank, composite, meka tool); plain replacements live under other ids'),
+    (r'^mekanism:(block/(energy_core|transporter_box|colored_cube|industrial_alarm_active_bulb|teleporter_portal)|'
+     r'transmitter_contents|chemical/dummy|item/item_proxy|particle/laser|entity/mekasuit(_modules)?|item/module)$',
+     {'models', 'textures'}, 'drawn by Java renderers, particles or item layers upstream; nothing native draws them here'),
+    (r'^mekanismgenerators:entity/mekasuit_modules$', {'models'}, 'MekaSuit module renderer model; no native draw'),
+    (r'^mekanism:entity/armor/', {'textures'}, 'MekaSuit/Meka-Tool armor render layers are Java model renderers'),
+    (r'^mekanismadditions:(baby_|entities/baby_|item/baby_|entity/baby/)|^c:entity_type/(bogged|parched|stray)$|'
+     r'^minecraft:entity_type/(burn_in_daylight|no_anger_from_wind_charge|skeletons)$', {'items', 'loot', 'models', 'textures', 'tags'},
+     'baby mobs: Horizon content mobs cannot subclass vanilla mobs (entity packaging, TODO M12)'),
+    (r'^mekanism:mekanism/(chemical|upgrade)/|^mekanismgenerators:mekanism/chemical/|:data_component_type/config/clearable$',
+     {'tags'},
+     "Mekanism's own registries (chemicals, upgrade support, data components); not a Horizon content type"),
+    (r'^neoforge:', {'tags'}, 'namespace fenced off (content mods add tags only in mekanism, minecraft, c)'),
+    (r'^minecraft:game_event/', {'tags'}, "Mekanism's game events are a code registry"),
 ]
 
 
@@ -231,15 +250,39 @@ def evaluate(cat, mod, eid, facts, loc):
             if not miss:
                 return 'done', eid, file, ''
             return ('partial', eid, file, f'{len(miss)}/{len(exp)} members missing') if len(miss) < len(exp) \
-                else ('missing', None, None, 'no portable member present')
-        return 'missing', None, None, ('no local tag' if exp else 'no portable member yet')
+                else blocked_or_missing(cat, eid, 'no portable member present')
+        return blocked_or_missing(cat, eid, 'no local tag' if exp else 'no portable member yet')
     elif cat == 'lang':
         if eid in loc['langkeys'][mod]:
             return 'done', eid, f'content/{mod}/assets/{mod}/lang/en_us.json', ''
+    return blocked_or_missing(cat, eid, '')
+
+
+# Notes for entries that stay `missing`: port work not done (no Horizon limit), so they are not `blocked`.
+MISSING_NOTES = [
+    (r'^mekanism:gui/sprites/', 'unused until a native screen draws it (Host::gui_sprite); importable'),
+    (r'^mekanism:block/overlay/', 'unused: the port has its own side-config screen; importable'),
+    (r'^mekanism:(mek_chemical|mek_liquid)/', 'unused: native gauges draw no chemical sprites yet; importable'),
+    (r'^mekanism:item/(clump|crystal|dirty_dust|dust|ingot|nugget|shard|empty|leds)|^mekanism:block/(resource_block|factory/smelting/smelting_factory_top_plain|thermal_evaporation_valve_backup|ultimate_induction_provider_glow|machine_up_led|template/cube_all_led_glow)', 'unused: no upstream model names it; importable'),
+    (r'^mekanism:colormap/', 'unused: no native colour config; importable'),
+    (r'^mekanism:block/models/multipart/', 'opaque/coloured-glass transmitter variant: gen_resources.py could emit models for it'),
+    (r'^mekanism:(bin_extract|bin_insert|clear_configuration)$', 'special crafting recipe: native recipe code'),
+    (r'^mekanism:energy_conversion/', 'energy-slot item conversion: native work'),
+    (r'^mekanism:chemical_conversion/', 'the Dissolution Chamber has no item-to-acid conversion slot role (itemslots.rs/machine.rs, Wave 8 A/B area)'),
+    (r'^minecraft:(damage_type|entity_type)/', 'needs the flamethrower/sps/disassembling damage types or the flame entity'),
+    (r'^mekanism:upgrade$', 'one item per upgrade kind here (upgrade_<kind>) instead of a data component'),
+    (r'superheating_element$', 'leftover blockstate in generators datagen; block is mekanism:superheating_element'),
+]
+
+
+def blocked_or_missing(cat, eid, note):
     for pat, cats, reason in BLOCKERS:
         if cat in cats and re.search(pat, eid):
             return 'blocked', None, None, reason
-    return 'missing', None, None, ''
+    for pat, text in MISSING_NOTES:
+        if re.search(pat, eid):
+            return 'missing', None, None, text
+    return 'missing', None, None, note
 
 
 def build(upstream, loc):
@@ -294,7 +337,7 @@ def write_md(path, meta, entries):
          'Generated by `python scripts/parity.py --upstream <checkout>`; do not edit. Machine-readable list: '
          '[`parity.json`](parity.json) (`id` = original id, `horizon` = Horizon id, `status`). '
          f'Upstream: `{meta["upstream_commit"]}`. Regression check: `python scripts/parity.py --check`.', '',
-         'Status: **done** = complete here; **partial** = some parts exist; **blocked** = missing, blocker named in TODO.md; '
+         'Status: **done** = complete here; **partial** = some parts exist; **blocked** = missing, real Horizon or host limit named in BLOCKERS (scripts/parity.py); '
          '**missing** = not ported yet. Not compared: advancements, sounds, particles, shaders, Java-side registries '
          '(chemicals, entities, tile entities) and integration compat data (ae2, create, ...).', '']
     tot = Counter(e['status'] for e in entries)
@@ -372,11 +415,18 @@ def main():
     src = a.upstream / 'src'
     commit = a.upstream_commit
     if not commit:
+        # The checkout must be its own git repo: inside another repo `git rev-parse` would
+        # walk up and record that repo's commit as "Upstream".
         try:
+            top = subprocess.run(['git', '-C', str(a.upstream), 'rev-parse', '--show-toplevel'], capture_output=True,
+                                 text=True, check=True).stdout.strip()
+            if Path(top).resolve() != a.upstream.resolve():
+                sys.exit(f'{a.upstream} is not the root of its own git checkout (toplevel {top}); '
+                         'pass --upstream-commit <full hash> explicitly')
             commit = subprocess.run(['git', '-C', str(a.upstream), 'rev-parse', 'HEAD'], capture_output=True,
                                     text=True, check=True).stdout.strip()
         except (OSError, subprocess.CalledProcessError):
-            commit = old['meta']['upstream_commit'] if old else 'unknown'
+            sys.exit('cannot read the upstream commit; pass --upstream-commit <full hash>')
     entries = build(scan_upstream(src), loc)
     meta = {'upstream': 'mekanism/Mekanism@26.3', 'upstream_commit': commit, 'mods': MODS, 'categories': CATEGORIES,
             'statuses': STATUSES, 'entries': len(entries)}

@@ -15,7 +15,11 @@
 //! (Mekanism's `Long.MAX_VALUE`; Horizon's item counts are 32-bit).
 //!
 //! Not ported: items with components or damage (enchantments, custom names,
-//! ...) are refused, as is the redstone/side config of Mekanism's bin.
+//! ...) are refused: the host calls the bin uses to take and give items work by item id
+//! (`take_items`, `give_items`, the held `plain` flag), so a stack's components cannot travel.
+//! Mekanism's bin has no side config and no redstone control either (`createBin` in
+//! `MekanismBlockTypes`: `.without(AttributeRedstone.class)`, no `withSideConfig`), so there is
+//! nothing to port there.
 
 #[derive(Clone, Copy, Debug)]
 pub struct Tier {

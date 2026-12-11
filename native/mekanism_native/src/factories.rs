@@ -14,9 +14,25 @@ use crate::compat::{BlockEntityTickEvent, HostExt, ModBlockEntity, NativeScreen,
 
 use super::factory::{self, Factory};
 use super::machine::{self, Tank};
-use super::process::{BUFFER, BUFFER_TYPE};
+use super::process::{self, BUFFER, BUFFER_TYPE};
+use super::upgrade::{self, Upgrade};
 use super::recipe::{Recipe, Recipes};
-use super::{ENERGY, PROGRESS, cube, facing, gauge, infuser, key, merged, read_energy, shrink, write_int};
+use super::{ENERGY, PROGRESS, cube, facing, gauge, infuser, key, merged, read_energy, shrink, upgradehost, write_int};
+
+/// The per-tick chemical each process took of its operation so far (constant use), one entry per process.
+const FACTORY_USED: &str = "mekanism_factory_used";
+/// A pending "take one upgrade out" request (`upgrade::KINDS` position + 1), as the machines'.
+const UNINSTALL: &str = "mekanism_uninstall";
+
+fn read_used(nbt: &Compound, processes: usize) -> Vec<i32> {
+    let mut used = vec![0; processes];
+    if let Some(Tag::IntArray(saved)) = nbt.get(&key(nbt, FACTORY_USED)) {
+        for (slot, value) in used.iter_mut().zip(saved) {
+            *slot = (*value).max(0);
+        }
+    }
+    used
+}
 
 /// The processes' progress in ticks, one entry per process (`IntArray`).
 pub const FACTORY_PROGRESS: &str = "mekanism_factory_progress";
@@ -31,6 +47,16 @@ fn read_progress(nbt: &Compound, processes: usize, ticks: i32) -> Vec<i32> {
         }
     }
     progress
+}
+
+fn write_used(nbt: &mut Compound, used: &[i32]) {
+    let k = key(nbt, FACTORY_USED);
+    let value = Tag::IntArray(used.to_vec());
+    if used.iter().all(|u| *u == 0) {
+        nbt.remove(&k);
+    } else if nbt.get(&k) != Some(&value) {
+        nbt.insert(k, value);
+    }
 }
 
 fn write_progress(nbt: &mut Compound, progress: &[i32]) {
@@ -75,9 +101,22 @@ pub fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, f: &Fac
     let (pos, base, slots) = (event.pos, f.base(), f.slots());
     let entity = &*event.entity;
     let mut items: Vec<Option<ItemStack>> = entity.items.clone();
-    items.resize(slots.count(), None);
-    let mut energy = read_energy(&entity.nbt, ENERGY).clamp(0, f.capacity());
-    let mut progress = read_progress(&entity.nbt, f.processes(), base.ticks);
+    items.resize(f.total_slots(), None);
+    // The upgrade slots, then the factory as its upgrades make it (`Factory.upgraded`): ticks, use, capacity.
+    let mut up = process::installed(&entity.nbt);
+    upgradehost::manage(
+        &*host,
+        &mut items,
+        (f.upgrade_in(), f.upgrade_out()),
+        &upgrade::KINDS,
+        &|k| base.supports(k),
+        &mut up,
+        read_energy(&entity.nbt, UNINSTALL),
+    );
+    let (m, capacity) = f.upgraded(&up);
+    let mut energy = read_energy(&entity.nbt, ENERGY).clamp(0, capacity);
+    let mut progress = read_progress(&entity.nbt, f.processes(), m.ticks);
+    let mut used = read_used(&entity.nbt, f.processes());
     let mut tank = read_tank(&entity.nbt, f);
     let max = f.tank_max().unwrap_or(0);
 
@@ -112,16 +151,26 @@ pub fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, f: &Fac
             (slots.secondary.get(i).and_then(|&slot| merged(host, items[slot].as_ref(), s)), *chance)
         });
         let room = out.as_ref().is_none_or(Option::is_some) && second.as_ref().is_none_or(|s| s.0.is_some());
+        // This tick's per-tick chemical: the recipe's amount times the upgrades' multiplier (`process.rs`).
+        let mult = if recipe.and_then(|r| r.chemical.as_ref()).is_some_and(|c| c.per_tick) {
+            process::chemical_multiplier(base, &m, &up, used[i].max(0) as u32, progress[i]) as i32
+        } else {
+            1
+        };
         let per_tick = recipe
             .and_then(|r| r.chemical.as_ref())
             .filter(|c| c.per_tick)
-            .and_then(|c| Some((base.buffer?.type_index(&c.id)?, c.amount)));
+            .and_then(|c| Some((base.buffer?.type_index(&c.id)?, c.amount.saturating_mul(mult))));
         let fed = per_tick.is_none_or(|(kind, amount)| tank.is_some_and(|t| t.has(kind, amount)));
         let phase = factory::phase(recipe.is_some(), room, fed);
         let mut spent = None;
-        let run = factory::advance(phase, base.usage, base.ticks, &mut energy, &mut progress[i], || spent = per_tick);
+        let run = factory::advance(phase, m.usage, m.ticks, &mut energy, &mut progress[i], || spent = per_tick);
         if let (Some((_, amount)), Some(t)) = (spent, tank.as_mut()) {
             t.take(amount);
+            used[i] = used[i].saturating_add(amount.max(0));
+        }
+        if recipe.is_none() || run.done {
+            used[i] = 0;
         }
         active |= run.active;
         let Some(r) = recipe else { continue };
@@ -160,6 +209,11 @@ pub fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, f: &Fac
     }
     write_int(&mut e.nbt, ENERGY, energy);
     write_progress(&mut e.nbt, &progress);
+    write_used(&mut e.nbt, &used);
+    write_int(&mut e.nbt, UNINSTALL, 0);
+    for (name, n) in upgrade::KEYS.into_iter().zip(up) {
+        write_int(&mut e.nbt, name, n as i32);
+    }
     if let Some(t) = tank {
         write_int(&mut e.nbt, BUFFER, t.amount);
         write_int(&mut e.nbt, BUFFER_TYPE, if t.amount > 0 { t.kind as i32 + 1 } else { 0 });
@@ -171,7 +225,10 @@ pub fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, f: &Fac
     data[factory::DATA_ACTIVE] = active as i32;
     data[factory::DATA_TANK] = t.amount;
     data[factory::DATA_TANK_TYPE] = if t.amount > 0 { t.kind as i32 + 1 } else { 0 };
-    data.extend(&progress);
+    // The screen counts in the table's ticks, whatever the speed upgrades make of them.
+    data.extend(progress.iter().map(|p| (*p as i64 * base.ticks as i64 / m.ticks.max(1) as i64) as i32));
+    data.push(capacity);
+    data.extend(up.map(|n| n as i32));
     if e.data != data {
         e.data = data;
     }
@@ -186,7 +243,7 @@ pub fn container(f: &Factory) -> ModContainer {
     let side = s.shared.map_or_else(|| s.inputs.clone(), |slot| vec![slot]);
     let inputs: Vec<usize> = s.shared.into_iter().chain(s.inputs.iter().copied()).collect();
     ModContainer {
-        slots: s.count(),
+        slots: f.total_slots(),
         faces: [outputs.clone(), s.inputs.clone(), side.clone(), side.clone(), side.clone(), side],
         inputs,
         outputs,
@@ -216,7 +273,7 @@ pub fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent, f: &Factory) {
     let title = host.screen_title().unwrap_or_else(|| f.name());
     host.text(event.batch, &title, [x + 8.0, y + 4.0], 0x404040, false);
     let at = |[rx, ry, w, h]: [f32; 4]| [x + rx, y + ry, w, h];
-    gauge(host, event.batch, at(f.energy_gauge()), d(factory::DATA_ENERGY) as f32 / f.capacity() as f32, 0xFF50C878);
+    gauge(host, event.batch, at(f.energy_gauge()), d(factory::DATA_ENERGY) as f32 / (if d(f.data_capacity()) > 0 { d(f.data_capacity()) } else { f.capacity() }) as f32, 0xFF50C878);
     let ticks = f.base().ticks as f32;
     for i in 0..f.processes() {
         let [px, py, pw, ph] = at(f.progress_bar(i));
@@ -241,16 +298,29 @@ pub fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent, f: &Factory) {
         host.fill(event.batch, [bx + 1.0, by + 1.0, bw - 2.0, bh - 2.0], 0xFFAF4141);
         host.text(event.batch, "x", [bx + 8.0, by + 1.0], 0xFFFFFF, true);
     }
+    for (i, kind) in upgrade::KINDS.into_iter().enumerate().filter(|(_, k)| f.base().supports(*k)) {
+        let [bx, by, bw, bh] = at(f.uninstall_rect(i));
+        host.fill(event.batch, [bx, by, bw, bh], 0xFF262A2F);
+        host.fill(event.batch, [bx + 1.0, by + 1.0, bw - 2.0, bh - 2.0], 0xFF4A6FA5);
+        host.text(event.batch, &format!("{}{}", &kind.label()[..1], d(f.data_upgrades() + i)), [bx + 3.0, by + 1.0], 0xFFFFFF, true);
+    }
     let [ix, iy] = f.inventory();
     host.text(event.batch, "Inventory", [x + ix, y + iy - 10.0], 0x404040, false);
 }
 
 /// The dump button empties (voids) the tank, as Mekanism's.
 pub fn click(f: &Factory, at: [f32; 2]) -> Option<i32> {
+    if let Some(i) = (0..upgrade::KINDS.len()).find(|i| f.base().supports(upgrade::KINDS[*i]) && machine::inside(f.uninstall_rect(*i), at)) {
+        return Some(factory::BUTTON_UNINSTALL + i as i32);
+    }
     machine::inside(f.dump()?, at).then_some(factory::BUTTON_DUMP)
 }
 
 pub fn button(f: &Factory, nbt: &mut Compound, id: i32) {
+    let i = id - factory::BUTTON_UNINSTALL;
+    if usize::try_from(i).is_ok_and(|i| i < upgrade::KINDS.len() && f.base().supports(upgrade::KINDS[i])) {
+        write_int(nbt, UNINSTALL, i + 1);
+    }
     if f.dump().is_some() && id == factory::BUTTON_DUMP {
         write_int(nbt, BUFFER, 0);
         write_int(nbt, BUFFER_TYPE, 0);
@@ -261,10 +331,15 @@ pub fn button(f: &Factory, nbt: &mut Compound, id: i32) {
 pub fn tooltip(f: &Factory, data: &[i32], at: [f32; 2]) -> Vec<String> {
     let d = |i: usize| data.get(i).copied().unwrap_or(0);
     if machine::inside(f.energy_gauge(), at) {
+        let (m, capacity) = f.upgraded(&std::array::from_fn(|i| d(f.data_upgrades() + i).max(0) as u32));
         return vec![
-            format!("Energy: {} / {} FE", d(factory::DATA_ENERGY), f.capacity()),
-            format!("Usage: {} FE/t per process", f.base().usage),
+            format!("Energy: {} / {} FE", d(factory::DATA_ENERGY), capacity),
+            format!("Usage: {} FE/t per process", m.usage),
         ];
+    }
+    if let Some(i) = (0..upgrade::KINDS.len()).find(|i| f.base().supports(upgrade::KINDS[*i]) && machine::inside(f.uninstall_rect(*i), at)) {
+        let kind = upgrade::KINDS[i];
+        return vec![format!("{}: {} / {} installed", kind.label(), d(f.data_upgrades() + i), kind.max()), "Click to take one out.".to_owned()];
     }
     if let Some(i) = (0..f.processes()).find(|&i| machine::inside(f.progress_bar(i), at)) {
         return vec![format!("Progress: {}%", d(factory::DATA_PROGRESS + i) * 100 / f.base().ticks)];
@@ -290,15 +365,37 @@ pub fn installer_tier(item: &str) -> Option<usize> {
 
 /// What the entity `old` becomes as `to`: its items by role, its energy and tank (the shared tank is
 /// bigger), and the progress of each process it had (a machine's is the first process's).
-fn upgraded(old: &ModBlockEntity, from_machine: Option<&'static machine::Machine>, from: Option<Factory>, to: &Factory) -> (Vec<Option<ItemStack>>, Compound) {
+fn upgraded(old: &ModBlockEntity, from_machine: Option<&'static machine::Machine>, from: Option<Factory>, to: &Factory) -> (Vec<Option<ItemStack>>, Compound, Vec<ItemStack>) {
     let source = match (from, from_machine) {
         (Some(f), _) => f.slots(),
         (None, Some(m)) => factory::Slots::of_machine(m),
         _ => unreachable!("an upgrade starts from a factory or a machine"),
     };
-    let items = factory::move_items(&source, &old.items, &to.slots());
+    let mut items = factory::move_items(&source, &old.items, &to.slots());
+    // What sat in the slots after the work slots: a factory's upgrade slots move to the new one's; a
+    // machine's energy, upgrade and tank item slots have no place there and come back as items.
+    let mut spill: Vec<ItemStack> = Vec::new();
+    match from {
+        Some(f) => {
+            items.push(old.items.get(f.upgrade_in()).cloned().flatten());
+            items.push(old.items.get(f.upgrade_out()).cloned().flatten());
+        }
+        None => {
+            items.extend([None, None]);
+            spill.extend(old.items.iter().skip(source.count()).flatten().cloned());
+        }
+    }
     let mut nbt = Compound::new();
-    write_int(&mut nbt, ENERGY, read_energy(&old.nbt, ENERGY).clamp(0, to.capacity()));
+    // The installed upgrades the new factory takes stay; the rest come back as items (`spill`).
+    let up = process::installed(&old.nbt);
+    let target = to.base();
+    for (kind, n) in upgrade::KINDS.into_iter().zip(up) {
+        if n > 0 && target.supports(kind) {
+            write_int(&mut nbt, upgrade::KEYS[kind.index()], n as i32);
+        }
+    }
+    let (_, capacity) = to.upgraded(&up);
+    write_int(&mut nbt, ENERGY, read_energy(&old.nbt, ENERGY).clamp(0, capacity));
     let progress = match from {
         Some(f) => read_progress(&old.nbt, f.processes(), to.base().ticks),
         None => vec![read_energy(&old.nbt, PROGRESS).clamp(0, to.base().ticks)],
@@ -317,7 +414,7 @@ fn upgraded(old: &ModBlockEntity, from_machine: Option<&'static machine::Machine
             nbt.insert(k, v.clone());
         }
     }
-    (items, nbt)
+    (items, nbt, spill)
 }
 
 /// Right click with a Tier Installer on a machine (basic installer) or a factory (the next tier's):
@@ -332,7 +429,12 @@ pub fn install(host: &mut dyn ServerHost, pos: [i32; 3], installer: &str) -> boo
     let kind = factory::kind_of_machine(&block);
     let Some(target) = factory::upgrade(current, kind, tier) else { return false };
     let Some(state) = host.default_state(&target.block()) else { return false };
-    let (items, nbt) = upgraded(&old, base, current, &target);
+    let (items, nbt, mut spill) = upgraded(&old, base, current, &target);
+    for (kind, n) in upgrade::KINDS.into_iter().zip(process::installed(&old.nbt)) {
+        if n > 0 && !target.base().supports(kind) {
+            spill.extend(crate::compat::stack_of(host, kind.item(), n));
+        }
+    }
     let facing = cube::DIR_NAMES[facing(host, pos)];
     let creative = host.acting_player().is_some_and(|p| p.game_mode == 1);
     if !creative && host.take_items(installer, 1) != 1 {
@@ -354,6 +456,11 @@ pub fn install(host: &mut dyn ServerHost, pos: [i32; 3], installer: &str) -> boo
         m.nbt = nbt.clone();
     });
     let at = [pos[0] as f64 + 0.5, pos[1] as f64 + 0.5, pos[2] as f64 + 0.5];
+    for stack in spill {
+        if let Some(level) = host.level(&dimension) {
+            let _ = level.spawn_item(host, at[0], at[1] + 0.5, at[2], stack, 10);
+        }
+    }
     host.play_sound("minecraft:block.anvil.use", at, 4, 0.5, 1.2);
     true
 }

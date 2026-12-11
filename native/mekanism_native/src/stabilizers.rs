@@ -105,7 +105,7 @@ fn write_grid(nbt: &mut Compound, grid: &Grid) {
 
 /// Brings the stabilizer's tickets in `dimension` to `wanted`. Asks the level only when `wanted`
 /// changed since the last call for this position.
-fn sync(host: &mut dyn ServerHost, dimension: &str, pos: [i32; 3], wanted: Vec<[i32; 2]>) {
+pub(super) fn sync(host: &mut dyn ServerHost, dimension: &str, pos: [i32; 3], wanted: Vec<[i32; 2]>) {
     let place = (dimension.to_owned(), pos);
     if applied(|a| a.get(&place) == Some(&wanted)) {
         return;
@@ -229,7 +229,7 @@ pub(super) fn server_tick(host: &mut dyn ServerHost) {
     let pending = std::mem::take(&mut *RELEASE.lock().unwrap_or_else(|e| e.into_inner()));
     for (dimension, pos) in pending {
         // Placed again at the same spot meanwhile: its own tick keeps what it wants.
-        if host.level(&dimension).and_then(|l| l.block_state(&*host, pos)).and_then(|s| host.block_state_string(s)).is_some_and(|s| s == stabilizer::BLOCK || s.starts_with(&format!("{}[", stabilizer::BLOCK))) {
+        if host.level(&dimension).and_then(|l| l.block_state(&*host, pos)).and_then(|s| host.block_state_string(s)).is_some_and(|s| [stabilizer::BLOCK, crate::miner::BLOCK].iter().any(|b| s == *b || s.starts_with(&format!("{b}[")))) {
             continue;
         }
         set_tickets(host, &dimension, pos, &[]);

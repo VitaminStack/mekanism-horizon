@@ -47,6 +47,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::chemicals;
 use super::infuser;
+use super::itemslots::{self, Role};
 use super::upgrade;
 
 /// A chemical a buffer takes: Mekanism id, English name, bar colour.
@@ -166,6 +167,13 @@ impl FluidTanks {
     pub fn gauges(&self) -> impl Iterator<Item = [f32; 4]> + '_ {
         self.tanks.iter().map(|t| t.gauge)
     }
+}
+
+/// The Chemical Infuser's and Pigment Mixer's input check (`containsRecipe(type, otherTank.resource())`):
+/// chemical `id` may go into one input tank when some recipe pairs it with what the other tank holds,
+/// with any partner while the other is empty. `pairs` are the recipes' two inputs.
+pub fn pair_allows(pairs: &[(&str, &str)], id: &str, other: Option<&str>) -> bool {
+    pairs.iter().any(|&(a, b)| [(a, b), (b, a)].iter().any(|&(x, y)| x == id && other.is_none_or(|o| o == y)))
 }
 
 /// One operation that takes `input` (tank, id, mB) from one tank and puts every
@@ -352,6 +360,9 @@ pub struct Machine {
     /// Slot positions by slot index, and screen rects (x, y, w, h) from the
     /// screen's top left, as in Mekanism's GUI for the machine (176 x 166).
     pub slot_pos: &'static [[f32; 2]],
+    /// Item slots that fill or drain a tank, after the energy and upgrade slots (so the saved order of
+    /// every other slot stays; `itemslots.rs`).
+    pub tail: &'static [itemslots::Slot],
     pub energy_gauge: [f32; 4],
     pub progress_bar: [f32; 4],
     /// Energy it stores in FE (`AttributeEnergy.STORAGE_MULTIPLIER` x usage unless set otherwise).
@@ -372,7 +383,50 @@ impl Machine {
     /// and the upgrade output (`EXTRA_SLOTS`; none on the Solar Neutron Activator, which uses no
     /// energy and takes no upgrade here). Appended, so the saved order of the others does not move.
     pub const fn all_slots(&self) -> usize {
-        self.slots() + if self.solar() { 0 } else { EXTRA_SLOTS }
+        self.slots() + self.extra_slots() + self.tail.len()
+    }
+
+    /// The energy slot, upgrade input and upgrade output (none on the Solar Neutron Activator).
+    pub const fn extra_slots(&self) -> usize {
+        if self.solar() { 0 } else { EXTRA_SLOTS }
+    }
+
+    /// What a player may put in tank item slot `slot` (`itemslots::accepts`); None for another slot.
+    pub fn tail_accepts(&self, slot: usize, item: &str) -> Option<bool> {
+        let role = self.tail.get(slot.checked_sub(self.tail_start())?)?.role;
+        Some(itemslots::accepts(role, item))
+    }
+
+    /// The tank item slots that take items in (`DataType.INPUT` of the item config), by slot index.
+    pub fn tail_inputs(&self) -> Vec<usize> {
+        self.tail_where(|r| r.is_input())
+    }
+
+    /// The tank item slots that give items (`DataType.OUTPUT`: drain slots and output slots).
+    pub fn tail_outputs(&self) -> Vec<usize> {
+        self.tail_where(|r| r.is_output())
+    }
+
+    /// Every tank item slot that takes items from a hopper: all but the output slots.
+    pub fn tail_where_not_output(&self) -> Vec<usize> {
+        self.tail_where(|r| r != Role::Output)
+    }
+
+    fn tail_where(&self, pick: impl Fn(Role) -> bool) -> Vec<usize> {
+        let start = self.tail_start();
+        self.tail.iter().enumerate().filter(|(_, s)| pick(s.role)).map(|(i, _)| start + i).collect()
+    }
+
+    /// Every slot that gives items through hoppers and ejectors: the machine's outputs and the tank item
+    /// output slots (emptied or filled buckets). The drain slots only take items in through the sides: their
+    /// chemical item would leave half filled (upstream lets it go once it is full; this port leaves it).
+    pub fn item_outputs(&self) -> Vec<usize> {
+        [self.outputs(), self.tail_where(|r| r == Role::Output)].concat()
+    }
+
+    /// Index of the first tank item slot (`tail`).
+    pub const fn tail_start(&self) -> usize {
+        self.slots() + self.extra_slots()
     }
 
     /// The energy slot (`EnergyInventorySlot`): an Energy Tablet or cube charges the machine.
@@ -399,7 +453,7 @@ impl Machine {
     /// so eight speed upgrades (100x usage) still fit one tick's energy. The Reaction Chamber, whose
     /// recipe energy sets its buffer here, keeps `getMaxEnergy` on its table storage.
     pub fn upgraded(&self, installed: &upgrade::Installed) -> Machine {
-        let [speed, energy, _] = *installed;
+        let [speed, energy, _, _] = *installed;
         // Kinds the machine does not take count as none (its buffer is declared from `max_capacity`).
         let speed = if self.supports(upgrade::Upgrade::Speed) { speed } else { 0 };
         let energy = if self.supports(upgrade::Upgrade::Energy) { energy } else { 0 };
@@ -425,7 +479,7 @@ impl Machine {
     pub fn max_capacity(&self) -> i32 {
         let (speed, energy) = (upgrade::Upgrade::Speed.max(), upgrade::Upgrade::Energy.max());
         (0..=speed)
-            .flat_map(|s| (0..=energy).map(move |e| [s, e, 0]))
+            .flat_map(|s| (0..=energy).map(move |e| [s, e, 0, 0]))
             .map(|installed| self.upgraded(&installed).storage)
             .max()
             .unwrap_or(self.storage)
@@ -493,8 +547,24 @@ impl Machine {
     /// Whether the machine takes upgrades of `kind` (`AttributeUpgradeSupport`): the nucleosynthesizer only
     /// muffling (`upgrade_support/nucleosynthesizer`: muffling and XP containment, which is item-only here),
     /// every other machine all three.
-    pub const fn supports(&self, kind: upgrade::Upgrade) -> bool {
-        !matches!(self.op, Op::Nucleosynthesize) || matches!(kind, upgrade::Upgrade::Muffling)
+    ///
+    /// Chemical upgrades only on the machines of `upgrade_support/default_advanced_machine` (Purification
+    /// Chamber, Chemical Injection Chamber, Chemical Dissolution Chamber, see `advanced`).
+    pub fn supports(&self, kind: upgrade::Upgrade) -> bool {
+        match kind {
+            upgrade::Upgrade::Chemical => self.advanced(),
+            upgrade::Upgrade::Anchor | upgrade::Upgrade::Filter => false,
+            _ => !matches!(self.op, Op::Nucleosynthesize) || matches!(kind, upgrade::Upgrade::Muffling),
+        }
+    }
+
+    /// `AttributeUpgradeSupport.DEFAULT_ADVANCED_MACHINE_UPGRADES` and `useStatisticalMechanics`: the
+    /// machines whose per-tick chemical is randomised (`StatUtils.inversePoisson`).
+    pub fn advanced(&self) -> bool {
+        matches!(
+            self.block,
+            "mekanism:purification_chamber" | "mekanism:chemical_injection_chamber" | "mekanism:chemical_dissolution_chamber"
+        )
     }
 
     /// The tank an item machine takes its chemical from (the Dissolution Chamber's
@@ -539,6 +609,7 @@ const fn electric(
         tanks: None,
         hidden: 0,
         slot_pos: &ELECTRIC_SLOT_POS,
+        tail: &[],
         energy_gauge: ELECTRIC_ENERGY_GAUGE,
         progress_bar: ELECTRIC_PROGRESS_BAR,
         storage: 4 * usage,
@@ -588,6 +659,66 @@ pub const INJECTION_TANK: Buffer = Buffer {
 
 /// `TileEntityPrecisionSawmill`: input 0, output 1, secondary output 2.
 const SAWMILL_SLOT_POS: [[f32; 2]; 3] = [[56.0, 17.0], [116.0, 35.0], [132.0, 35.0]];
+
+/// Tank item slots (`itemslots.rs`), in the free spots of the 176 x 166 screen; Mekanism's taller
+/// screens put them by the gauges (`GuiChemicalOxidizer`, `GuiChemicalInfuser`, `GuiChemicalWasher`).
+/// The Oxidizer's drain slot (Mekanism: 152, 55), under the input.
+const OXIDIZER_TAIL: [itemslots::Slot; 1] = [itemslots::Slot::new([26.0, 56.0], Role::ChemicalDrain(0))];
+/// The Infuser's left fill slot (Mekanism: 6, 56) and right fill slot (154, 56), and its drain slot
+/// (80, 65), here right of the centre gauge.
+const INFUSER_TAIL: [itemslots::Slot; 3] = [
+    itemslots::Slot::new([6.0, 56.0], Role::ChemicalFill(0)),
+    itemslots::Slot::new([113.0, 17.0], Role::ChemicalFill(1)),
+    itemslots::Slot::new([113.0, 35.0], Role::ChemicalDrain(2)),
+];
+/// The Washer's water bucket slot (Mekanism: -21, 71), its empty bucket slot (-21, 102) and its slurry
+/// drain slot (152, 56).
+const WASHER_TAIL: [itemslots::Slot; 3] = [
+    itemslots::Slot::new([4.0, 56.0], Role::FluidFill(0)).to(1),
+    itemslots::Slot::new([46.0, 56.0], Role::Output),
+    itemslots::Slot::new([110.0, 35.0], Role::ChemicalDrain(2)),
+];
+/// The Separator's bucket slot and left and right drain slots (Mekanism: 26,35 / 59,52 / 101,52, which lie
+/// over this screen's gauges). As upstream, the emptied bucket stays in the fluid slot (no output slot).
+const SEPARATOR_TAIL: [itemslots::Slot; 3] = [
+    itemslots::Slot::new([3.0, 17.0], Role::FluidFill(SEPARATOR_INPUT)),
+    itemslots::Slot::new([52.0, 17.0], Role::ChemicalDrain(SEPARATOR_LEFT)),
+    itemslots::Slot::new([136.0, 17.0], Role::ChemicalDrain(SEPARATOR_RIGHT)),
+];
+/// The Dissolution Chamber's acid fill slot and slurry drain slot.
+const DISSOLUTION_TAIL: [itemslots::Slot; 2] = [
+    itemslots::Slot::new([28.0, 56.0], Role::ChemicalFill(0)),
+    itemslots::Slot::new([110.0, 17.0], Role::ChemicalDrain(1)),
+];
+/// The Crystallizer's fill slot.
+const CRYSTALLIZER_TAIL: [itemslots::Slot; 1] = [itemslots::Slot::new([8.0, 35.0], Role::ChemicalFill(0))];
+/// The Isotopic Centrifuge's fill and drain slots.
+const CENTRIFUGE_TAIL: [itemslots::Slot; 2] = [
+    itemslots::Slot::new([6.0, 56.0], Role::ChemicalFill(0)),
+    itemslots::Slot::new([114.0, 17.0], Role::ChemicalDrain(1)),
+];
+
+/// The Rotary Condensentrator's chemical slot and its output slot, fluid slot and its output slot
+/// (Mekanism: 5,25 / 5,56 / 155,25 / 155,56, the right ones lie over the energy gauge here).
+const ROTARY_TAIL: [itemslots::Slot; 4] = [
+    itemslots::Slot::new([5.0, 25.0], Role::ChemicalRotary(ROTARY_CHEMICAL)).to(1),
+    itemslots::Slot::new([5.0, 56.0], Role::Output),
+    itemslots::Slot::new([152.0, 17.0], Role::FluidRotary(ROTARY_FLUID)).to(3),
+    itemslots::Slot::new([152.0, 35.0], Role::Output),
+];
+/// The Nutritional Liquifier's bucket slot (Mekanism: 155,25) and the filled bucket's slot (155,56).
+const LIQUIFIER_TAIL: [itemslots::Slot; 2] = [
+    itemslots::Slot::new([26.0, 56.0], Role::FluidDrain(0)).to(1),
+    itemslots::Slot::new([46.0, 56.0], Role::Output),
+];
+/// The Pigment Mixer fills left and right and drains the middle as the Infuser (`INFUSER_TAIL`).
+/// The Painting Machine's pigment fill slot (Mekanism: 6,56).
+const PAINTING_TAIL: [itemslots::Slot; 1] = [itemslots::Slot::new([6.0, 56.0], Role::ChemicalFill(0))];
+/// The Solar Neutron Activator's fill and drain slots (Mekanism: 5,56 / 155,56), where Mekanism has them.
+const ACTIVATOR_TAIL: [itemslots::Slot; 2] = [
+    itemslots::Slot::new([5.0, 56.0], Role::ChemicalFill(0)),
+    itemslots::Slot::new([155.0, 56.0], Role::ChemicalDrain(1)),
+];
 
 /// The Chemical Oxidizer (`GuiChemicalOxidizer`): the item at (26, 36), the
 /// progress bar right of it and the output gauge (`GaugeType.STANDARD`) at
@@ -650,8 +781,8 @@ pub const BUTTON_MODE: i32 = 101;
 pub const BUTTON_REDSTONE: i32 = 102;
 /// Takes one upgrade of a kind out (`BUTTON_UNINSTALL` + `Upgrade::index`) into the upgrade output slot.
 pub const BUTTON_UNINSTALL: i32 = 110;
-/// Menu data after the machine's own: the redstone mode, then the installed speed, energy and muffling.
-pub const DATA_EXTRA: usize = 4;
+/// Menu data after the machine's own: the redstone mode, then the installed speed, energy, muffling and chemical.
+pub const DATA_EXTRA: usize = 5;
 /// Energy slot, upgrade input and upgrade output.
 pub const EXTRA_SLOTS: usize = 3;
 /// Their places, in the free band under the output slot (Mekanism puts the energy slot by the input
@@ -664,7 +795,7 @@ pub const UPGRADE_OUT_POS: [f32; 2] = [138.0, 54.0];
 /// right of the inventory label, which ends near x 55.
 pub const REDSTONE_BUTTON: [f32; 4] = [60.0, 73.0, 30.0, 10.0];
 pub fn uninstall_button(kind: upgrade::Upgrade) -> [f32; 4] {
-    [98.0 + 22.0 * kind.index() as f32, 74.0, 20.0, 9.0]
+    [98.0 + 17.0 * kind.index() as f32, 74.0, 16.0, 9.0]
 }
 
 /// The Chemical Dissolution Chamber: the item slot at (28, 36), the acid gauge left
@@ -825,6 +956,7 @@ pub const MACHINES: [Machine; 24] = [
         tanks: None,
         hidden: 0,
         slot_pos: &infuser::SLOT_POS,
+        tail: &[],
         energy_gauge: infuser::ENERGY_GAUGE,
         progress_bar: infuser::PROGRESS_BAR,
         storage: 20,
@@ -900,6 +1032,7 @@ pub const MACHINES: [Machine; 24] = [
         output: None,
         tanks: Some(&OXIDIZER_TANKS),
         slot_pos: &OXIDIZER_SLOT_POS,
+        tail: &OXIDIZER_TAIL,
         progress_bar: [64.0, 40.0, 48.0, 8.0],
         ..electric(
             "mekanism:chemical_oxidizer",
@@ -918,6 +1051,7 @@ pub const MACHINES: [Machine; 24] = [
         tanks: Some(&INFUSER_TANKS),
         hidden: 1,
         slot_pos: &[],
+        tail: &INFUSER_TAIL,
         // No progress bar: it mixes every tick.
         progress_bar: [0.0; 4],
         ..electric(
@@ -939,6 +1073,7 @@ pub const MACHINES: [Machine; 24] = [
         tanks: Some(&SEPARATOR_TANKS),
         hidden: 1,
         slot_pos: &[],
+        tail: &SEPARATOR_TAIL,
         progress_bar: [0.0; 4],
         ..electric(
             "mekanism:electrolytic_separator",
@@ -955,6 +1090,7 @@ pub const MACHINES: [Machine; 24] = [
         output: None,
         op: Op::Rotate(ROTARY_MODE_BUTTON),
         tanks: Some(&ROTARY_TANKS),
+        tail: &ROTARY_TAIL,
         hidden: 1,
         slot_pos: &[],
         progress_bar: [0.0; 4],
@@ -972,6 +1108,7 @@ pub const MACHINES: [Machine; 24] = [
         output: None,
         tanks: Some(&DISSOLUTION_TANKS),
         slot_pos: &DISSOLUTION_SLOT_POS,
+        tail: &DISSOLUTION_TAIL,
         progress_bar: [50.0, 40.0, 48.0, 8.0],
         ..electric(
             "mekanism:chemical_dissolution_chamber",
@@ -990,6 +1127,7 @@ pub const MACHINES: [Machine; 24] = [
         tanks: Some(&WASHER_TANKS),
         hidden: 1,
         slot_pos: &[],
+        tail: &WASHER_TAIL,
         progress_bar: [0.0; 4],
         ..electric(
             "mekanism:chemical_washer",
@@ -1006,6 +1144,7 @@ pub const MACHINES: [Machine; 24] = [
         op: Op::Crystallize,
         tanks: Some(&CRYSTALLIZER_TANKS),
         slot_pos: &CRYSTALLIZER_SLOT_POS,
+        tail: &CRYSTALLIZER_TAIL,
         progress_bar: [54.0, 40.0, 56.0, 8.0],
         ..electric(
             "mekanism:chemical_crystallizer",
@@ -1021,6 +1160,7 @@ pub const MACHINES: [Machine; 24] = [
         output: None,
         tanks: Some(&LIQUIFIER_TANKS),
         slot_pos: &LIQUIFIER_SLOT_POS,
+        tail: &LIQUIFIER_TAIL,
         progress_bar: [64.0, 40.0, 48.0, 8.0],
         ..electric(
             "mekanism:nutritional_liquifier",
@@ -1036,6 +1176,7 @@ pub const MACHINES: [Machine; 24] = [
         output: None,
         tanks: Some(&EXTRACTOR_TANKS),
         slot_pos: &LIQUIFIER_SLOT_POS,
+        tail: &OXIDIZER_TAIL,
         progress_bar: [64.0, 40.0, 48.0, 8.0],
         ..electric(
             "mekanism:pigment_extractor",
@@ -1055,6 +1196,7 @@ pub const MACHINES: [Machine; 24] = [
         tanks: Some(&MIXER_TANKS),
         hidden: 1,
         slot_pos: &[],
+        tail: &INFUSER_TAIL,
         progress_bar: [0.0; 4],
         ..electric(
             "mekanism:pigment_mixer",
@@ -1068,6 +1210,7 @@ pub const MACHINES: [Machine; 24] = [
     Machine {
         tanks: Some(&PAINTING_TANKS),
         slot_pos: &PAINTING_SLOT_POS,
+        tail: &PAINTING_TAIL,
         progress_bar: [70.0, 40.0, 32.0, 8.0],
         ..electric(
             "mekanism:painting_machine",
@@ -1104,6 +1247,7 @@ pub const MACHINES: [Machine; 24] = [
         tanks: Some(&CHEMICAL_TANKS),
         hidden: 1,
         slot_pos: &[],
+        tail: &CENTRIFUGE_TAIL,
         energy_gauge: [164.0, 16.0, 6.0, 54.0],
         progress_bar: [64.0, 43.0, 48.0, 8.0],
         ..electric(
@@ -1122,6 +1266,7 @@ pub const MACHINES: [Machine; 24] = [
         output: None,
         op: Op::Activate,
         tanks: Some(&CHEMICAL_TANKS),
+        tail: &ACTIVATOR_TAIL,
         hidden: 1,
         slot_pos: &[],
         energy_gauge: [0.0; 4],
@@ -1277,7 +1422,7 @@ pub fn tooltip(base: &Machine, data: &[i32], at: [f32; 2]) -> Vec<String> {
         if inside(REDSTONE_BUTTON, at) {
             return vec![format!("Redstone control: {}", upgrade::Redstone::from_index(d(machine.data_redstone())).label())];
         }
-        for kind in upgrade::KINDS {
+        for kind in upgrade::KINDS.into_iter().filter(|k| base.supports(*k)) {
             if inside(uninstall_button(kind), at) {
                 return vec![
                     format!("{}: {} / {} installed", kind.label(), installed[kind.index()], kind.max()),
@@ -1975,6 +2120,43 @@ mod tests {
         assert_eq!(tooltip(prc, &data, [166.0, 40.0]), vec!["Energy: 900 / 1800 FE", "Usage: 2 FE/t"]);
     }
 
+    /// Tank item slots follow the energy and upgrade slots, name real tanks and, for a bucket, an output slot.
+    #[test]
+    fn a_fill_needs_a_recipe_with_the_other_tank() {
+        let pairs = [("hydrogen", "chlorine"), ("sulfur_dioxide", "oxygen")];
+        assert!(pair_allows(&pairs, "hydrogen", None), "an empty other tank takes any partner");
+        assert!(pair_allows(&pairs, "chlorine", Some("hydrogen")), "either order");
+        assert!(!pair_allows(&pairs, "oxygen", Some("hydrogen")), "oxygen pairs only with sulfur dioxide");
+        assert!(!pair_allows(&pairs, "lava", None), "no recipe uses it");
+        assert!(pair_allows(&pairs, "oxygen", Some("sulfur_dioxide")));
+    }
+
+    #[test]
+    fn tank_item_slots_are_well_formed() {
+        let with: Vec<_> = MACHINES.iter().filter(|m| !m.tail.is_empty()).map(|m| m.block).collect();
+        assert_eq!(with.len(), 13, "{with:?}");
+        for m in MACHINES.iter().filter(|m| !m.tail.is_empty()) {
+            assert_eq!(m.tail_start(), m.slots() + if m.solar() { 0 } else { EXTRA_SLOTS });
+            assert_eq!(m.all_slots(), m.tail_start() + m.tail.len());
+            let tanks = m.tanks.expect("tank item slots need tanks").count();
+            for s in m.tail {
+                match s.role {
+                    Role::ChemicalFill(t) | Role::ChemicalDrain(t) | Role::FluidFill(t) => assert!(t < tanks, "{}", m.block),
+                    Role::ChemicalRotary(t) | Role::FluidRotary(t) | Role::FluidDrain(t) => assert!(t < tanks, "{}", m.block),
+                    Role::Output => {}
+                }
+                // A slot that hands its item on names an output slot of the tail.
+                if let Some(out) = s.out {
+                    assert_eq!(m.tail[out].role, Role::Output, "{}", m.block);
+                }
+            }
+        }
+        // The Washer: water bucket, empty bucket, slurry drain; the Infuser fills left and right, drains the middle.
+        assert_eq!(machine("mekanism:chemical_washer").tail[0].role, Role::FluidFill(0));
+        assert_eq!(machine("mekanism:chemical_infuser").tail[2].role, Role::ChemicalDrain(2));
+        assert_eq!(machine("mekanism:chemical_oxidizer").tail[0].role, Role::ChemicalDrain(0));
+    }
+
     #[test]
     fn extra_slots_come_after_the_saved_ones() {
         let crusher = machine("mekanism:crusher");
@@ -1982,27 +2164,28 @@ mod tests {
         assert_eq!((crusher.energy_slot(), crusher.upgrade_slot(), crusher.upgrade_out_slot()), (Some(2), Some(3), Some(4)));
         // The Activator uses no energy and takes no upgrade.
         let sna = machine("mekanism:solar_neutron_activator");
-        assert_eq!((sna.all_slots(), sna.energy_slot(), sna.upgrade_out_slot()), (sna.slots(), None, None));
+        assert_eq!((sna.all_slots(), sna.energy_slot(), sna.upgrade_out_slot()), (sna.slots() + sna.tail.len(), None, None));
+        assert_eq!(sna.tail_start(), sna.slots(), "its tank item slots follow its own slot");
     }
 
     #[test]
     fn upgrades_change_ticks_usage_and_capacity_as_upstream() {
         let crusher = machine("mekanism:crusher");
-        let max = crusher.upgraded(&[8, 0, 0]);
+        let max = crusher.upgraded(&[8, 0, 0, 0]);
         assert_eq!((max.ticks, max.usage), (crusher.ticks / 10, crusher.usage * 100));
         // Upstream sizes the buffer to usage x max(4, ticks) once an upgrade is in.
         assert_eq!(max.storage, max.usage * max.ticks);
-        let frugal = crusher.upgraded(&[0, 8, 0]);
+        let frugal = crusher.upgraded(&[0, 8, 0, 0]);
         assert_eq!((frugal.ticks, frugal.usage, frugal.storage), (crusher.ticks, 1, crusher.ticks));
         assert_eq!(crusher.max_capacity(), max.storage);
-        let chamber = machine("mekanism:enrichment_chamber").upgraded(&[8, 0, 0]);
+        let chamber = machine("mekanism:enrichment_chamber").upgraded(&[8, 0, 0, 0]);
         assert!(chamber.storage >= chamber.usage, "eight speed upgrades still fit one tick");
-        let washer = machine("mekanism:chemical_washer").upgraded(&[8, 0, 0]);
+        let washer = machine("mekanism:chemical_washer").upgraded(&[8, 0, 0, 0]);
         assert_eq!(washer.storage, washer.usage * 4);
-        let none = crusher.upgraded(&[0; 3]);
+        let none = crusher.upgraded(&[0; 4]);
         assert_eq!((none.ticks, none.usage, none.storage), (crusher.ticks, crusher.usage, crusher.storage));
         let sna = machine("mekanism:solar_neutron_activator");
-        assert_eq!(sna.upgraded(&[8, 8, 4]).ticks, sna.ticks);
+        assert_eq!(sna.upgraded(&[8, 8, 4, 0]).ticks, sna.ticks);
     }
 
     /// The menu JSONs `scripts/gen_resources.py` writes carry the slot and data counts the hooks assume.
@@ -2021,6 +2204,12 @@ mod tests {
             let text = std::fs::read_to_string(dir.join(format!("{id}.json"))).unwrap_or_else(|e| panic!("{id}: {e}"));
             assert_eq!(number(&text, "slots"), m.all_slots(), "{id} slots");
             assert_eq!(number(&text, "data_slots"), m.data_slots(), "{id} data slots");
+            // Output slots of the tail are take-only (`results`).
+            let results = &text[text.find("\"results\"").unwrap()..];
+            for i in (0..m.tail.len()).filter(|&i| m.tail[i].role == Role::Output) {
+                let at = m.tail_start() + i;
+                assert!(results.split(|c: char| !c.is_ascii_digit()).any(|n| n == at.to_string()), "{id}: result slot {at}");
+            }
         }
     }
 
@@ -2037,6 +2226,6 @@ mod tests {
         // Two own slots, then energy, upgrade in and out; one tank of data.
         assert_eq!((m.all_slots(), m.data_len()), (5, 6));
         assert_eq!(m.max_capacity(), 60, "no energy upgrade grows its buffer");
-        assert_eq!(m.upgraded(&[8, 8, 1]).usage, 15);
+        assert_eq!(m.upgraded(&[8, 8, 1, 0]).usage, 15);
     }
 }

@@ -128,7 +128,7 @@ fn take(h: &mut dyn ServerHost, tx: &mod_api::Transaction, home: &mod_api::Capab
 }
 
 /// `TransitRequest.eject` for one item type: what went out (0: refused, nothing changed).
-fn eject(host: &mut dyn ServerHost, sorter_pos: [i32; 3], back: [i32; 3], back_face: Direction, front: &Front, offer: &sorter::Offer, res: &ItemResource, min: u32, target: Option<[i32; 3]>) -> u32 {
+fn eject(host: &mut dyn ServerHost, sorter_pos: [i32; 3], back: [i32; 3], back_face: Direction, front: &Front, offer: &sorter::Offer, res: &ItemResource, min: u32, target: Option<[i32; 3]>, color: Option<u8>) -> u32 {
     let Some(level) = host.level(host.dimension()) else { return 0 };
     let Some(home) = level.capability(host, &mod_api::ITEMS, back, Some(back_face)) else { return 0 };
     let room = res.to_stack(1).and_then(|s| host.max_stack_size(s.item())).unwrap_or(64);
@@ -145,7 +145,7 @@ fn eject(host: &mut dyn ServerHost, sorter_pos: [i32; 3], back: [i32; 3], back_f
             if host.transaction(|h, tx| if take(h, tx, &home, res, offer, n) { Ok(()) } else { Err(()) }).is_err() {
                 return 0;
             }
-            if transporters::send(host, at, entered, &stack, Some(sorter_pos), target) {
+            if transporters::send(host, at, entered, &stack, Some(sorter_pos), target, color) {
                 return n;
             }
             let _ = host.transaction(|h, tx| Ok::<u32, ()>(home.insert_any(h, tx, res, n)));
@@ -200,15 +200,16 @@ fn operate(host: &mut dyn ServerHost, pos: [i32; 3], nbt: &mut Compound, filters
         Front::Inventory { at: front_pos, face: direction(cube::opposite(f)) }
     };
     let stack_of = |slot: &Slot| resources[slot.index].as_ref().and_then(|r| r.to_stack(slot.count.max(1)));
-    // The filters in order, then auto-eject with the default colour (colours are kept, not used:
-    // transporters here carry no colour).
-    let mut requests: Vec<(Vec<sorter::Offer>, u32)> = Vec::new();
+    // The filters in order, then auto-eject with the default colour. A filter's stack leaves in the filter's
+    // colour as it is (none: colourless), only auto-eject uses the default one (`TileEntityLogisticalSorter`), and only travels through
+    // transporters of that colour or none.
+    let mut requests: Vec<(Vec<sorter::Offer>, u32, Option<u8>)> = Vec::new();
     for filter in filters.iter().filter(|f| f.enabled) {
         let (min, max) = filter.amounts(s.single_item);
         let offers = sorter::request(&slots, min, max, &mut |slot| {
             stack_of(slot).is_some_and(|stack| matches(&*host, filter, &stack, &slot.item))
         });
-        requests.push((offers, min));
+        requests.push((offers, min, filter.color));
     }
     if s.auto_eject {
         let max = if s.single_item { 1 } else { sorter::ABSOLUTE_MAX };
@@ -216,9 +217,9 @@ fn operate(host: &mut dyn ServerHost, pos: [i32; 3], nbt: &mut Compound, filters
             let Some(stack) = stack_of(slot) else { return false };
             sorter::unfiltered(filters, &mut |f| matches(&*host, f, &stack, &slot.item))
         });
-        requests.push((offers, 1));
+        requests.push((offers, 1, s.color));
     }
-    for (offers, min) in requests {
+    for (offers, min, color) in requests {
         for offer in &offers {
             let Some((slot, _)) = offer.take.first() else { continue };
             let Some(res) = resources[*slot].clone() else { continue };
@@ -232,7 +233,7 @@ fn operate(host: &mut dyn ServerHost, pos: [i32; 3], nbt: &mut Compound, filters
             }
             let target = match (&front, s.round_robin) {
                 (Front::Transporter { at, entered }, true) => {
-                    let list = transporters::destinations(host, *at, *entered, Some(pos));
+                    let list = transporters::destinations(host, *at, *entered, Some(pos), color);
                     let next = transporter::next_round_robin(&list, read_target(nbt));
                     if next.is_none() {
                         continue;
@@ -241,7 +242,7 @@ fn operate(host: &mut dyn ServerHost, pos: [i32; 3], nbt: &mut Compound, filters
                 }
                 _ => None,
             };
-            if eject(host, pos, back, back_face, &front, offer, &res, min, target) > 0 {
+            if eject(host, pos, back, back_face, &front, offer, &res, min, target, color) > 0 {
                 if let Some([x, y, z]) = target {
                     write_string(nbt, ROUND_ROBIN, &format!("{x},{y},{z}"));
                 }

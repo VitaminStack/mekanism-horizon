@@ -25,7 +25,8 @@ use mod_api::{
     ResourceHandler, ServerHost, Transaction,
 };
 
-type Accepts = dyn Fn(&mut dyn ServerHost, usize, &str) -> bool + Send + Sync;
+/// `(host, block position, tank, fluid id)`: the position lets a block look at its own state or network (Wave 8).
+type Accepts = dyn Fn(&mut dyn ServerHost, [i32; 3], usize, &str) -> bool + Send + Sync;
 
 /// The tanks a side reaches, by the block's own tank number, with whether each fills and drains
 /// there; none for no narrowing. Asked once per lookup (a config change invalidates kept lookups).
@@ -56,7 +57,7 @@ pub fn register(
     r: &mut dyn Registrar,
     block: &'static str,
     tanks: ModFluidTanks,
-    accepts: impl Fn(&mut dyn ServerHost, usize, &str) -> bool + Send + Sync + 'static,
+    accepts: impl Fn(&mut dyn ServerHost, [i32; 3], usize, &str) -> bool + Send + Sync + 'static,
     gate: Option<Arc<Gate>>,
 ) {
     let key = r.block_key(block);
@@ -127,7 +128,7 @@ impl Filtered {
             #[allow(unreachable_patterns)]
             _ => return false,
         };
-        (self.accepts)(host, real, &id)
+        (self.accepts)(host, self.at.pos, real, &id)
     }
 }
 

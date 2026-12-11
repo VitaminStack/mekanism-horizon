@@ -21,6 +21,8 @@
 //! Not ported: the network's redstone mode, upgrading a placed transmitter, fluid leaks.
 
 use crate::generator;
+use crate::network::Connection;
+use crate::cube;
 use crate::tank::Family;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -170,6 +172,65 @@ impl Cell {
     }
 }
 
+/// One conductor in a heat round: its heat store, its side modes and the ambient temperature of
+/// its biome.
+#[derive(Clone, Copy, Debug)]
+pub struct Conductor {
+    pub pos: [i32; 3],
+    pub cell: Cell,
+    pub modes: [Connection; 6],
+    pub ambient: f64,
+}
+
+/// What one `HeatNetwork.onUpdate` round moved: `adjacent` is `heatTransferred` (Kelvin passed to
+/// acceptors that are no conductor of the network), `lost` is `heatLost` (to the air), `mean` is
+/// `meanTemp` after the round.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Round {
+    pub adjacent: f64,
+    pub lost: f64,
+    pub mean: f64,
+}
+
+/// `HeatNetwork.onUpdate`: every conductor runs `ITileHeatHandler.simulate` in turn, so one that
+/// comes later sees the heat the earlier ones passed on: `simulateAdjacent` over its six sides,
+/// then `simulateEnvironment`. A side that is None trades nothing, and neither does one whose
+/// neighbour conductor has None facing it. Heat between two conductors of the network does not
+/// count as `adjacentTransfer` (`ThermodynamicConductor.countsAsAdjacent`). `external(pos, side,
+/// cell)` trades with a block that is no conductor of the network (a Heat Generator, a heater, a
+/// Boiler): it gives the Kelvin moved out of the conductor's cell (what it took from it).
+pub fn simulate(members: &mut [Conductor], external: &mut dyn FnMut([i32; 3], usize, &mut Cell) -> f64) -> Round {
+    use std::collections::HashMap;
+    let index: HashMap<[i32; 3], usize> = members.iter().enumerate().map(|(i, c)| (c.pos, i)).collect();
+    let (mut adjacent, mut lost) = (0.0, 0.0);
+    for i in 0..members.len() {
+        let me = members[i];
+        let mut cell = me.cell;
+        for dir in 0..6 {
+            if me.modes[dir] == Connection::None {
+                continue;
+            }
+            let np = [me.pos[0] + cube::OFFSETS[dir][0], me.pos[1] + cube::OFFSETS[dir][1], me.pos[2] + cube::OFFSETS[dir][2]];
+            match index.get(&np) {
+                Some(&j) => {
+                    if members[j].modes[cube::opposite(dir)] == Connection::None {
+                        continue;
+                    }
+                    // Another conductor's store is changed at once, ours is put back after the sides.
+                    let mut sink = members[j].cell;
+                    cell.conduct_into(&mut sink);
+                    members[j].cell = sink;
+                }
+                None => adjacent += external(me.pos, dir, &mut cell),
+            }
+        }
+        lost += cell.environment(me.ambient);
+        members[i].cell = cell;
+    }
+    let mean = if members.is_empty() { 0.0 } else { members.iter().map(|c| c.cell.temperature()).sum::<f64>() / members.len() as f64 };
+    Round { adjacent, lost, mean }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -302,5 +363,71 @@ mod tests {
         assert!(moved > 0.0);
         assert!(conductor.temperature() > 300.0);
         assert!(generator.temperature() < 500.0);
+    }
+
+    fn line(heats: &[f64], tier: usize) -> Vec<Conductor> {
+        let t = &TRANSMITTERS[8 + tier];
+        heats
+            .iter()
+            .enumerate()
+            .map(|(i, h)| Conductor { pos: [i as i32, 0, 0], cell: Cell::conductor(t, Some(*h), 300.0), modes: [Connection::Normal; 6], ambient: 300.0 })
+            .collect()
+    }
+
+    #[test]
+    fn a_heat_round_moves_heat_down_the_line_and_loses_some_to_the_air() {
+        let mut m = line(&[1_000.0, 300.0, 300.0, 300.0], 0);
+        let before: f64 = m.iter().map(|c| c.cell.heat).sum();
+        let mut none = |_: [i32; 3], _: usize, _: &mut Cell| 0.0;
+        let r = simulate(&mut m, &mut none);
+        // Hot to cold, in order: the later conductors see what the earlier ones passed on.
+        assert!(m[0].cell.heat < 1_000.0 && m[1].cell.heat > 300.0);
+        assert!(m[1].cell.heat > m[2].cell.heat && m[2].cell.heat > m[3].cell.heat);
+        // Conductor to conductor is no adjacent transfer; the loss to the air is counted.
+        assert_eq!(r.adjacent, 0.0);
+        assert!(r.lost > 0.0);
+        let after: f64 = m.iter().map(|c| c.cell.heat).sum();
+        // The only heat that leaves the line is what the environment took (capacity 1 each).
+        assert!((before - after - r.lost).abs() < 1e-9, "{before} {after} {}", r.lost);
+        let mean = m.iter().map(|c| c.cell.temperature()).sum::<f64>() / 4.0;
+        assert!((r.mean - mean).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_none_side_stops_the_heat_at_either_end() {
+        let mut m = line(&[1_000.0, 300.0], 0);
+        m[0].modes[cube::EAST] = Connection::None;
+        let mut none = |_: [i32; 3], _: usize, _: &mut Cell| 0.0;
+        simulate(&mut m, &mut none);
+        assert!(m[1].cell.heat <= 300.0 + 1e-9);
+        let mut m = line(&[1_000.0, 300.0], 0);
+        m[1].modes[cube::WEST] = Connection::None;
+        simulate(&mut m, &mut none);
+        assert!(m[1].cell.heat <= 300.0 + 1e-9);
+        // The cold one cannot warm the hot one either.
+        assert!(m[0].cell.heat < 1_000.0);
+    }
+
+    #[test]
+    fn heat_to_an_outside_block_counts_as_adjacent() {
+        let mut m = line(&[1_000.0], 0);
+        let mut sink = Cell::generator(generator::HEAT_CAPACITY * 300.0);
+        let mut seen = Vec::new();
+        let mut ext = |pos: [i32; 3], dir: usize, cell: &mut Cell| {
+            seen.push((pos, dir));
+            if dir == cube::EAST { cell.conduct_into(&mut sink) } else { 0.0 }
+        };
+        let r = simulate(&mut m, &mut ext);
+        assert_eq!(seen.len(), 6, "every side without a conductor is offered");
+        assert!(r.adjacent > 0.0 && sink.heat > generator::HEAT_CAPACITY * 300.0);
+    }
+
+    #[test]
+    fn higher_tiers_lose_less_to_the_air() {
+        let lost = |tier| {
+            let mut m = line(&[1_000.0], tier);
+            simulate(&mut m, &mut |_, _, _| 0.0).lost
+        };
+        assert!(lost(0) > lost(1) && lost(1) > lost(2) && lost(2) > lost(3));
     }
 }

@@ -335,6 +335,21 @@ impl Conversion {
     }
 }
 
+/// `mekanism:energy_conversion` (`EnergyInventorySlot.fillOrConvert`): `count` of `input` make `output` FE
+/// in a machine's energy slot (Mekanism 26.3 energy is FE, `docs/ENERGY-UNITS.md`).
+pub struct EnergyConversion {
+    pub input: Ingredient,
+    pub count: u32,
+    pub output: i32,
+}
+
+impl EnergyConversion {
+    fn parse(host: &dyn Host, j: &Value) -> Option<Self> {
+        let (input, count) = sized(host, &j["input"])?;
+        Some(EnergyConversion { input, count, output: positive(&j["output"])? })
+    }
+}
+
 /// A positive amount that fits i32.
 fn positive(v: &Value) -> Option<i32> {
     v.as_i64().and_then(|a| i32::try_from(a).ok()).filter(|&a| a > 0)
@@ -438,6 +453,7 @@ pub struct Recipes {
     /// One table per recipe type: the Centrifuge and the Activator each read their own.
     transmutation: HashMap<&'static str, Table<Transmutation>>,
     nucleosynthesis: Table<Nucleosynthesis>,
+    energy_conversion: Table<EnergyConversion>,
 }
 
 impl Recipes {
@@ -496,5 +512,10 @@ impl Recipes {
     /// The chemical conversions (item to chemical) into any buffer.
     pub fn conversion(&mut self, host: &dyn Host) -> &[Conversion] {
         self.conversion.refresh_json(host, infuser::CONVERSION, Conversion::parse)
+    }
+
+    /// The item to energy conversions of the machines' energy slots.
+    pub fn energy_conversions(&mut self, host: &dyn Host) -> &[EnergyConversion] {
+        self.energy_conversion.refresh_json(host, "mekanism:energy_conversion", EnergyConversion::parse)
     }
 }

@@ -15,7 +15,7 @@ use mod_api::{
 
 use crate::compat::{self, BlockEntityTickEvent, HostExt, NativeScreen, ScreenDrawEvent, ServerExt};
 
-use super::{chemicals, cube, facing, gauge, key, offset, pump, read_energy, tanks, write_int, ENERGY};
+use super::{chemicals, cube, facing, gauge, key, offset, pump, read_energy, tanks, upgrade, write_int, ENERGY};
 use pump::{Cell, Liquid, Pos};
 
 /// Block entity NBT besides Horizon's `fluids` and `energy`: the operation
@@ -28,6 +28,28 @@ const PLEN_USED: &str = "mekanism_plenisher_used";
 const PLEN_FINISHED: &str = "mekanism_plenisher_finished";
 /// `Block.UPDATE_ALL`.
 const UPDATE_ALL: i32 = 3;
+/// A pending "take one out" request (`kinds` position + 1), as the machines'.
+const UNINSTALL: &str = "mekanism_uninstall";
+/// The slots: the hidden placeholder (0), the upgrade input (1) and output (2).
+const UPGRADE_IN: usize = 1;
+const UPGRADE_OUT: usize = 2;
+
+fn kinds(plenisher: bool) -> &'static [upgrade::Upgrade] {
+    if plenisher { &upgrade::PLENISHER_KINDS } else { &upgrade::PUMP_KINDS }
+}
+
+/// The saved counts of the block's kinds (speed, energy, and the pump's filter; 0 for the rest).
+pub(super) fn installed(nbt: &Compound, plenisher: bool) -> [u32; 3] {
+    let mut counts = [0u32; 3];
+    for (i, kind) in kinds(plenisher).iter().enumerate() {
+        let n = match nbt.get(&key(nbt, upgrade::KEYS[kind.index()])) {
+            Some(Tag::Int(v)) => *v,
+            _ => 0,
+        };
+        counts[i] = n.clamp(0, kind.max() as i32) as u32;
+    }
+    counts
+}
 
 pub(super) fn name(plenisher: bool) -> &'static str {
     if plenisher { "Fluidic Plenisher" } else { "Electric Pump" }
@@ -46,10 +68,10 @@ pub(super) fn fluids(plenisher: bool) -> ModFluidTanks {
     )
 }
 
-/// One hidden placeholder slot; there are no item slots.
+/// One hidden placeholder slot and the upgrade input and output slots (no hopper reaches them).
 pub(super) fn container(plenisher: bool) -> ModContainer {
     ModContainer {
-        slots: 1,
+        slots: 3,
         faces: std::array::from_fn(|_| Vec::new()),
         inputs: Vec::new(),
         outputs: Vec::new(),
@@ -60,8 +82,8 @@ pub(super) fn container(plenisher: bool) -> ModContainer {
 /// Takes energy on every side and gives none.
 pub(super) fn energy_buffer() -> ModEnergyBuffer {
     ModEnergyBuffer {
-        capacity: pump::CAPACITY,
-        max_insert: pump::CAPACITY,
+        capacity: pump::max_capacity(),
+        max_insert: pump::max_capacity(),
         max_extract: 0,
         insert_faces: [true; 6],
         extract_faces: [false; 6],
@@ -72,7 +94,7 @@ pub(super) fn screen() -> NativeScreen {
     NativeScreen {
         width: pump::WIDTH,
         height: pump::HEIGHT,
-        slots: vec![None],
+        slots: vec![None, Some(pump::UPGRADE_IN_POS), Some(pump::UPGRADE_OUT_POS)],
         inventory_y: pump::INVENTORY_Y,
         inventory_x: 8.0,
         own_labels: true,
@@ -208,10 +230,18 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, 
     let pos = event.pos;
     let dimension = host.dimension().to_owned();
     let Some(level) = host.level(&dimension) else { return };
+    let mut items = event.entity.items.clone();
+    items.resize(3, None);
+    let mut up = installed(&event.entity.nbt, plenisher);
+    let slots = (UPGRADE_IN, UPGRADE_OUT);
+    super::upgradehost::manage(&*host, &mut items, slots, kinds(plenisher), &|_| true, &mut up[..kinds(plenisher).len()], read_energy(&event.entity.nbt, UNINSTALL));
+    let (speed, energy_up) = (up[0], up[1]);
+    let rates = if plenisher { pump::Rates::plenisher(speed, energy_up) } else { pump::Rates::pump(speed, energy_up) };
+    let capacity = rates.capacity(speed, energy_up);
     let nbt = &event.entity.nbt;
     let (fluid, amount) = tanks::read_fluid(nbt);
     let tank = pump::Tank::new(fluid, amount);
-    let energy = read_energy(nbt, ENERGY).clamp(0, pump::CAPACITY);
+    let energy = read_energy(nbt, ENERGY).clamp(0, capacity);
     let operating = read_energy(nbt, OPERATING).max(0);
     let seed = level.game_time(&*host).unwrap_or(0) as u64 ^ ((pos[0] as u64) << 40 | (pos[2] as u64 & 0xFF_FFFF) << 16);
     let mut world = World { host: &mut *host, level, dimension };
@@ -221,7 +251,7 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, 
             used: read_list(nbt, PLEN_USED).into_iter().collect(),
             finished: read_energy(nbt, PLEN_FINISHED) != 0,
         };
-        let mut p = pump::Plenisher { energy, operating, tank, state };
+        let mut p = pump::Plenisher { energy, operating, tank, state, rates };
         let used = pump::Plenisher::tick(&mut p, &mut world, pos);
         let finished = p.state.finished;
         (p.tank, p.energy, p.operating, used, None, finished, Saved::Plenisher(p.state))
@@ -230,7 +260,7 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, 
             active: Liquid::from_save_id(read_energy(nbt, PUMP_TYPE)),
             nodes: read_list(nbt, PUMP_NODES),
         };
-        let mut p = pump::Pump { energy, operating, tank, state };
+        let mut p = pump::Pump { energy, operating, tank, state, rates, filter: !plenisher && up[2] > 0 };
         let used = p.tick(&mut world, pos, &mut shuffler(seed));
         let kind = p.state.active.map(|l| l.id());
         (p.tank, p.energy, p.operating, used, kind, false, Saved::Pump(p.state))
@@ -249,6 +279,13 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, 
     }
 
     let e = &mut **event.entity; // one DerefMut to the fields
+    if e.items != items {
+        e.items = items;
+    }
+    write_int(&mut e.nbt, UNINSTALL, 0);
+    for (kind, n) in kinds(plenisher).iter().zip(up) {
+        write_int(&mut e.nbt, upgrade::KEYS[kind.index()], n as i32);
+    }
     write_int(&mut e.nbt, ENERGY, energy);
     write_int(&mut e.nbt, OPERATING, operating);
     tanks::write_fluid(&mut e.nbt, tank.id.as_deref(), tank.amount);
@@ -267,7 +304,8 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, 
             write_list(&mut e.nbt, PLEN_USED, used.iter());
         }
     }
-    let data = pump::menu_data(energy, &tank, kind, used, facing(host, pos), finished);
+    let status = pump::Status { energy, capacity, usage: rates.usage, upgrades: up, used, facing: facing(host, pos), finished };
+    let data = pump::menu_data(&tank, kind, &status);
     if e.data.as_slice() != data.as_slice() {
         e.data = data.to_vec();
     }
@@ -288,7 +326,7 @@ pub(super) fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent, plenisher
     let [gx, gy, gw, gh] = pump::GAUGE;
     gauge(host, event.batch, [x + gx, y + gy, gw, gh], d(pump::DATA_AMOUNT) as f32 / pump::TANK as f32, entry.map_or(0, |e| e.1));
     let [bx, by, bw, bh] = pump::ENERGY_BAR;
-    gauge(host, event.batch, [x + bx, y + by, bw, bh], d(pump::DATA_ENERGY) as f32 / pump::CAPACITY as f32, 0xFF50C878);
+    gauge(host, event.batch, [x + bx, y + by, bw, bh], d(pump::DATA_ENERGY) as f32 / (if d(pump::DATA_CAPACITY) > 0 { d(pump::DATA_CAPACITY) } else { pump::CAPACITY }) as f32, 0xFF50C878);
     let [sx, sy, sw, sh] = pump::INNER_SCREEN;
     host.fill(event.batch, [x + sx, y + sy, sw, sh], 0xFF242A2F);
     let status = match (plenisher, d(pump::DATA_USED) != 0, d(pump::DATA_FINISHED) != 0) {
@@ -302,5 +340,23 @@ pub(super) fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent, plenisher
         host.text(event.batch, e.0, [x + sx + 4.0, y + sy + 16.0], 0x3FA9F5, false);
     }
     host.text(event.batch, &format!("{} mB", d(pump::DATA_AMOUNT)), [x + sx + 4.0, y + sy + 28.0], 0x3FA9F5, false);
+    for (i, kind) in kinds(plenisher).iter().enumerate() {
+        let [rx, ry, rw, rh] = pump::uninstall_rect(i);
+        host.fill(event.batch, [x + rx, y + ry, rw, rh], 0xFF262A2F);
+        host.fill(event.batch, [x + rx + 1.0, y + ry + 1.0, rw - 2.0, rh - 2.0], 0xFF4A6FA5);
+        host.text(event.batch, &format!("{}{}", &kind.label()[..1], d(pump::DATA_UPGRADES + i)), [x + rx + 3.0, y + ry + 1.0], 0xFFFFFF, true);
+    }
     host.text(event.batch, "Inventory", [x + 8.0, y + pump::INVENTORY_Y - 10.0], 0x404040, false);
+}
+
+/// The button of the kind at position `i` (`click` finds it): asks to take one out.
+pub(super) fn click(plenisher: bool, at: [f32; 2]) -> Option<i32> {
+    (0..kinds(plenisher).len()).find(|i| pump::inside(pump::uninstall_rect(*i), at)).map(|i| pump::BUTTON_UNINSTALL + i as i32)
+}
+
+pub(super) fn button(nbt: &mut Compound, plenisher: bool, id: i32) {
+    let i = id - pump::BUTTON_UNINSTALL;
+    if usize::try_from(i).is_ok_and(|i| i < kinds(plenisher).len()) {
+        write_int(nbt, UNINSTALL, i + 1);
+    }
 }
