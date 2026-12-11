@@ -481,6 +481,7 @@ impl MekanismNative {
 
     fn factory_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, f: &factory::Factory) {
         let active = factories::tick(host, event, f, &mut self.recipes.lock().unwrap());
+        sideconfigs::eject_factory_items(host, event, f);
         let (sound, ticks) = factories::sound(f);
         if !sound.is_empty() {
             self.hum(host, event.pos, sound, ticks, active);
@@ -945,7 +946,10 @@ impl BlockEntityPart for MekBlock {
                 process::draw(host, event, m);
                 sideconfigs::draw(host, event, m);
             }
-            Kind::Factory(f) => factories::draw(host, event, &f),
+            Kind::Factory(f) => {
+                factories::draw(host, event, &f);
+                sideconfigs::draw_at(host, event, f.data_side_config());
+            }
             Kind::Generator(g) => generators::draw(host, event, g),
             Kind::Bounding => {
                 if let Some(g) = generators::bounding_generator(event.data) {
@@ -971,7 +975,10 @@ impl BlockEntityPart for MekBlock {
                 Some(button) => button,
                 None => process::click(m, event.at),
             },
-            Kind::Factory(f) => factories::click(&f, event.at),
+            Kind::Factory(f) => match sideconfigs::click_at(f.data_side_config(), event.data, event.at, event.right) {
+                Some(button) => button,
+                None => factories::click(&f, event.at),
+            },
             Kind::Cube { .. } => cube::side_button_at(event.at, event.right),
             Kind::Tank(_) => tank::button_at(event.at, event.right),
             Kind::Multiblock(_) => multiblocks::click(event.block, event.at, event.right),
@@ -988,7 +995,10 @@ impl BlockEntityPart for MekBlock {
                 event.lines.extend(machine::tooltip(m, event.data, event.at));
                 event.lines.extend(sideconfigs::tooltip_at(m, event.data, event.at));
             }
-            Kind::Factory(f) => event.lines.extend(factories::tooltip(&f, event.data, event.at)),
+            Kind::Factory(f) => {
+                event.lines.extend(factories::tooltip(&f, event.data, event.at));
+                event.lines.extend(sideconfigs::tooltip_for(f.data_side_config(), event.data, event.at));
+            }
             Kind::Generator(g) => event.lines.extend(generators::tooltip(g, event.data, event.at)),
             Kind::Bounding => {
                 if let Some(g) = generators::bounding_generator(event.data) {
@@ -1072,7 +1082,11 @@ fn menu_button(host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>, kind:
                 process::button(m, &mut event.entity.nbt, event.id);
             }
         }
-        Kind::Factory(f) => factories::button(&f, &mut event.entity.nbt, event.id),
+        Kind::Factory(f) => {
+            if !sideconfigs::factory_button(host, event.pos, &f, &mut event.entity.nbt, event.id) {
+                factories::button(&f, &mut event.entity.nbt, event.id);
+            }
+        }
         Kind::Special(b) => special::button(host, event, b),
         Kind::Tank(t) => {
             if let Some(data) = tanks::button(t, &mut event.entity.nbt, event.id) {

@@ -17,6 +17,7 @@ use super::machine::{self, Tank};
 use super::process::{self, BUFFER, BUFFER_TYPE};
 use super::upgrade::{self, Upgrade};
 use super::recipe::{Recipe, Recipes};
+use super::sideconfig as sc;
 use super::{ENERGY, PROGRESS, cube, facing, gauge, infuser, key, merged, read_energy, shrink, upgradehost, write_int};
 
 /// The per-tick chemical each process took of its operation so far (constant use), one entry per process.
@@ -229,6 +230,8 @@ pub fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, f: &Fac
     data.extend(progress.iter().map(|p| (*p as i64 * base.ticks as i64 / m.ticks.max(1) as i64) as i32));
     data.push(capacity);
     data.extend(up.map(|n| n as i32));
+    data.resize(f.data_len(), 0);
+    data.extend(super::sideconfigs::factory_menu_data(f, &e.nbt));
     if e.data != data {
         e.data = data;
     }
@@ -406,6 +409,18 @@ fn upgraded(old: &ModBlockEntity, from_machine: Option<&'static machine::Machine
     if let Some(max) = to.tank_max() {
         write_int(&mut nbt, BUFFER, read_energy(&old.nbt, BUFFER).clamp(0, max));
         write_int(&mut nbt, BUFFER_TYPE, read_energy(&old.nbt, BUFFER_TYPE));
+    }
+    // The side configuration stays (`TileEntityMekanism.parseUpgradeData` copies the config component),
+    // adapted to the data types the factory has, and so does strict input.
+    for t in [sc::Transmission::Item, sc::Transmission::Energy] {
+        if let Some(c) = super::sideconfigs::saved(&old.nbt, t) {
+            let k = key(&nbt, t.key());
+            nbt.insert(k, Tag::ByteArray(sc::factory_adapt(to, t, c).to_bytes()));
+        }
+    }
+    if let Some(v) = old.nbt.get(&key(&old.nbt, "mekanism_strict_input")) {
+        let k = key(&nbt, "mekanism_strict_input");
+        nbt.insert(k, v.clone());
     }
     // The owner stays the owner (`securities.rs`).
     for name in [super::securities::OWNER, super::securities::OWNER_NAME] {
