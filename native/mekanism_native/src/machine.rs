@@ -394,7 +394,11 @@ impl Machine {
     /// What a player may put in tank item slot `slot` (`itemslots::accepts`); None for another slot.
     pub fn tail_accepts(&self, slot: usize, item: &str) -> Option<bool> {
         let role = self.tail.get(slot.checked_sub(self.tail_start())?)?.role;
-        Some(itemslots::accepts(role, item))
+        // The Dissolution Chamber's acid slot also takes sulfur dust, which it converts (`chemical_conversion`).
+        let converts = matches!(role, itemslots::Role::ChemicalFill(_))
+            && self.block == "mekanism:chemical_dissolution_chamber"
+            && item == "mekanism:dust_sulfur";
+        Some(converts || itemslots::accepts(role, item))
     }
 
     /// The tank item slots that take items in (`DataType.INPUT` of the item config), by slot index.

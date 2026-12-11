@@ -268,7 +268,6 @@ MISSING_NOTES = [
     (r'^mekanism:block/models/multipart/', 'opaque/coloured-glass transmitter variant: gen_resources.py could emit models for it'),
     (r'^mekanism:(bin_extract|bin_insert|clear_configuration)$', 'special crafting recipe: native recipe code'),
     (r'^mekanism:energy_conversion/', 'energy-slot item conversion: native work'),
-    (r'^mekanism:chemical_conversion/', 'the Dissolution Chamber has no item-to-acid conversion slot role (itemslots.rs/machine.rs, Wave 8 A/B area)'),
     (r'^minecraft:(damage_type|entity_type)/', 'needs the flamethrower/sps/disassembling damage types or the flame entity'),
     (r'^mekanism:upgrade$', 'one item per upgrade kind here (upgrade_<kind>) instead of a data component'),
     (r'superheating_element$', 'leftover blockstate in generators datagen; block is mekanism:superheating_element'),

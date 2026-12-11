@@ -584,6 +584,27 @@ fn tank_slots(host: &mut dyn ServerHost, m: &Machine, recipes: &mut Recipes, ite
         match role {
             Role::Output | Role::FluidRotary(_) | Role::ChemicalRotary(_) => {}
             Role::ChemicalFill(tank) | Role::ChemicalDrain(tank) => {
+                // An item that is no chemical container may be a chemical conversion (`chemical_conversion`,
+                // sulfur -> sulfuric acid for the Dissolution Chamber): one item gives its amount.
+                if matches!(role, Role::ChemicalFill(_)) && itemslots::container(&item).is_none() {
+                    let h: &dyn Host = &*host;
+                    let candidates: Vec<(String, i32)> = recipes
+                        .conversion(h)
+                        .iter()
+                        .filter(|c| c.input.test(h, stack))
+                        .filter_map(|c| Some((chemicals::from_recipe(&c.chemical)?, c.amount)))
+                        .collect();
+                    let max = t.tanks[tank].max;
+                    for (id, amount) in candidates {
+                        if fluids[tank].fits(&id, amount, max) && accepts_filling(host, m, recipes, tank, &id, fluids) {
+                            fluids[tank].add(&id, amount);
+                            let rest = items[at].as_ref().and_then(|st| shrink(st, 1));
+                            items[at] = rest;
+                            break;
+                        }
+                    }
+                    continue;
+                }
                 let Some(c) = itemslots::container(&item) else { continue };
                 let mut held = super::items::fluid_of(stack);
                 let moved = if matches!(role, Role::ChemicalDrain(_)) {

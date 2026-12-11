@@ -86,8 +86,8 @@ INFUSE_TYPES = {f'{NS}:{t}' for t in ('carbon', 'redstone', 'diamond', 'refined_
                                       'bio', 'fungi')}
 # Chemicals a machine's buffer is filled with from items (`chemical_conversion`): the infuse types
 # the Osmium Compressor's osmium, the Purification and Injection Chambers' oxygen and hydrogen
-# chloride. (Water vapor, the injector's third chemical, has no item conversion upstream.)
-BUFFER_CHEMICALS = INFUSE_TYPES | {f'{NS}:{c}' for c in ('osmium', 'oxygen', 'hydrogen_chloride')}
+# chloride, and (Wave 10) the Dissolution Chamber's sulfuric acid, filled from its acid item slot. (Water vapor, the injector's third chemical, has no item conversion upstream.)
+BUFFER_CHEMICALS = INFUSE_TYPES | {f'{NS}:{c}' for c in ('osmium', 'oxygen', 'hydrogen_chloride', 'sulfuric_acid')}
 
 # Sound events whose block plays them (native/mekanism_native loops them while running).
 SOUNDS = {
