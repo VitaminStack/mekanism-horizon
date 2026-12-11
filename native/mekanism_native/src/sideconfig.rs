@@ -562,6 +562,12 @@ pub fn factory_legacy(f: &Factory, t: Transmission) -> Option<Config> {
     Some(Config { sides, eject: false })
 }
 
+/// A machine's (or factory's) saved config as factory `f` takes it over in a Tier Installer upgrade:
+/// each side keeps its data type where `f` supports it, else the nearest it does (`adapt_with`).
+pub fn factory_adapt(f: &Factory, t: Transmission, c: Config) -> Config {
+    Config { sides: c.sides.map(|d| adapt_with(&|x| factory_supports(f, t, x), d)), eject: false }
+}
+
 /// What a newly placed factory starts with: its base machine's upstream layout (a factory item
 /// carries its base machine's `AttachedSideConfig`) adapted to the factory's data types.
 pub fn factory_default(f: &Factory, t: Transmission) -> Option<Config> {
@@ -1078,5 +1084,19 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_machines_config_carries_over_to_its_factory() {
+        use crate::factory::{Factory, TYPES};
+        let f = Factory { tier: 1, kind: TYPES.iter().position(|t| t.0 == "enriching").unwrap() };
+        // A machine config using the extra type (a factory without a shared slot has none) and eject.
+        let c = Config { sides: [DataType::Extra, DataType::Output, DataType::InputOutput, DataType::None, DataType::Energy, DataType::Input], eject: true };
+        let t = factory_adapt(&f, Transmission::Item, c);
+        assert_eq!(t.sides, [DataType::Input, DataType::Output, DataType::InputOutput, DataType::None, DataType::None, DataType::Input]);
+        assert!(!t.eject);
+        // A factory with a shared slot keeps the extra type.
+        let comb = Factory { tier: 0, kind: TYPES.iter().position(|t| t.0 == "combining").unwrap() };
+        assert_eq!(factory_adapt(&comb, Transmission::Item, c).sides[0], DataType::Extra);
     }
 }
