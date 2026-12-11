@@ -29,7 +29,7 @@ const UNINSTALL: &str = "mekanism_uninstall";
 /// Redstone control, as the machines' (`process.rs`): the mode and whether the neighbours were powered the tick before.
 const REDSTONE: &str = "mekanism_redstone";
 const POWERED: &str = "mekanism_powered";
-/// The finished search (W10): `[signature, queue...]` (`miner::Queue::to_ints`), written every few seconds
+/// The finished search (W10): a byte array, the signature (4 bytes) and `miner::Queue::to_bytes`, written every few seconds when it changed
 /// while blocks are left. A load with the same settings and filters mines on from it; blocks mined since
 /// the last write are air by then and are skipped, so nothing is mined twice.
 const SEARCH: &str = "mekanism_dm_search";
@@ -55,7 +55,7 @@ fn signature(s: &Settings, filters: &[Option<String>]) -> i32 {
 
 fn load_search(nbt: &Compound, sig: i32) -> Option<miner::Queue> {
     match nbt.get(&key(nbt, SEARCH)) {
-        Some(Tag::IntArray(v)) if v.first() == Some(&sig) => miner::Queue::from_ints(&v[1..]),
+        Some(Tag::ByteArray(v)) if v.len() >= 4 && v[..4] == sig.to_le_bytes() => miner::Queue::from_bytes(&v[4..]),
         _ => None,
     }
 }
@@ -91,6 +91,8 @@ struct Run {
     eject_delay: i32,
     /// Ticks until the queue is saved again.
     save_delay: i32,
+    /// The queue length at the last write: nothing is rebuilt or rewritten while it is the same.
+    saved_len: Option<usize>,
     /// Drops that found no room; nothing is mined until they are stored.
     overflow: Vec<ItemStack>,
     settings: Settings,
@@ -229,6 +231,11 @@ fn mine(host: &mut dyn ServerHost, run: &mut Run, s: &Settings, pos: [i32; 3], i
         }
         // With the inverse mode a mined block matched no filter, so it has no replace target.
         let replace = found.and_then(|i| targets[i].clone());
+        // After a reload the saved queue may list blocks that were already replaced.
+        if miner::already_replaced(replace.as_deref(), &name) {
+            run.search.queue.pop();
+            continue;
+        }
         let paid = replace.as_deref().map(|target| replacement_source(items, &*host, target, stone_generator));
         // `ReplaceResult.FAIL`: nothing to place and a replacement required: the block waits.
         if s.require_replace && paid == Some(None) {
@@ -422,13 +429,19 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) 
     run.save_delay -= 1;
     let queue_save = if run.search.done && run.save_delay <= 0 {
         run.save_delay = SAVE_TICKS;
-        Some(if run.search.queue.is_empty() || run.search.queue.len() > miner::SAVE_LIMIT {
+        let len = run.search.queue.len();
+        if run.saved_len == Some(len) {
             None
         } else {
-            let mut ints = vec![signature(&s, &filters)];
-            ints.extend(run.search.queue.to_ints());
-            Some(ints)
-        })
+            run.saved_len = Some(len);
+            Some(if len == 0 || len > miner::SAVE_LIMIT {
+                None
+            } else {
+                let mut bytes = signature(&s, &filters).to_le_bytes().to_vec();
+                bytes.extend(run.search.queue.to_bytes());
+                Some(bytes)
+            })
+        }
     } else {
         None
     };
@@ -438,7 +451,7 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) 
     match queue_save {
         Some(Some(ints)) => {
             let k = key(&e.nbt, SEARCH);
-            let tag = Tag::IntArray(ints);
+            let tag = Tag::ByteArray(ints);
             if e.nbt.get(&k) != Some(&tag) {
                 e.nbt.insert(k, tag);
             }

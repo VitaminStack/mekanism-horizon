@@ -228,6 +228,12 @@ pub fn matching_filter(filters: &[Option<String>], block: &str, by_mod: bool, in
         .or(in_tag.then_some(FILTER_SLOTS))
 }
 
+/// A block that already is its filter's replace target was replaced before a reload (the saved queue lags
+/// the world a little): mining it again would duplicate the replacement.
+pub fn already_replaced(target: Option<&str>, block: &str) -> bool {
+    target == Some(block)
+}
+
 /// What the Stone Generator upgrade makes: only the replace targets `getReplace` names (cobblestone, stone).
 pub fn stone_generator_gives(target: &str) -> bool {
     matches!(target, "minecraft:cobblestone" | "minecraft:stone")
@@ -253,30 +259,74 @@ pub fn chunk_of(pos: [i32; 3]) -> (i32, i32) {
     (pos[0] >> 4, pos[2] >> 4)
 }
 
-/// The most blocks a queue may hold to be saved with the miner (4 bytes each in the block entity data).
-pub const SAVE_LIMIT: usize = 30_000;
+/// The most blocks a queue may hold to be saved with the miner (about 2 bytes each in the block entity data).
+pub const SAVE_LIMIT: usize = 60_000;
+
+fn zigzag(v: i64) -> u64 {
+    ((v << 1) ^ (v >> 63)) as u64
+}
+
+fn unzigzag(v: u64) -> i64 {
+    (v >> 1) as i64 ^ -((v & 1) as i64)
+}
+
+fn put_varint(out: &mut Vec<u8>, mut v: u64) {
+    while v >= 0x80 {
+        out.push((v as u8 & 0x7F) | 0x80);
+        v >>= 7;
+    }
+    out.push(v as u8);
+}
+
+fn get_varint(bytes: &[u8], at: &mut usize) -> Option<u64> {
+    let (mut v, mut shift) = (0u64, 0);
+    loop {
+        let b = *bytes.get(*at)?;
+        *at += 1;
+        v |= ((b & 0x7F) as u64).checked_shl(shift)?;
+        if b & 0x80 == 0 {
+            return Some(v);
+        }
+        shift += 7;
+        if shift > 63 {
+            return None;
+        }
+    }
+}
 
 impl Queue {
-    /// The queue as saved: for each chunk its x, z, the number of indices and the indices, in order.
-    pub fn to_ints(&self) -> Vec<i32> {
-        let mut out = Vec::with_capacity(self.len() + 3 * self.chunks.len());
+    /// The queue as saved, compactly: for each chunk its x and z (zigzag varints), the number of indices
+    /// and the indices as zigzag varint differences from the one before (they ascend, so mostly one byte).
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(self.len() * 2 + 8 * self.chunks.len());
         for ((x, z), indices) in &self.chunks {
-            out.extend([*x, *z, indices.len() as i32]);
-            out.extend(indices.iter().map(|i| *i as i32));
+            put_varint(&mut out, zigzag(*x as i64));
+            put_varint(&mut out, zigzag(*z as i64));
+            put_varint(&mut out, indices.len() as u64);
+            let mut before = 0i64;
+            for i in indices {
+                put_varint(&mut out, zigzag(*i as i64 - before));
+                before = *i as i64;
+            }
         }
         out
     }
 
-    /// `to_ints`' inverse; None for data that does not parse (a cut or edited save).
-    pub fn from_ints(ints: &[i32]) -> Option<Queue> {
+    /// `to_bytes`' inverse; None for data that does not parse (a cut or edited save).
+    pub fn from_bytes(bytes: &[u8]) -> Option<Queue> {
+        let mut at = 0;
         let mut chunks = Vec::new();
-        let mut rest = ints;
-        while !rest.is_empty() {
-            let [x, z, len, tail @ ..] = rest else { return None };
-            let len = usize::try_from(*len).ok().filter(|l| *l <= tail.len())?;
-            let indices = tail[..len].iter().map(|i| u32::try_from(*i).ok()).collect::<Option<Vec<_>>>()?;
-            chunks.push(((*x, *z), indices));
-            rest = &tail[len..];
+        while at < bytes.len() {
+            let x = i32::try_from(unzigzag(get_varint(bytes, &mut at)?)).ok()?;
+            let z = i32::try_from(unzigzag(get_varint(bytes, &mut at)?)).ok()?;
+            let len = usize::try_from(get_varint(bytes, &mut at)?).ok().filter(|l| *l <= bytes.len() - at)?;
+            let mut indices = Vec::with_capacity(len);
+            let mut before = 0i64;
+            for _ in 0..len {
+                before += unzigzag(get_varint(bytes, &mut at)?);
+                indices.push(u32::try_from(before).ok()?);
+            }
+            chunks.push(((x, z), indices));
         }
         Some(Queue { chunks })
     }
@@ -855,12 +905,33 @@ mod tests {
         for (c, i) in [((0, 0), 5), ((1, -1), 9), ((0, 0), 2), ((1, -1), 7)] {
             q.push(c, i);
         }
-        let back = Queue::from_ints(&q.to_ints()).unwrap();
+        let back = Queue::from_bytes(&q.to_bytes()).unwrap();
         assert_eq!(back, q);
         assert_eq!((back.next(), back.len()), (q.next(), 4));
-        assert_eq!(Queue::from_ints(&[]), Some(Queue::default()));
-        assert_eq!(Queue::from_ints(&[0, 0, 3, 1]), None, "a cut save");
-        assert_eq!(Queue::from_ints(&[0, 0, 1, -4]), None, "a negative index");
+        assert_eq!(Queue::from_bytes(&[]), Some(Queue::default()));
+        let bytes = q.to_bytes();
+        assert_eq!(Queue::from_bytes(&bytes[..bytes.len() - 1]), None, "a cut save");
+        assert_eq!(Queue::from_bytes(&[0, 0, 1, 1]), None, "a negative index (zigzag 1 = -1)");
+    }
+
+    #[test]
+    fn a_big_queue_is_about_two_bytes_a_block_and_negative_chunks_round_trip() {
+        let mut q = Queue::default();
+        for i in 0..20_000u32 {
+            q.push((-3, 7), i * 37);
+        }
+        q.push((-1_000_000, 1_000_000), 1_600_000);
+        let bytes = q.to_bytes();
+        assert!(bytes.len() < 2 * q.len() + 32, "{} bytes", bytes.len());
+        assert_eq!(Queue::from_bytes(&bytes), Some(q));
+    }
+
+    #[test]
+    fn replaced_positions_are_skipped_after_a_reload() {
+        // A mined position holding its filter's replace target again is not mined a second time.
+        assert!(already_replaced(Some("minecraft:cobblestone"), "minecraft:cobblestone"));
+        assert!(!already_replaced(Some("minecraft:cobblestone"), "minecraft:stone"));
+        assert!(!already_replaced(None, "minecraft:stone"));
     }
 
     #[test]
