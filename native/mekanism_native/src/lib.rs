@@ -1214,6 +1214,8 @@ struct UpgradeMenu {
     /// The block's energy slot, if it has one: it takes energy items only, the slots before the upgrade
     /// slot turn them away so a shift-click reaches it.
     energy: Option<usize>,
+    /// The Digital Miner's replace target slot: block items only.
+    replace: Option<usize>,
 }
 
 #[mod_api::horizon_part]
@@ -1225,6 +1227,8 @@ impl MenuPart for UpgradeMenu {
         let item = compat::item_id(host, event.stack);
         if event.slot == self.input {
             event.may_place = event.may_place && upgrade::Upgrade::from_item_in(self.kinds, &item).is_some();
+        } else if self.replace == Some(event.slot) {
+            event.may_place = event.may_place && host.default_state(&item).is_some();
         } else if self.energy == Some(event.slot) {
             event.may_place = event.may_place && item_buffer(&item).is_some();
         } else if event.slot < self.input {
@@ -1669,13 +1673,13 @@ impl Hooks for MekanismMod {
                 let f = factory::Factory { tier, kind };
                 let kinds: &'static [upgrade::Upgrade] =
                     if f.base().advanced() { &upgrade::KINDS } else { &upgrade::KINDS[..3] };
-                r.menu_part(&f.block(), UpgradeMenu { kinds, input: f.upgrade_in(), energy: None });
+                r.menu_part(&f.block(), UpgradeMenu { kinds, input: f.upgrade_in(), energy: None, replace: None });
             }
         }
         r.menu_part(assemblicator::MENU, assemblicators::Menu);
-        r.menu_part(miner::MENU, UpgradeMenu { kinds: &upgrade::MINER_KINDS, input: miner::UPGRADE_IN, energy: Some(miner::ENERGY_SLOT) });
-        r.menu_part(pump::PUMP_MENU, UpgradeMenu { kinds: &upgrade::PUMP_KINDS, input: 1, energy: Some(3) });
-        r.menu_part(pump::PLENISHER_MENU, UpgradeMenu { kinds: &upgrade::PLENISHER_KINDS, input: 1, energy: Some(3) });
+        r.menu_part(miner::MENU, UpgradeMenu { kinds: &upgrade::MINER_KINDS, input: miner::UPGRADE_IN, energy: Some(miner::ENERGY_SLOT), replace: Some(miner::REPLACE_SLOT) });
+        r.menu_part(pump::PUMP_MENU, UpgradeMenu { kinds: &upgrade::PUMP_KINDS, input: 1, energy: Some(3), replace: None });
+        r.menu_part(pump::PLENISHER_MENU, UpgradeMenu { kinds: &upgrade::PLENISHER_KINDS, input: 1, energy: Some(3), replace: None });
         r.menu_part(module::STATION, modules::Menu);
         worn::register(r);
         suit::register(r);

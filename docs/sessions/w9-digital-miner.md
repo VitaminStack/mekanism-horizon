@@ -20,3 +20,9 @@ Built; `cargo check` and `cargo test --lib` (535 tests) run locally against the 
 2. "By mod": a `minecraft:stone` filter mines granite and dirt too (namespace `minecraft`).
 3. RS button: High mines only with redstone power, Low only without, Pulse once per rising edge.
 4. An Energy Tablet in the energy slot charges the miner / pump / plenisher; shift-click from the inventory lands there.
+
+## Review notes (advisor)
+- The replace slot takes block items only (`UpgradeMenu.replace`, `Host::default_state`).
+- The Miner/pump/plenisher energy slots use `heaters::charge`: only items that hold energy charge them; the machines' redstone/redstone-block energy conversion (Wave 8) is not available there.
+- `UpgradeMenu` turns energy items away from the slots before the upgrade input, the Miner's 27 main slots included (so a shift-click reaches the energy slot); a player cannot park a charged tablet or cube in the main slots. Unverified whether upstream's main slots allow it.
+- Merge order: the sideconfig branch (`w9-sideconfig-2`) first; the Miner/pump hopper faces can move onto its non-machine API later.
