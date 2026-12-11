@@ -18,8 +18,13 @@ pub const UPGRADE_IN: usize = MAIN_SLOTS + FILTER_SLOTS;
 pub const UPGRADE_OUT: usize = UPGRADE_IN + 1;
 /// The energy slot (W9, `EnergyInventorySlot`) and the replace target slot (a block item, `replaceTarget`).
 pub const ENERGY_SLOT: usize = UPGRADE_OUT + 1;
-pub const REPLACE_SLOT: usize = UPGRADE_OUT + 2;
-pub const SLOTS: usize = UPGRADE_OUT + 3;
+/// One replace target per item filter slot and one for the tag filter (`MinerFilter.replaceTarget`),
+/// in that order from `REPLACE_FIRST`.
+pub const REPLACE_FIRST: usize = UPGRADE_OUT + 2;
+pub const REPLACE_SLOTS: usize = FILTER_SLOTS + 1;
+/// The tag filter's replace target.
+pub const TAG_REPLACE: usize = REPLACE_FIRST + FILTER_SLOTS;
+pub const SLOTS: usize = REPLACE_FIRST + REPLACE_SLOTS;
 
 /// `TileEntityDigitalMiner`.
 pub const DEFAULT_RADIUS: i32 = 10;
@@ -214,6 +219,15 @@ pub fn filter_matches(filter: &str, block: &str, by_mod: bool) -> bool {
     }
 }
 
+/// Which filter takes `block`: the first item filter slot (0..9) that matches, else the tag filter
+/// (`FILTER_SLOTS`), if its tag holds the block (`in_tag`). Upstream tries the filters in order too.
+pub fn matching_filter(filters: &[Option<String>], block: &str, by_mod: bool, in_tag: bool) -> Option<usize> {
+    filters
+        .iter()
+        .position(|f| f.as_deref().is_some_and(|f| filter_matches(f, block, by_mod)))
+        .or(in_tag.then_some(FILTER_SLOTS))
+}
+
 /// What the Stone Generator upgrade makes: only the replace targets `getReplace` names (cobblestone, stone).
 pub fn stone_generator_gives(target: &str) -> bool {
     matches!(target, "minecraft:cobblestone" | "minecraft:stone")
@@ -239,7 +253,34 @@ pub fn chunk_of(pos: [i32; 3]) -> (i32, i32) {
     (pos[0] >> 4, pos[2] >> 4)
 }
 
+/// The most blocks a queue may hold to be saved with the miner (4 bytes each in the block entity data).
+pub const SAVE_LIMIT: usize = 30_000;
+
 impl Queue {
+    /// The queue as saved: for each chunk its x, z, the number of indices and the indices, in order.
+    pub fn to_ints(&self) -> Vec<i32> {
+        let mut out = Vec::with_capacity(self.len() + 3 * self.chunks.len());
+        for ((x, z), indices) in &self.chunks {
+            out.extend([*x, *z, indices.len() as i32]);
+            out.extend(indices.iter().map(|i| *i as i32));
+        }
+        out
+    }
+
+    /// `to_ints`' inverse; None for data that does not parse (a cut or edited save).
+    pub fn from_ints(ints: &[i32]) -> Option<Queue> {
+        let mut chunks = Vec::new();
+        let mut rest = ints;
+        while !rest.is_empty() {
+            let [x, z, len, tail @ ..] = rest else { return None };
+            let len = usize::try_from(*len).ok().filter(|l| *l <= tail.len())?;
+            let indices = tail[..len].iter().map(|i| u32::try_from(*i).ok()).collect::<Option<Vec<_>>>()?;
+            chunks.push(((*x, *z), indices));
+            rest = &tail[len..];
+        }
+        Some(Queue { chunks })
+    }
+
     pub fn push(&mut self, chunk: (i32, i32), index: u32) {
         match self.chunks.iter_mut().find(|c| c.0 == chunk) {
             Some(c) => c.1.push(index),
@@ -300,17 +341,19 @@ impl Search {
 // --- screen ---
 
 pub const WIDTH: f32 = 176.0;
-pub const HEIGHT: f32 = 308.0;
+pub const HEIGHT: f32 = 326.0;
 pub const INVENTORY_X: f32 = 8.0;
-pub const INVENTORY_Y: f32 = 226.0;
+pub const INVENTORY_Y: f32 = 244.0;
 pub const SLOT_X: f32 = 8.0;
 pub const MAIN_Y: f32 = 116.0;
 pub const FILTER_Y: f32 = 176.0;
 /// The upgrade slots (in, out) under the filters and the buttons that take one kind out again.
-pub const UPGRADE_Y: f32 = 196.0;
+/// The row of the item filters' replace targets, under the filters.
+pub const REPLACE_Y: f32 = 194.0;
+pub const UPGRADE_Y: f32 = 214.0;
 pub const UPGRADE_IN_POS: [f32; 2] = [8.0, UPGRADE_Y];
 pub const UPGRADE_OUT_POS: [f32; 2] = [26.0, UPGRADE_Y];
-pub const REPLACE_POS: [f32; 2] = [44.0, UPGRADE_Y];
+pub const TAG_REPLACE_POS: [f32; 2] = [44.0, UPGRADE_Y];
 pub const ENERGY_POS: [f32; 2] = [148.0, 20.0];
 pub fn uninstall_rect(i: usize) -> [f32; 4] {
     [64.0 + 20.0 * i as f32, UPGRADE_Y + 3.0, 18.0, 12.0]
@@ -325,7 +368,9 @@ pub fn slot_positions() -> Vec<Option<[f32; 2]>> {
     (0..MAIN_SLOTS)
         .map(|i| Some([SLOT_X + (i % 9) as f32 * 18.0, MAIN_Y + (i / 9) as f32 * 18.0]))
         .chain((0..FILTER_SLOTS).map(|i| Some([SLOT_X + i as f32 * 18.0, FILTER_Y])))
-        .chain([Some(UPGRADE_IN_POS), Some(UPGRADE_OUT_POS), Some(ENERGY_POS), Some(REPLACE_POS)])
+        .chain([Some(UPGRADE_IN_POS), Some(UPGRADE_OUT_POS), Some(ENERGY_POS)])
+        .chain((0..FILTER_SLOTS).map(|i| Some([SLOT_X + i as f32 * 18.0, REPLACE_Y])))
+        .chain([Some(TAG_REPLACE_POS)])
         .collect()
 }
 
@@ -802,5 +847,43 @@ mod tests {
         }
         assert!(!overlap(MOD_RECT, [8.0, FILTER_Y, 160.0, 16.0]) && !overlap(REQUIRE_RECT, [8.0, INVENTORY_Y, 160.0, 16.0]));
         assert_eq!(slot_positions().len(), SLOTS);
+    }
+
+    #[test]
+    fn a_saved_queue_comes_back_in_the_same_order() {
+        let mut q = Queue::default();
+        for (c, i) in [((0, 0), 5), ((1, -1), 9), ((0, 0), 2), ((1, -1), 7)] {
+            q.push(c, i);
+        }
+        let back = Queue::from_ints(&q.to_ints()).unwrap();
+        assert_eq!(back, q);
+        assert_eq!((back.next(), back.len()), (q.next(), 4));
+        assert_eq!(Queue::from_ints(&[]), Some(Queue::default()));
+        assert_eq!(Queue::from_ints(&[0, 0, 3, 1]), None, "a cut save");
+        assert_eq!(Queue::from_ints(&[0, 0, 1, -4]), None, "a negative index");
+    }
+
+    #[test]
+    fn the_matching_filter_is_the_first_one_and_the_tag_comes_last() {
+        let f = |ids: [Option<&str>; 3]| ids.map(|i| i.map(str::to_owned)).to_vec();
+        let filters = f([None, Some("minecraft:stone"), Some("minecraft:granite")]);
+        assert_eq!(matching_filter(&filters, "minecraft:granite", false, false), Some(2));
+        assert_eq!(matching_filter(&filters, "minecraft:dirt", false, false), None);
+        assert_eq!(matching_filter(&filters, "minecraft:dirt", false, true), Some(FILTER_SLOTS));
+        // An item filter wins over the tag; by mod the first slot of the namespace wins.
+        assert_eq!(matching_filter(&filters, "minecraft:stone", false, true), Some(1));
+        assert_eq!(matching_filter(&filters, "minecraft:dirt", true, false), Some(1));
+    }
+
+    #[test]
+    fn replace_slots_follow_the_filters_and_fit_the_screen() {
+        assert_eq!(REPLACE_FIRST + REPLACE_SLOTS, SLOTS);
+        let pos = slot_positions();
+        for i in 0..FILTER_SLOTS {
+            let (f, r) = (pos[MAIN_SLOTS + i].unwrap(), pos[REPLACE_FIRST + i].unwrap());
+            assert_eq!(f[0], r[0], "a replace slot sits under its filter");
+            assert!(r[1] >= f[1] + 16.0 && r[1] + 16.0 <= UPGRADE_Y);
+        }
+        assert!(UPGRADE_Y + 16.0 <= INVENTORY_Y - 10.0);
     }
 }

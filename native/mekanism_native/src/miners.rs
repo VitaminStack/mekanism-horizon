@@ -29,6 +29,36 @@ const UNINSTALL: &str = "mekanism_uninstall";
 /// Redstone control, as the machines' (`process.rs`): the mode and whether the neighbours were powered the tick before.
 const REDSTONE: &str = "mekanism_redstone";
 const POWERED: &str = "mekanism_powered";
+/// The finished search (W10): `[signature, queue...]` (`miner::Queue::to_ints`), written every few seconds
+/// while blocks are left. A load with the same settings and filters mines on from it; blocks mined since
+/// the last write are air by then and are skipped, so nothing is mined twice.
+const SEARCH: &str = "mekanism_dm_search";
+const SAVE_TICKS: i32 = 100;
+
+/// A number that changes with whatever the search depends on (settings, filters).
+fn signature(s: &Settings, filters: &[Option<String>]) -> i32 {
+    let mut h: u32 = 0x811C_9DC5;
+    let mut feed = |bytes: &[u8]| {
+        for b in bytes {
+            h = (h ^ *b as u32).wrapping_mul(0x0100_0193);
+        }
+    };
+    for v in [s.radius, s.min_y, s.max_y, s.silk as i32, s.inverse as i32, s.by_mod as i32, s.tag.map_or(-1, |t| t as i32)] {
+        feed(&v.to_le_bytes());
+    }
+    for f in filters {
+        feed(f.as_deref().unwrap_or("-").as_bytes());
+        feed(&[0]);
+    }
+    h as i32
+}
+
+fn load_search(nbt: &Compound, sig: i32) -> Option<miner::Queue> {
+    match nbt.get(&key(nbt, SEARCH)) {
+        Some(Tag::IntArray(v)) if v.first() == Some(&sig) => miner::Queue::from_ints(&v[1..]),
+        _ => None,
+    }
+}
 
 fn upgrades(nbt: &Compound) -> [u32; 4] {
     std::array::from_fn(|i| {
@@ -59,10 +89,12 @@ struct Run {
     /// Ticks until the next block (`delay`).
     delay: i32,
     eject_delay: i32,
+    /// Ticks until the queue is saved again.
+    save_delay: i32,
     /// Drops that found no room; nothing is mined until they are stored.
     overflow: Vec<ItemStack>,
     settings: Settings,
-    filters: Vec<String>,
+    filters: Vec<Option<String>>,
 }
 
 static RUNS: Mutex<BTreeMap<(String, [i32; 3]), Run>> = Mutex::new(BTreeMap::new());
@@ -144,9 +176,8 @@ fn world(host: &dyn Host) -> (i32, i32) {
 }
 
 /// Whether a filter takes the block: an item in a filter slot, or the tag filter's tag.
-fn matches(host: &dyn Host, name: &str, filters: &[String], tag: Option<&str>, by_mod: bool) -> bool {
-    filters.iter().any(|f| miner::filter_matches(f, name, by_mod))
-        || tag.is_some_and(|t| host.block_name_in_tag(name, t).unwrap_or(false))
+fn matching(host: &dyn Host, name: &str, filters: &[Option<String>], tag: Option<&str>, by_mod: bool) -> Option<usize> {
+    miner::matching_filter(filters, name, by_mod, tag.is_some_and(|t| host.block_name_in_tag(name, t).unwrap_or(false)))
 }
 
 /// Adds `stack` to the main slots (onto matching stacks first, then into empty slots); what
@@ -180,16 +211,24 @@ fn store(host: &dyn Host, items: &mut [Option<ItemStack>], mut stack: ItemStack)
 fn mine(host: &mut dyn ServerHost, run: &mut Run, s: &Settings, pos: [i32; 3], items: &mut [Option<ItemStack>], stone_generator: bool) {
     let tool = host.item_from_snbt(if s.silk { SILK_TOOL } else { TOOL });
     let tag = s.tag.map(|t| miner::TAG_CHOICES[t]);
-    // The replace target (`MinerFilter.replaceTarget`, one for all filters here): a block item.
-    let replace = items[miner::REPLACE_SLOT].as_ref().map(|r| compat::item_id(&*host, r)).filter(|id| host.default_state(id).is_some());
+    // Each filter's replace target (`MinerFilter.replaceTarget`): a block item in the slot under it.
+    let targets: Vec<Option<String>> = (0..miner::REPLACE_SLOTS)
+        .map(|i| {
+            let slot = if i == miner::FILTER_SLOTS { miner::TAG_REPLACE } else { miner::REPLACE_FIRST + i };
+            items[slot].as_ref().map(|r| compat::item_id(&*host, r)).filter(|id| host.default_state(id).is_some())
+        })
+        .collect();
     for _ in 0..miner::MINE_LOOKS_PER_TICK {
         let Some(index) = run.search.queue.next() else { return };
         let at = miner::offset_for_index(s.start(pos), s.diameter(), index as usize);
         let name = host.block(at);
-        if !miner::can_break(&name) || !miner::accepted(s.inverse, matches(host, &name, &run.filters, tag, s.by_mod)) {
+        let found = matching(host, &name, &run.filters, tag, s.by_mod);
+        if !miner::can_break(&name) || !miner::accepted(s.inverse, found.is_some()) {
             run.search.queue.pop();
             continue;
         }
+        // With the inverse mode a mined block matched no filter, so it has no replace target.
+        let replace = found.and_then(|i| targets[i].clone());
         let paid = replace.as_deref().map(|target| replacement_source(items, &*host, target, stone_generator));
         // `ReplaceResult.FAIL`: nothing to place and a replacement required: the block waits.
         if s.require_replace && paid == Some(None) {
@@ -258,7 +297,7 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) 
     s.fit(wmin, wmax);
     let mut items = event.entity.items.clone();
     items.resize(miner::SLOTS, None);
-    let filters: Vec<String> = items[miner::MAIN_SLOTS..miner::UPGRADE_IN].iter().flatten().map(|f| compat::item_id(&*host, f)).collect();
+    let filters: Vec<Option<String>> = items[miner::MAIN_SLOTS..miner::UPGRADE_IN].iter().map(|f| f.as_ref().map(|f| compat::item_id(&*host, f))).collect();
 
     let mut up = upgrades(&event.entity.nbt);
     crate::upgradehost::manage(
@@ -282,8 +321,14 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) 
         run.settings = s;
     }
 
+    // A miner that was running when the world closed picks up its saved queue (same settings and filters).
+    if running && !run.search.started {
+        if let Some(queue) = load_search(&event.entity.nbt, signature(&s, &filters)).filter(|q| !q.is_empty()) {
+            run.search = miner::Search { next: s.total_size(), queue, started: true, done: true };
+        }
+    }
     if running && !run.search.done {
-        if !miner::searches(&s, filters.len()) {
+        if !miner::searches(&s, filters.iter().flatten().count()) {
             run.search.started = true;
             run.search.done = true;
         } else {
@@ -297,7 +342,7 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) 
                 }
                 *known
                     .entry(name.clone())
-                    .or_insert_with(|| miner::accepted(s.inverse, matches(level, &name, &filters, tag, s.by_mod)))
+                    .or_insert_with(|| miner::accepted(s.inverse, matching(level, &name, &filters, tag, s.by_mod).is_some()))
             });
         }
     }
@@ -305,7 +350,7 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) 
     let usage = miner::energy_per_tick_upgraded(&s, wmax - wmin + 1, speed, energy_up);
     let mut energy = read_energy(&event.entity.nbt, ENERGY).clamp(0, miner::CAPACITY);
     // The energy slot (`EnergyInventorySlot`) charges the miner.
-    crate::heaters::charge(&*host, &mut items[miner::ENERGY_SLOT..=miner::ENERGY_SLOT], &mut energy, miner::CAPACITY);
+    crate::process::charge_stack(&*host, &mut items[miner::ENERGY_SLOT], miner::CAPACITY, &mut energy, &mut crate::NATIVE.recipes.lock().unwrap());
     // Redstone control (`isRedstoneActivated`): gates the mining, not the search.
     let powered = {
         let dimension = host.dimension().to_owned();
@@ -373,9 +418,37 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent) 
     };
     let dimension = host.dimension().to_owned();
     super::stabilizers::sync(host, &dimension, pos, wanted);
+    // The finished queue is written every `SAVE_TICKS` (and removed once empty).
+    run.save_delay -= 1;
+    let queue_save = if run.search.done && run.save_delay <= 0 {
+        run.save_delay = SAVE_TICKS;
+        Some(if run.search.queue.is_empty() || run.search.queue.len() > miner::SAVE_LIMIT {
+            None
+        } else {
+            let mut ints = vec![signature(&s, &filters)];
+            ints.extend(run.search.queue.to_ints());
+            Some(ints)
+        })
+    } else {
+        None
+    };
     RUNS.lock().unwrap().insert(place, run);
 
     let e = &mut *event.entity;
+    match queue_save {
+        Some(Some(ints)) => {
+            let k = key(&e.nbt, SEARCH);
+            let tag = Tag::IntArray(ints);
+            if e.nbt.get(&k) != Some(&tag) {
+                e.nbt.insert(k, tag);
+            }
+        }
+        Some(None) => {
+            let k = key(&e.nbt, SEARCH);
+            e.nbt.remove(&k);
+        }
+        None => {}
+    }
     if e.items != items {
         e.items = items;
     }
@@ -417,6 +490,8 @@ pub(super) fn button(host: &dyn Host, event: &mut MenuButtonEvent) {
         }
         Action::Reset => {
             RUNS.lock().unwrap().remove(&place);
+            let k = key(&e.nbt, SEARCH);
+            e.nbt.remove(&k);
             running = false;
         }
         _ if running => return,
@@ -504,9 +579,9 @@ pub(super) fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent) {
     button(batch, miner::MOD_RECT, if on(miner::FLAG_MOD) { 0xFF278447 } else { 0xFF6B7075 }, if on(miner::FLAG_MOD) { "By mod: On" } else { "By mod: Off" });
     button(batch, miner::REQUIRE_RECT, if on(miner::FLAG_REQUIRE) { 0xFF278447 } else { 0xFF6B7075 }, if on(miner::FLAG_REQUIRE) { "Replace needed" } else { "Replace optional" });
     host.text(batch, "Upgrades", [x + 8.0, y + miner::UPGRADE_Y - 10.0], 0x404040, false);
-    host.text(batch, "Replace", [x + 40.0, y + miner::UPGRADE_Y - 10.0], 0x404040, false);
+    host.text(batch, "Tag replace", [x + 40.0, y + miner::UPGRADE_Y - 10.0], 0x404040, false);
     host.text(batch, "Energy", [x + 144.0, y + 10.0], 0x404040, false);
-    host.text(batch, "Filters (items) and tag", [x + 8.0, y + miner::FILTER_Y - 10.0], 0x404040, false);
+    host.text(batch, "Filters (items) and tag, replace with below", [x + 8.0, y + miner::FILTER_Y - 10.0], 0x404040, false);
     host.text(batch, "Inventory", [x + miner::INVENTORY_X, y + miner::INVENTORY_Y - 10.0], 0x404040, false);
 }
 
