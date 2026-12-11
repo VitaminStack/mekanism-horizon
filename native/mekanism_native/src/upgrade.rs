@@ -20,29 +20,39 @@ pub enum Upgrade {
     Anchor,
     /// Heavy water from the Electric Pump (`UpgradeIds.FILTER`, max 1). Not stored in a machine's `Installed`.
     Filter,
+    /// Gives the Digital Miner's replace target for free when it is cobblestone or stone (`UpgradeIds.STONE_GENERATOR`, max 1).
+    StoneGenerator,
 }
 
 /// Every kind with an item here.
-pub const ALL: [Upgrade; 6] =
-    [Upgrade::Speed, Upgrade::Energy, Upgrade::Muffling, Upgrade::Chemical, Upgrade::Anchor, Upgrade::Filter];
+pub const ALL: [Upgrade; 7] = [
+    Upgrade::Speed,
+    Upgrade::Energy,
+    Upgrade::Muffling,
+    Upgrade::Chemical,
+    Upgrade::Anchor,
+    Upgrade::Filter,
+    Upgrade::StoneGenerator,
+];
 
 /// The kinds the Digital Miner takes (`upgrade_support/digital_miner`, without stone generator and XP
 /// containment, which need the replace targets and recipe XP that are not ported), by their position
 /// in the miner's saved counts.
-pub const MINER_KINDS: [Upgrade; 3] = [Upgrade::Speed, Upgrade::Energy, Upgrade::Anchor];
+pub const MINER_KINDS: [Upgrade; 4] = [Upgrade::Speed, Upgrade::Energy, Upgrade::Anchor, Upgrade::StoneGenerator];
 /// The Electric Pump (`upgrade_support/electric_pump`: simple machine + filter).
 pub const PUMP_KINDS: [Upgrade; 3] = [Upgrade::Speed, Upgrade::Energy, Upgrade::Filter];
 /// The Fluidic Plenisher (`SIMPLE_MACHINE_UPGRADES`).
 pub const PLENISHER_KINDS: [Upgrade; 2] = [Upgrade::Speed, Upgrade::Energy];
 
 /// NBT names of the saved count of each kind (the machines' four first, `process.rs` `UPGRADE_KEYS`).
-pub const KEYS: [&str; 6] = [
+pub const KEYS: [&str; 7] = [
     "mekanism_upgrade_speed",
     "mekanism_upgrade_energy",
     "mekanism_upgrade_muffling",
     "mekanism_upgrade_chemical",
     "mekanism_upgrade_anchor",
     "mekanism_upgrade_filter",
+    "mekanism_upgrade_stone_generator",
 ];
 
 /// All kinds in the order the machines store them.
@@ -51,7 +61,7 @@ pub const KINDS: [Upgrade; 4] = [Upgrade::Speed, Upgrade::Energy, Upgrade::Muffl
 /// Items for the upstream upgrades whose effect needs systems that do not exist here (anchor, filter and
 /// stone generator belong to the Digital Miner / Electric Pump, which have no upgrade slots here; XP
 /// containment: no machine here produces XP). A machine does not take them.
-pub const ITEM_ONLY: [&str; 2] = ["stone_generator", "xp_containment"];
+pub const ITEM_ONLY: [&str; 1] = ["xp_containment"];
 
 impl Upgrade {
     /// The item's id (`mekanism:upgrade_<name>`).
@@ -63,6 +73,7 @@ impl Upgrade {
             Upgrade::Chemical => "chemical",
             Upgrade::Anchor => "anchor",
             Upgrade::Filter => "filter",
+            Upgrade::StoneGenerator => "stone_generator",
         }
     }
 
@@ -71,7 +82,7 @@ impl Upgrade {
     pub fn max(self) -> u32 {
         match self {
             Upgrade::Speed | Upgrade::Energy | Upgrade::Chemical => 8,
-            Upgrade::Muffling | Upgrade::Anchor | Upgrade::Filter => 1,
+            Upgrade::Muffling | Upgrade::Anchor | Upgrade::Filter | Upgrade::StoneGenerator => 1,
         }
     }
 
@@ -83,6 +94,7 @@ impl Upgrade {
             Upgrade::Chemical => "Chemical",
             Upgrade::Anchor => "Anchor",
             Upgrade::Filter => "Filter",
+            Upgrade::StoneGenerator => "Stone Generator",
         }
     }
 
@@ -94,6 +106,7 @@ impl Upgrade {
             Upgrade::Chemical => "mekanism:upgrade_chemical",
             Upgrade::Anchor => "mekanism:upgrade_anchor",
             Upgrade::Filter => "mekanism:upgrade_filter",
+            Upgrade::StoneGenerator => "mekanism:upgrade_stone_generator",
         }
     }
 

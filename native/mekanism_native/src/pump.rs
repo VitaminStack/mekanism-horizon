@@ -504,6 +504,8 @@ pub fn menu_data(tank: &Tank, kind: Option<&str>, st: &Status) -> [i32; DATA_LEN
 /// The upgrade slots (in, out) and the buttons that take one kind out, on the 176 x 166 screen.
 pub const UPGRADE_IN_POS: [f32; 2] = [136.0, 18.0];
 pub const UPGRADE_OUT_POS: [f32; 2] = [136.0, 40.0];
+/// The energy slot (W9).
+pub const ENERGY_POS: [f32; 2] = [136.0, 62.0];
 pub fn uninstall_rect(i: usize) -> [f32; 4] {
     [54.0 + 28.0 * i as f32, 66.0, 26.0, 10.0]
 }

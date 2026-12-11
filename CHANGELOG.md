@@ -6,6 +6,13 @@ Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon `8a268c6` (2026-12-07; unti
 
 ## [Unreleased] (as of 2026-12-10)
 
+### Wave 9: Digital Miner closer to upstream
+Built, `cargo check` and 535 unit tests run locally, not tested in game; values, gaps and checklist in `docs/sessions/w9-digital-miner.md`.
+- Replace target slot (`getReplace`): the mined block is replaced by the block item in it, taken from the miner's inventory or made by the new Stone Generator upgrade (cobblestone, stone); "Replace needed" makes a block wait while nothing can be placed. Stone Generator upgrade (max 1) is accepted by the Miner.
+- Item filters can match by mod id (namespace) with the "By mod" toggle (upstream `MinerModIDFilter`).
+- Redstone control (Disabled/High/Low/Pulse) gates the mining; energy slot on the Miner and the Electric Pump / Fluidic Plenisher.
+- Menus of the Miner (40 slots, 17 data entries) and the pumps (4 slots) grew.
+
 ### Wave 8: transporter path cache, strict input colours (M08)
 Built, `cargo check` and `cargo test --lib` pass (local, Horizon `11cd443`), not tested in game; details, gaps and in-game checklist in `docs/sessions/w8-logistics-2.md`.
 - Logistical Transporters cache their routes per dimension (`transporter::PathCache`, upstream `PathfinderCache`); the cache is dropped on every block replacement, chunk load/unload, transporter side or colour change and strict input change; routes through Diversion Transporters are never cached.
