@@ -6,6 +6,12 @@ Base: Mekanism 26.3 (Mekanism 10.8.0 alpha), Horizon `8a268c6` (2026-12-07; unti
 
 ## [Unreleased] (as of 2026-12-11)
 
+### Wave 10: factory I/O panel, Tier Installer keeps side config (M05, M07)
+Built, `cargo check` and `cargo test --lib` (543) pass (local, Horizon `11cd443`), not tested in game; details, gaps and in-game checklist in `docs/sessions/w10-sideconfig-3.md`.
+- Factory screens get the machines' I/O panel (tab "I/O"): item and energy side buttons, the eject toggle (item auto-eject of the output and secondary slots through Output sides every 10 ticks) and the strict input row; transporters honour strict input on factories. 32 factory menus get 11 more data entries (`Factory::data_side_config`).
+- A Tier Installer upgrade machine to factory (and factory to factory) keeps the item and energy side config (adapted to the factory's data types) and strict input.
+- Generators: upstream has no side config for them (`TileEntityGenerator` emits energy through fixed `getEnergySides`), so nothing was built; the energy slot as an item side type and `_1`/`_2` types stay open.
+
 ### Wave 9: Digital Miner closer to upstream
 Built, `cargo check` and 535 unit tests run locally, not tested in game; values, gaps and checklist in `docs/sessions/w9-digital-miner.md`.
 - Replace target slot (`getReplace`): the mined block is replaced by the block item in it, taken from the miner's inventory or made by the new Stone Generator upgrade (cobblestone, stone); "Replace needed" makes a block wait while nothing can be placed. Stone Generator upgrade (max 1) is accepted by the Miner.
