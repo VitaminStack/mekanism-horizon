@@ -12,6 +12,13 @@ Built, `cargo check` and `cargo test --lib` (543) pass (local, Horizon `11cd443`
 - A Tier Installer upgrade machine to factory (and factory to factory) keeps the item and energy side config (adapted to the factory's data types) and strict input.
 - Generators: upstream has no side config for them (`TileEntityGenerator` emits energy through fixed `getEnergySides`), so nothing was built; the energy slot as an item side type and `_1`/`_2` types stay open.
 
+### Wave 10: Digital Miner replace targets and saved search, energy slots, sulfur
+Built, `cargo check` and 544 unit tests run locally, not tested in game; values, gaps and checklist in `docs/sessions/w10-miner-chem.md`.
+- Digital Miner: a replace target slot under each of the nine item filters and one for the tag filter (the Wave 9 single slot is now filter 1's); the first matching filter's target is placed after mining. The finished search queue is saved with the miner and resumed after a reload.
+- Energy slots of the Miner, Electric Pump and Fluidic Plenisher use the machines' charge logic: redstone and other `energy_conversion` items are converted too.
+- Chemical Dissolution Chamber: sulfur dust in its acid slot becomes 2 mB sulfuric acid (`chemical_conversion/sulfur_to_sulfuric_acid`, imported); the parity note for `chemical_conversion` is gone.
+- Menu of the Miner: 49 slots (was 40).
+
 ### Wave 9: Digital Miner closer to upstream
 Built, `cargo check` and 535 unit tests run locally, not tested in game; values, gaps and checklist in `docs/sessions/w9-digital-miner.md`.
 - Replace target slot (`getReplace`): the mined block is replaced by the block item in it, taken from the miner's inventory or made by the new Stone Generator upgrade (cobblestone, stone); "Replace needed" makes a block wait while nothing can be placed. Stone Generator upgrade (max 1) is accepted by the Miner.

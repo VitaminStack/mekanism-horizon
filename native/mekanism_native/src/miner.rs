@@ -18,8 +18,13 @@ pub const UPGRADE_IN: usize = MAIN_SLOTS + FILTER_SLOTS;
 pub const UPGRADE_OUT: usize = UPGRADE_IN + 1;
 /// The energy slot (W9, `EnergyInventorySlot`) and the replace target slot (a block item, `replaceTarget`).
 pub const ENERGY_SLOT: usize = UPGRADE_OUT + 1;
-pub const REPLACE_SLOT: usize = UPGRADE_OUT + 2;
-pub const SLOTS: usize = UPGRADE_OUT + 3;
+/// One replace target per item filter slot and one for the tag filter (`MinerFilter.replaceTarget`),
+/// in that order from `REPLACE_FIRST`.
+pub const REPLACE_FIRST: usize = UPGRADE_OUT + 2;
+pub const REPLACE_SLOTS: usize = FILTER_SLOTS + 1;
+/// The tag filter's replace target.
+pub const TAG_REPLACE: usize = REPLACE_FIRST + FILTER_SLOTS;
+pub const SLOTS: usize = REPLACE_FIRST + REPLACE_SLOTS;
 
 /// `TileEntityDigitalMiner`.
 pub const DEFAULT_RADIUS: i32 = 10;
@@ -214,6 +219,21 @@ pub fn filter_matches(filter: &str, block: &str, by_mod: bool) -> bool {
     }
 }
 
+/// Which filter takes `block`: the first item filter slot (0..9) that matches, else the tag filter
+/// (`FILTER_SLOTS`), if its tag holds the block (`in_tag`). Upstream tries the filters in order too.
+pub fn matching_filter(filters: &[Option<String>], block: &str, by_mod: bool, in_tag: bool) -> Option<usize> {
+    filters
+        .iter()
+        .position(|f| f.as_deref().is_some_and(|f| filter_matches(f, block, by_mod)))
+        .or(in_tag.then_some(FILTER_SLOTS))
+}
+
+/// A block that already is its filter's replace target was replaced before a reload (the saved queue lags
+/// the world a little): mining it again would duplicate the replacement.
+pub fn already_replaced(target: Option<&str>, block: &str) -> bool {
+    target == Some(block)
+}
+
 /// What the Stone Generator upgrade makes: only the replace targets `getReplace` names (cobblestone, stone).
 pub fn stone_generator_gives(target: &str) -> bool {
     matches!(target, "minecraft:cobblestone" | "minecraft:stone")
@@ -239,7 +259,78 @@ pub fn chunk_of(pos: [i32; 3]) -> (i32, i32) {
     (pos[0] >> 4, pos[2] >> 4)
 }
 
+/// The most blocks a queue may hold to be saved with the miner (about 2 bytes each in the block entity data).
+pub const SAVE_LIMIT: usize = 60_000;
+
+fn zigzag(v: i64) -> u64 {
+    ((v << 1) ^ (v >> 63)) as u64
+}
+
+fn unzigzag(v: u64) -> i64 {
+    (v >> 1) as i64 ^ -((v & 1) as i64)
+}
+
+fn put_varint(out: &mut Vec<u8>, mut v: u64) {
+    while v >= 0x80 {
+        out.push((v as u8 & 0x7F) | 0x80);
+        v >>= 7;
+    }
+    out.push(v as u8);
+}
+
+fn get_varint(bytes: &[u8], at: &mut usize) -> Option<u64> {
+    let (mut v, mut shift) = (0u64, 0);
+    loop {
+        let b = *bytes.get(*at)?;
+        *at += 1;
+        v |= ((b & 0x7F) as u64).checked_shl(shift)?;
+        if b & 0x80 == 0 {
+            return Some(v);
+        }
+        shift += 7;
+        if shift > 63 {
+            return None;
+        }
+    }
+}
+
 impl Queue {
+    /// The queue as saved, compactly: for each chunk its x and z (zigzag varints), the number of indices
+    /// and the indices as zigzag varint differences from the one before (they ascend, so mostly one byte).
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(self.len() * 2 + 8 * self.chunks.len());
+        for ((x, z), indices) in &self.chunks {
+            put_varint(&mut out, zigzag(*x as i64));
+            put_varint(&mut out, zigzag(*z as i64));
+            put_varint(&mut out, indices.len() as u64);
+            let mut before = 0i64;
+            for i in indices {
+                put_varint(&mut out, zigzag(*i as i64 - before));
+                before = *i as i64;
+            }
+        }
+        out
+    }
+
+    /// `to_bytes`' inverse; None for data that does not parse (a cut or edited save).
+    pub fn from_bytes(bytes: &[u8]) -> Option<Queue> {
+        let mut at = 0;
+        let mut chunks = Vec::new();
+        while at < bytes.len() {
+            let x = i32::try_from(unzigzag(get_varint(bytes, &mut at)?)).ok()?;
+            let z = i32::try_from(unzigzag(get_varint(bytes, &mut at)?)).ok()?;
+            let len = usize::try_from(get_varint(bytes, &mut at)?).ok().filter(|l| *l <= bytes.len() - at)?;
+            let mut indices = Vec::with_capacity(len);
+            let mut before = 0i64;
+            for _ in 0..len {
+                before += unzigzag(get_varint(bytes, &mut at)?);
+                indices.push(u32::try_from(before).ok()?);
+            }
+            chunks.push(((x, z), indices));
+        }
+        Some(Queue { chunks })
+    }
+
     pub fn push(&mut self, chunk: (i32, i32), index: u32) {
         match self.chunks.iter_mut().find(|c| c.0 == chunk) {
             Some(c) => c.1.push(index),
@@ -300,17 +391,19 @@ impl Search {
 // --- screen ---
 
 pub const WIDTH: f32 = 176.0;
-pub const HEIGHT: f32 = 308.0;
+pub const HEIGHT: f32 = 326.0;
 pub const INVENTORY_X: f32 = 8.0;
-pub const INVENTORY_Y: f32 = 226.0;
+pub const INVENTORY_Y: f32 = 244.0;
 pub const SLOT_X: f32 = 8.0;
 pub const MAIN_Y: f32 = 116.0;
 pub const FILTER_Y: f32 = 176.0;
 /// The upgrade slots (in, out) under the filters and the buttons that take one kind out again.
-pub const UPGRADE_Y: f32 = 196.0;
+/// The row of the item filters' replace targets, under the filters.
+pub const REPLACE_Y: f32 = 194.0;
+pub const UPGRADE_Y: f32 = 214.0;
 pub const UPGRADE_IN_POS: [f32; 2] = [8.0, UPGRADE_Y];
 pub const UPGRADE_OUT_POS: [f32; 2] = [26.0, UPGRADE_Y];
-pub const REPLACE_POS: [f32; 2] = [44.0, UPGRADE_Y];
+pub const TAG_REPLACE_POS: [f32; 2] = [44.0, UPGRADE_Y];
 pub const ENERGY_POS: [f32; 2] = [148.0, 20.0];
 pub fn uninstall_rect(i: usize) -> [f32; 4] {
     [64.0 + 20.0 * i as f32, UPGRADE_Y + 3.0, 18.0, 12.0]
@@ -325,7 +418,9 @@ pub fn slot_positions() -> Vec<Option<[f32; 2]>> {
     (0..MAIN_SLOTS)
         .map(|i| Some([SLOT_X + (i % 9) as f32 * 18.0, MAIN_Y + (i / 9) as f32 * 18.0]))
         .chain((0..FILTER_SLOTS).map(|i| Some([SLOT_X + i as f32 * 18.0, FILTER_Y])))
-        .chain([Some(UPGRADE_IN_POS), Some(UPGRADE_OUT_POS), Some(ENERGY_POS), Some(REPLACE_POS)])
+        .chain([Some(UPGRADE_IN_POS), Some(UPGRADE_OUT_POS), Some(ENERGY_POS)])
+        .chain((0..FILTER_SLOTS).map(|i| Some([SLOT_X + i as f32 * 18.0, REPLACE_Y])))
+        .chain([Some(TAG_REPLACE_POS)])
         .collect()
 }
 
@@ -802,5 +897,64 @@ mod tests {
         }
         assert!(!overlap(MOD_RECT, [8.0, FILTER_Y, 160.0, 16.0]) && !overlap(REQUIRE_RECT, [8.0, INVENTORY_Y, 160.0, 16.0]));
         assert_eq!(slot_positions().len(), SLOTS);
+    }
+
+    #[test]
+    fn a_saved_queue_comes_back_in_the_same_order() {
+        let mut q = Queue::default();
+        for (c, i) in [((0, 0), 5), ((1, -1), 9), ((0, 0), 2), ((1, -1), 7)] {
+            q.push(c, i);
+        }
+        let back = Queue::from_bytes(&q.to_bytes()).unwrap();
+        assert_eq!(back, q);
+        assert_eq!((back.next(), back.len()), (q.next(), 4));
+        assert_eq!(Queue::from_bytes(&[]), Some(Queue::default()));
+        let bytes = q.to_bytes();
+        assert_eq!(Queue::from_bytes(&bytes[..bytes.len() - 1]), None, "a cut save");
+        assert_eq!(Queue::from_bytes(&[0, 0, 1, 1]), None, "a negative index (zigzag 1 = -1)");
+    }
+
+    #[test]
+    fn a_big_queue_is_about_two_bytes_a_block_and_negative_chunks_round_trip() {
+        let mut q = Queue::default();
+        for i in 0..20_000u32 {
+            q.push((-3, 7), i * 37);
+        }
+        q.push((-1_000_000, 1_000_000), 1_600_000);
+        let bytes = q.to_bytes();
+        assert!(bytes.len() < 2 * q.len() + 32, "{} bytes", bytes.len());
+        assert_eq!(Queue::from_bytes(&bytes), Some(q));
+    }
+
+    #[test]
+    fn replaced_positions_are_skipped_after_a_reload() {
+        // A mined position holding its filter's replace target again is not mined a second time.
+        assert!(already_replaced(Some("minecraft:cobblestone"), "minecraft:cobblestone"));
+        assert!(!already_replaced(Some("minecraft:cobblestone"), "minecraft:stone"));
+        assert!(!already_replaced(None, "minecraft:stone"));
+    }
+
+    #[test]
+    fn the_matching_filter_is_the_first_one_and_the_tag_comes_last() {
+        let f = |ids: [Option<&str>; 3]| ids.map(|i| i.map(str::to_owned)).to_vec();
+        let filters = f([None, Some("minecraft:stone"), Some("minecraft:granite")]);
+        assert_eq!(matching_filter(&filters, "minecraft:granite", false, false), Some(2));
+        assert_eq!(matching_filter(&filters, "minecraft:dirt", false, false), None);
+        assert_eq!(matching_filter(&filters, "minecraft:dirt", false, true), Some(FILTER_SLOTS));
+        // An item filter wins over the tag; by mod the first slot of the namespace wins.
+        assert_eq!(matching_filter(&filters, "minecraft:stone", false, true), Some(1));
+        assert_eq!(matching_filter(&filters, "minecraft:dirt", true, false), Some(1));
+    }
+
+    #[test]
+    fn replace_slots_follow_the_filters_and_fit_the_screen() {
+        assert_eq!(REPLACE_FIRST + REPLACE_SLOTS, SLOTS);
+        let pos = slot_positions();
+        for i in 0..FILTER_SLOTS {
+            let (f, r) = (pos[MAIN_SLOTS + i].unwrap(), pos[REPLACE_FIRST + i].unwrap());
+            assert_eq!(f[0], r[0], "a replace slot sits under its filter");
+            assert!(r[1] >= f[1] + 16.0 && r[1] + 16.0 <= UPGRADE_Y);
+        }
+        assert!(UPGRADE_Y + 16.0 <= INVENTORY_Y - 10.0);
     }
 }

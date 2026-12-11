@@ -1229,7 +1229,7 @@ struct UpgradeMenu {
     /// slot turn them away so a shift-click reaches it.
     energy: Option<usize>,
     /// The Digital Miner's replace target slot: block items only.
-    replace: Option<usize>,
+    replace: Option<std::ops::Range<usize>>,
 }
 
 #[mod_api::horizon_part]
@@ -1241,10 +1241,10 @@ impl MenuPart for UpgradeMenu {
         let item = compat::item_id(host, event.stack);
         if event.slot == self.input {
             event.may_place = event.may_place && upgrade::Upgrade::from_item_in(self.kinds, &item).is_some();
-        } else if self.replace == Some(event.slot) {
+        } else if self.replace.as_ref().is_some_and(|r| r.contains(&event.slot)) {
             event.may_place = event.may_place && host.default_state(&item).is_some();
         } else if self.energy == Some(event.slot) {
-            event.may_place = event.may_place && item_buffer(&item).is_some();
+            event.may_place = event.may_place && process::energy_slot_accepts(host, &NATIVE.recipes, event.stack);
         } else if event.slot < self.input {
             let is_upgrade = upgrade::ALL.iter().any(|k| k.item() == item);
             let turn_away = is_upgrade || (self.energy.is_some() && item_buffer(&item).is_some());
@@ -1713,7 +1713,7 @@ impl Hooks for MekanismMod {
             }
         }
         r.menu_part(assemblicator::MENU, assemblicators::Menu);
-        r.menu_part(miner::MENU, UpgradeMenu { kinds: &upgrade::MINER_KINDS, input: miner::UPGRADE_IN, energy: Some(miner::ENERGY_SLOT), replace: Some(miner::REPLACE_SLOT) });
+        r.menu_part(miner::MENU, UpgradeMenu { kinds: &upgrade::MINER_KINDS, input: miner::UPGRADE_IN, energy: Some(miner::ENERGY_SLOT), replace: Some(miner::REPLACE_FIRST..miner::SLOTS) });
         r.menu_part(pump::PUMP_MENU, UpgradeMenu { kinds: &upgrade::PUMP_KINDS, input: 1, energy: Some(3), replace: None });
         r.menu_part(pump::PLENISHER_MENU, UpgradeMenu { kinds: &upgrade::PLENISHER_KINDS, input: 1, energy: Some(3), replace: None });
         r.menu_part(module::STATION, modules::Menu);

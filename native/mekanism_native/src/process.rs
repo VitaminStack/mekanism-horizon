@@ -41,7 +41,12 @@ fn manage_upgrades(host: &dyn Host, m: &Machine, items: &mut [Option<ItemStack>]
 /// (`EnergyInventorySlot.fillContainerOrConvert`).
 fn charge_from_slot(host: &dyn Host, m: &Machine, items: &mut [Option<ItemStack>], energy: &mut i32, recipes: &mut Recipes) {
     let Some(slot) = m.energy_slot() else { return };
-    let Some(stack) = items[slot].as_mut() else { return };
+    charge_stack(host, &mut items[slot], m.capacity(), energy, recipes);
+}
+
+/// `charge_from_slot` on one slot of any block with an energy slot (the Digital Miner, the pumps).
+pub(super) fn charge_stack(host: &dyn Host, slot: &mut Option<ItemStack>, capacity: i32, energy: &mut i32, recipes: &mut Recipes) {
+    let Some(stack) = slot.as_mut() else { return };
     let Some((_, rate)) = item_buffer(&compat::item_id(host, stack)) else {
         let found = recipes
             .energy_conversions(host)
@@ -49,19 +54,19 @@ fn charge_from_slot(host: &dyn Host, m: &Machine, items: &mut [Option<ItemStack>
             .find(|c| c.input.test(host, stack) && stack.count() >= c.count)
             .map(|c| (c.count, c.output));
         if let Some((count, output)) = found
-            && let Some((now, left)) = crate::special_recipes::convert_energy(*energy, m.capacity(), stack.count(), count, output)
+            && let Some((now, left)) = crate::special_recipes::convert_energy(*energy, capacity, stack.count(), count, output)
         {
             *energy = now;
             if left > 0 {
                 let _ = stack.set_count(left);
             } else {
-                items[slot] = None;
+                *slot = None;
             }
         }
         return;
     };
     let held = compat::custom_data(stack).map_or(0, |d| read_energy(&d, ITEM_ENERGY)).max(0);
-    let moved = upgrade::charge(*energy, m.capacity(), held, rate);
+    let moved = upgrade::charge(*energy, capacity, held, rate);
     if moved > 0 {
         *energy += moved;
         // The stack's custom data changed in place: its other components (enchantments) stay.
@@ -579,6 +584,27 @@ fn tank_slots(host: &mut dyn ServerHost, m: &Machine, recipes: &mut Recipes, ite
         match role {
             Role::Output | Role::FluidRotary(_) | Role::ChemicalRotary(_) => {}
             Role::ChemicalFill(tank) | Role::ChemicalDrain(tank) => {
+                // An item that is no chemical container may be a chemical conversion (`chemical_conversion`,
+                // sulfur -> sulfuric acid for the Dissolution Chamber): one item gives its amount.
+                if matches!(role, Role::ChemicalFill(_)) && itemslots::container(&item).is_none() {
+                    let h: &dyn Host = &*host;
+                    let candidates: Vec<(String, i32)> = recipes
+                        .conversion(h)
+                        .iter()
+                        .filter(|c| c.input.test(h, stack))
+                        .filter_map(|c| Some((chemicals::from_recipe(&c.chemical)?, c.amount)))
+                        .collect();
+                    let max = t.tanks[tank].max;
+                    for (id, amount) in candidates {
+                        if fluids[tank].fits(&id, amount, max) && accepts_filling(host, m, recipes, tank, &id, fluids) {
+                            fluids[tank].add(&id, amount);
+                            let rest = items[at].as_ref().and_then(|st| shrink(st, 1));
+                            items[at] = rest;
+                            break;
+                        }
+                    }
+                    continue;
+                }
                 let Some(c) = itemslots::container(&item) else { continue };
                 let mut held = super::items::fluid_of(stack);
                 let moved = if matches!(role, Role::ChemicalDrain(_)) {

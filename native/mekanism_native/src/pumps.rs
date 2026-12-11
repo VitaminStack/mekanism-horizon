@@ -244,7 +244,7 @@ pub(super) fn tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent, 
     let tank = pump::Tank::new(fluid, amount);
     let mut energy = read_energy(nbt, ENERGY).clamp(0, capacity);
     // The energy slot (`EnergyInventorySlot`) charges it.
-    super::heaters::charge(&*host, &mut items[ENERGY_SLOT..=ENERGY_SLOT], &mut energy, capacity);
+    super::process::charge_stack(&*host, &mut items[ENERGY_SLOT], capacity, &mut energy, &mut crate::NATIVE.recipes.lock().unwrap());
     let operating = read_energy(nbt, OPERATING).max(0);
     let seed = level.game_time(&*host).unwrap_or(0) as u64 ^ ((pos[0] as u64) << 40 | (pos[2] as u64 & 0xFF_FFFF) << 16);
     let mut world = World { host: &mut *host, level, dimension };
